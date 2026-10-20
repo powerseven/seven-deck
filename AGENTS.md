@@ -47,6 +47,19 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
 
+## 交付前的四条硬门槛
+
+**「容器起来了」不算交付。** 每一轮改动都必须走完这四步，任何一步红都不许说"完成"：
+
+1. `docker ps` → `Up (healthy)`
+2. 宿主内网 200：`curl http://127.0.0.1:9100/api/health`
+3. Lucky 反代存在且启用（`GET /api/webservice/rules` 里搜到 `Remark`）
+4. **公网 200 且内容正确**：`curl -sk https://deck.tinyseven.cc:7777/` 里能搜到 `Seven's Deck`
+
+第 4 步是唯一能证明「用户在外面能用」的证据。只做到第 2 步等于把活丢回给用户。
+
+Lucky 的具体 API 与加规则的正确姿势见 `spec/decisions/0004-deploy.md`。
+
 ## 已验证的运行命令
 
 ```bash

@@ -11,6 +11,9 @@ services:
       sh -c "uv sync --frozen --no-dev --reinstall-package seven-deck && exec uv run python -m seven_deck"
     env_file:
       - /volume5/docker/dockge/stacks/seven-deck/.env
+    environment:
+      # 容器默认 UTC，会让「生成于 06:35」显示成早上而不是下午
+      TZ: Asia/Shanghai
     volumes:
       - /volume5/docker/dockge/stacks/seven-deck:/app
       - /volume2/Books/calibre book/metadata.db:/data/calibre/metadata.db:ro

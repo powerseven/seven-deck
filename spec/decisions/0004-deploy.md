@@ -31,6 +31,41 @@
 **把 Calibre 换成 OPDS 取书目**
 部分采纳：计数仍走 SQLite（一次查询拿到总数/ISBN/已读，OPDS 要翻 4 页）。OPDS 保留为「最近入库」的备选通道，本期未用。
 
+## 交付定义：必须做到公网可访问（2026-10-20 追加）
+
+**「部署完成」不等于容器 healthy。** 本项目的交付标准是四步全绿，缺一步都算没做完：
+
+| 步骤 | 判据 | 验法 |
+|---|---|---|
+| ① 容器 | `Up (healthy)` | `docker ps` |
+| ② 内网 | 宿主 `:9100` 返回 200 | `curl http://127.0.0.1:9100/api/health` |
+| ③ 反代 | Lucky 里有该域名的子规则且 `Enable=true` | `GET /api/webservice/rules` 里搜 `Remark` |
+| ④ 公网 | `https://<svc>.tinyseven.cc:7777/` 返回 200 且内容是本站 | `curl -sk` + 校验页面特征串 |
+
+### Lucky 2.20.2 的开放 API（实测，别再摸索）
+
+`openToken` 走**请求头**，可用路径只有这些：
+
+```bash
+T=<openToken>
+# 规则全量（含 ProxyList，即真正的子规则）
+curl -s -H "openToken: $T" "http://127.0.0.1:16601/api/webservice/rules"
+# 精简列表（只有 Key/Name）
+curl -s -H "openToken: $T" "http://127.0.0.1:16601/api/webservice/rules_lite"
+# 整组写回（PUT，body 是整个 group 对象，不是单条规则）
+curl -s -X PUT -H "openToken: $T" -H "Content-Type: application/json" \
+  --data-binary @group.json "http://127.0.0.1:16601/api/webservice/rule/<RuleKey>"
+```
+
+关键事实：
+
+- 规则容器是 `ruleList[0].ProxyList`（**不是** `SubRuleList`；`rules_lite` 返回的 `SubRuleList` 只有 Key/Name，且**这些 Key 在 `/rule/{key}` 上取不到详情**，会返回 `ItemNotFoundForKey`）。
+- 加一条 = 复制一条现有规则 → 改 `Key`（置空由服务端分配）、`Remark`、`Domains`、`Locations` → 放进 `ProxyList` → **PUT 整个 group**。
+- 写前必须备份 `/goodluck/lucky_reverseproxy.lkcf`。
+- 单条规则最小字段：`WebServiceType: "reverseproxy"`、`Enable`、`Domains[]`、`Locations[]`、`Remark`、`DisplayInFrontendList`。
+
+本次实际新增：`deck.tinyseven.cc` → `http://192.168.31.231:9100`，Key `4JSHIET0NQeBteDm`。
+
 ## 后果
 
 - 换来：与既有部署惯例一致；证书与日志统一；旧页可随时回退。
