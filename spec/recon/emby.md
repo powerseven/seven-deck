@@ -253,6 +253,28 @@ curl -sk "https://emby.tinyseven.cc:7777/Users/$U/Items/Resume?Limit=10&MediaTyp
 
 顺带一个反例：`MediaTypes=Music` 返回 `TotalRecordCount: 1049`（Episode 4 / Audio 44 / Movie 2，其余被分页截断）——`Music` 不是合法 MediaType，被当成了未知值处理，返回大量无关条目。只用 `Video` / `Audio` / `Video,Audio`。
 
+### 9. 搜索（`SearchTerm`）
+
+```bash
+curl -sk "https://emby.tinyseven.cc:7777/Users/$U/Items?Recursive=true&SearchTerm=matrix&IncludeItemTypes=Movie,Episode,Audio&Limit=10&api_key=$K"
+```
+
+| 关键词 | 命中（不设类型过滤时） |
+|---|---|
+| `matrix` | MusicArtist 1 + Movie 2（黑客帝国 / 黑客帝国3） |
+| `bbc` | Movie 2（BBC地平线…）+ Studio + Tag |
+| `黑客帝国` | Movie 2 |
+| `三体` | 0（本库没有这本书） |
+
+两个实测坑：
+
+1. **加了 `IncludeItemTypes` 之后 `TotalRecordCount` 恒为 0**，但 `Items` 确实按类型过滤好了。总数不可用，只能数 `Items` 长度。
+2. **服务端是「先取 `Limit` 条、再按类型过滤」**：搜 `bbc` 时 `Limit=10` 最终只出 2 部电影（名额被 Tag/Studio 占掉）。要「最多 N 条媒体」，请求时把 `Limit` 放大、回来自己截断。
+
+中文关键词可用（`黑客帝国` 命中 2 条；库里没有的词返回 0 条，不报错）。
+`/SearchHints` 不存在（404），别试。
+搜索结果里的 `ProductionYear` 常常是 `null`（本库电影没写年份），别当成 0。
+
 ## 字段对照
 
 | 语义 | 实际字段 | 样例值 | 备注 |

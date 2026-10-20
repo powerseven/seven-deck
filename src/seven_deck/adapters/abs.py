@@ -3,8 +3,8 @@ from __future__ import annotations
 import asyncio
 import time
 
-from ..models import AdapterResult, ResumeItem, Signal
-from .base import Adapter, get_retry, make_client
+from ..models import AdapterResult, ResumeItem, SearchHit, Signal
+from .base import Adapter, SearchError, get_retry, make_client
 
 
 def pick_chapter(chapters: list[dict], current: float) -> str | None:
@@ -52,6 +52,32 @@ def normalize(progress: dict, detail: dict | None, base: str) -> ResumeItem:
         deep_link=f"{base}/audiobookshelf/item/{item_id}",
         is_finished=bool(progress.get("isFinished")),
         raw_extra={"libraryItemId": item_id, "mediaItemType": progress.get("mediaItemType")},
+    )
+
+
+def search_hit(hit: dict, kind: str, base: str) -> SearchHit | None:
+    """把 ABS 搜索结果归一化成 SearchHit。`kind` = book | podcast。"""
+    item = hit.get("libraryItem") or {}
+    meta = ((item.get("media") or {}).get("metadata")) or {}
+    item_id = item.get("id")
+    title = meta.get("title") or item.get("relPath") or ""
+    if not title or not item_id:
+        return None
+
+    if kind == "book":
+        subtitle = " · ".join(x for x in [meta.get("authorName"), meta.get("seriesName")] if x)
+    else:
+        # 播客命中的是「某一集」，但 ABS 的 metadata.title 给的是节目名
+        subtitle = "播客"
+
+    year = meta.get("publishedYear")
+    return SearchHit(
+        source="abs",
+        kind="audio",
+        title=title,
+        subtitle=subtitle,
+        deep_link=f"{base}/audiobookshelf/item/{item_id}",
+        year=year if isinstance(year, int) else None,
     )
 
 
@@ -144,3 +170,59 @@ class AbsAdapter(Adapter):
         return AdapterResult(
             name=self.name, ok=True, items=items, signals=signals, in_progress=len(deduped)
         )
+
+    async def search(self, query: str, limit: int = 10) -> list[SearchHit]:
+        """ABS 的搜索是「按库」做的：每个 library 各查一次 `?q=`（recon/audiobookshelf.md §7）。"""
+        st = self.st
+        if not (st.abs_url and st.abs_key):
+            return []
+        headers = {"Authorization": f"Bearer {st.abs_key}"}
+        try:
+            async with make_client(st) as client:
+                libs_resp = await get_retry(client, f"{st.abs_url}/api/libraries", headers=headers)
+                libs_resp.raise_for_status()
+                libraries = libs_resp.json().get("libraries") or []
+                if not libraries:
+                    return []
+                resps = await asyncio.gather(
+                    *(
+                        get_retry(
+                            client,
+                            f"{st.abs_url}/api/libraries/{lib['id']}/search",
+                            params={"q": query},
+                            headers=headers,
+                        )
+                        for lib in libraries
+                    ),
+                    return_exceptions=True,
+                )
+        except Exception as exc:  # noqa: BLE001
+            raise SearchError(f"ABS 搜索失败：{type(exc).__name__}: {exc}") from exc
+
+        hits: list[SearchHit] = []
+        failures: list[str] = []
+        for resp in resps:
+            if isinstance(resp, Exception):
+                failures.append(f"{type(resp).__name__}: {resp}")
+                continue
+            if resp.status_code != 200:
+                failures.append(f"HTTP {resp.status_code}")
+                continue
+            try:
+                data = resp.json()
+            except Exception as exc:  # noqa: BLE001
+                failures.append(f"响应不是 JSON：{exc}")
+                continue
+            for key, kind in (("book", "book"), ("episodes", "podcast")):
+                for raw in data.get(key) or []:
+                    try:
+                        hit = search_hit(raw, kind, st.abs_public)
+                    except Exception:
+                        continue
+                    if hit:
+                        hits.append(hit)
+
+        # 一个库都没查成 = 这个库是坏的，要说出来；查了一部分就当部分成功
+        if not hits and failures and len(failures) == len(resps):
+            raise SearchError(f"ABS 搜索失败：{failures[0]}")
+        return hits[:limit]

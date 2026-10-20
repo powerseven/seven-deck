@@ -174,6 +174,42 @@ curl -sk -b jar "$B/read/436/epub"     # 200, epub 阅读器
 
 ---
 
+### 6. 搜索（直接查 `metadata.db`）
+
+Calibre-Web 自带 OPDS 搜索（`/opds/search/{searchTerms}`），但要 Basic 凭据、返回 Atom XML。
+BFF 已经只读挂载了 `metadata.db`，直接查 SQL 更短，也不碰凭据。
+
+```sql
+select distinct b.id, b.title, b.sort
+from books b
+left join books_authors_link l on l.book = b.id
+left join authors a on a.id = l.author
+where b.title like ? or b.sort like ? or a.name like ?
+limit ?
+```
+
+**这个版本的 `books` 表没有 `authors` 列**（`pragma table_info(books)` 实测 14 列：
+`id/title/sort/timestamp/pubdate/series_index/author_sort/isbn/lccn/path/flags/uuid/has_cover/last_modified`）。
+作者在 `books_authors_link` → `authors.name` 关联表里。
+老版本 Calibre 把逗号分隔的作者 id 直接放在 `books.authors`，**在这台机器上会报 `no such column: authors`**。
+
+实测命中（`limit=3`）：
+
+| 关键词 | 命中 |
+|---|---|
+| `三体` | 1 本：三体全集（刘慈欣） |
+| `存在` | 2 本：《存在与时间》释义（张汝伦）、我們在存在主義咖啡館…（莎拉．貝克威爾） |
+| `经济` | 3 本：经济学原理（上下）/ 复杂经济学 / 解读中国经济（增订版） |
+
+中文 `LIKE` 可用（UTF-8 逐字符匹配；ASCII 大小写不敏感）。
+
+深链用 `/book/{id}`（详情页，实测 200）。`/read/{id}/{fmt}` 是真正的阅读器，
+但 `fmt` 要另查 `data` 表，搜索结果里没有 → 搜索结果一律给 `/book/{id}`。
+
+**但 `/book/{id}` 需要网页会话**：`config_anonbrowse=0`，未登录时返回 **302 → `/login?next=/book/44`**；
+Basic 认证对网页无效（网页走 Cookie，Basic 只对 OPDS 有效，见坑 7）。
+所以给出去的 Calibre 深链，用户第一次点会落在登录页，登录一次后同一链接就直达。
+
 ## 字段对照
 
 书目（`metadata.db` → `books`，与 `/ajax/listbooks` rows 对得上）：

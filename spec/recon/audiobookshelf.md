@@ -148,6 +148,22 @@ https://audiobook.tinyseven.cc:7777/audiobookshelf/          （裸 /audiobooksh
 
 ---
 
+### 7. 搜索（按库 `?q=`）
+
+```bash
+curl -sk -H "Authorization: Bearer $AK" "$B/api/libraries/{id}/search?q=存在"
+```
+
+- **没有全局搜索**：`/api/search`（`?query=` 与 `?q=` 都试过）一律 404。
+- 搜索是**按库**的：`GET /api/libraries/{id}/search?q=关键词` → 200，响应按类型分桶：
+  `book[]` / `podcast[]` / `episodes[]` / `authors[]` / `narrators[]` / `series[]` / `tags[]` / `genres[]`。
+- 每一桶的元素是 `{"libraryItem": {...}}`；书名、作者在 `libraryItem.media.metadata`
+  （`title` / `authorName` / `seriesName` / `publishedYear`），`libraryItem.id` 用来拼深链。
+- 播客命中的是**单集**（`episodes[]`），但 `media.metadata.title` 给的是**节目名**，
+  `episodeTitle` 实测为 `null`。要单集标题得再拉一次详情（见 §3）。
+- 中文关键词可用：实测「存在」「战争」「三体」都有命中。
+- 查不到时返回**空桶**而不是 404；一个库挂了不影响其它库 → 搜索必须按库并发、分别容错。
+
 ## 字段对照
 
 进度条目（`GET /api/users/{id}` → `mediaProgress[]`）：

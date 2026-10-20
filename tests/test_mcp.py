@@ -73,12 +73,48 @@ def test_mcp_tools_are_read_only():
     server = build_mcp_server()
     tools = asyncio.run(server.list_tools())
     names = {t.name for t in tools}
-    assert {"get_brief", "list_resume", "list_services", "check_health", "get_deck"} <= names
+    assert {
+        "get_brief",
+        "list_resume",
+        "list_services",
+        "check_health",
+        "get_deck",
+        "search_library",
+    } <= names
     for tool in tools:
         assert tool.annotations is not None
         assert tool.annotations.read_only_hint is True
         assert tool.annotations.destructive_hint is False
         assert tool.description, f"{tool.name} 缺少描述"
+
+
+def test_search_library_tool_returns_hits(monkeypatch):
+    async def fake_search(query: str, limit: int = 10, source: str | None = None):
+        return {
+            "ok": True,
+            "query": query,
+            "count": 1,
+            "limit_per_source": limit,
+            "hits": [
+                {
+                    "source": "calibre",
+                    "kind": "book",
+                    "title": "三体全集",
+                    "subtitle": "刘慈欣",
+                    "deep_link": "https://book.example/book/44",
+                    "year": None,
+                }
+            ],
+            "errors": [],
+        }
+
+    monkeypatch.setattr(mcp_tools, "search_all", fake_search)
+
+    result = asyncio.run(build_mcp_server().call_tool("search_library", {"query": "三体"}))
+    data = result.structured_content
+
+    assert data["ok"] is True
+    assert data["hits"][0]["title"] == "三体全集"
 
 
 def test_list_resume_tool_passes_through_cards(monkeypatch):

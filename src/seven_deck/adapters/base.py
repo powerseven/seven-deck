@@ -5,7 +5,7 @@ import asyncio
 import httpx
 
 from ..config import Settings
-from ..models import AdapterResult
+from ..models import AdapterResult, SearchHit
 
 
 def make_client(st: Settings, **kwargs) -> httpx.AsyncClient:
@@ -31,6 +31,15 @@ async def get_retry(client: httpx.AsyncClient, url: str, **kwargs) -> httpx.Resp
         return await client.get(url, **kwargs)
 
 
+class SearchError(RuntimeError):
+    """搜索失败。
+
+    `run()` 把异常吞成 `AdapterResult(ok=False)`；搜索反过来——异常要往上抛，
+    让编排层知道「这个库挂了」，否则「库里没有」和「库连不上」会长得一模一样。
+    整次调用不会因此失败，编排层按来源分别降级。
+    """
+
+
 class Adapter:
     """所有适配器的基类。子类只做「拉取 + 归一化」，异常自己吞掉（见 AGENTS.md 不变量 3）。"""
 
@@ -41,6 +50,10 @@ class Adapter:
 
     async def run(self) -> AdapterResult:  # pragma: no cover - 由子类实现
         raise NotImplementedError
+
+    async def search(self, query: str, limit: int = 10) -> list[SearchHit]:
+        """按关键词搜索本库。没有搜索能力的适配器返回空列表。"""
+        return []
 
     def down(self, reason: str) -> AdapterResult:
         return AdapterResult(name=self.name, ok=False, error=reason)

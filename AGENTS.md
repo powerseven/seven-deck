@@ -16,7 +16,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 4. **简报是快照，不是实时**。生成后落盘 `.data/brief.json`，页面读快照。实时探测只用于健康点。
 5. **没有 LLM 也能跑**。简报主体由规则生成；LLM 仅做可选润色，缺 key 时静默跳过。
 6. **取数与输出分离**。`*_URL` 用于发请求（部署在 NAS 上必须是内网），`*_PUBLIC_URL` 用于写深链与封面（必须是公网）。混用会让首页在外网不可点，或让取数绕一圈公网。见 `spec/decisions/0005`。
-7. **MCP 与首页同源**。MCP 工具只调 `snapshot.get_snapshot()`，不另起缓存、不直连服务 API；`MCP_TOKEN` 未配置时 `/mcp` 必须 404。见 `spec/decisions/0006`。
+7. **MCP 与首页同源**。读快照类工具只调 `snapshot.get_snapshot()`；搜索类工具走各适配器的 `search()`，同样不许直连服务 API。`MCP_TOKEN` 未配置时 `/mcp` 必须 404。见 `spec/decisions/0006`、`0007`。
 
 ## 工程约定
 
@@ -45,6 +45,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 继续卡数据契约 | `spec/decisions/0003-*.md` |
 | 部署拓扑、域名、端口 | `spec/decisions/0004-*.md` |
 | MCP 工具层、鉴权、入口 | `spec/decisions/0006-*.md` |
+| 跨库搜索工具与结果契约 | `spec/decisions/0007-*.md` |
 | 各服务 API 实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
@@ -79,7 +80,7 @@ uv run pytest -q
   请求头 `Authorization: Bearer <MCP_TOKEN>`。
 - 本机（stdio）：命令 `uv`，参数 `run python -m seven_deck.mcp_server`，工作目录为本仓库。
 
-工具只读：`get_brief` / `list_resume` / `list_services` / `check_health` / `get_deck`。
+工具只读：`get_brief` / `list_resume` / `list_services` / `check_health` / `get_deck` / `search_library`。
 冷调用要等适配器（单请求超时 8s），客户端读取超时不要低于 30s。
 
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。

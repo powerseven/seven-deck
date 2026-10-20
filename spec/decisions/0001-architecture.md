@@ -47,3 +47,8 @@ src/seven_deck/
 - 换来：一个容器、一条 `uv sync`、无构建产物；降级逻辑集中在一处。
 - 让渡：没有组件化与类型共享，页面复杂到多路由时需要重估。
 - 风险：同步阻塞的外部调用必须全部 async，否则一个慢服务拖垮整页。适配器接口统一为 `async def fetch() -> list|None`，超时 8s，异常内部吞掉。
+
+## 后续（不改本记录的决定，只标出处）
+
+- Phase 2 在这个分层上加了 `snapshot.py`（快照唯一入口）、`mcp_tools.py` / `mcp_http.py`（MCP 工具与入口），见 `0006-mcp-readonly.md`。
+- 搜索能力下沉到各适配器的 `search()`，见 `0007-search-tools.md`。

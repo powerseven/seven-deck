@@ -3,8 +3,9 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from ..models import AdapterResult, Signal
-from .base import Adapter
+from ..models import AdapterResult, SearchHit, Signal
+from ..registry import service_url
+from .base import Adapter, SearchError
 
 
 def _query(db_path: str, sql: str, args: tuple = ()) -> list[tuple] | None:
@@ -87,3 +88,61 @@ class CalibreAdapter(Adapter):
             )
 
         return AdapterResult(name=self.name, ok=True, signals=signals)
+
+    async def search(self, query: str, limit: int = 10) -> list[SearchHit]:
+        """直接查 metadata.db：这个版本的 `books` 表没有 authors 列，作者在关联表里
+        （recon/calibre.md §6）。只读打开，查不到就返回空。"""
+        st = self.st
+        meta_db = _resolve(
+            st.calibre_metadata_db,
+            "/tmp/calibre/metadata.db",
+            "/volume2/Books/calibre book/metadata.db",
+        )
+        if meta_db is None:
+            return []
+
+        like = f"%{query}%"
+        rows = _query(
+            meta_db,
+            "select distinct b.id, b.title, b.sort from books b "
+            "left join books_authors_link l on l.book = b.id "
+            "left join authors a on a.id = l.author "
+            "where b.title like ? or b.sort like ? or a.name like ? limit ?",
+            (like, like, like, limit),
+        )
+        if rows is None:
+            # 查不到 ≠ 库里没有：schema 不对、锁、权限都会走到这里，必须说出来
+            raise SearchError(f"Calibre 查询失败（{meta_db}）")
+        if not rows:
+            return []
+
+        names: dict[int, list[str]] = {}
+        ids = tuple(r[0] for r in rows)
+        placeholders = ",".join("?" * len(ids))
+        for book_id, name in (
+            _query(
+                meta_db,
+                f"select l.book, a.name from books_authors_link l "
+                f"join authors a on a.id = l.author where l.book in ({placeholders})",
+                ids,
+            )
+            or []
+        ):
+            names.setdefault(book_id, []).append(name)
+
+        base = service_url("calibre")
+        hits: list[SearchHit] = []
+        for book_id, title, sort in rows:
+            if not title:
+                continue
+            author = "、".join(names.get(book_id, []))
+            hits.append(
+                SearchHit(
+                    source="calibre",
+                    kind="book",
+                    title=title,
+                    subtitle=author or (sort or ""),
+                    deep_link=f"{base}/book/{book_id}",
+                )
+            )
+        return hits

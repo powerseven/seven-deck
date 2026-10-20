@@ -8,6 +8,7 @@ from mcp.types import ToolAnnotations
 from .config import settings
 from .probe import probe_health
 from .registry import health_targets, load_services
+from .search import search_all
 from .snapshot import get_snapshot
 
 READ_ONLY = ToolAnnotations(
@@ -26,6 +27,7 @@ Seven's Deck 是 NAS 的驾驶舱。这里的工具只读，不会改动任何�
 使用建议：
 - 想知道「现在有什么要紧事」→ get_brief
 - 想知道「上次看到哪、点哪里继续」→ list_resume
+- 想知道「库里有没有某本书/某部电影」→ search_library
 - 想知道「NAS 上有什么服务、地址是什么」→ list_services
 - 想知道「谁在线」→ check_health
 - 需要一次拿全量 → get_deck
@@ -124,6 +126,25 @@ def build_mcp_server() -> MCPServer:
             "summary": f"{online} / {len(up)} 在线" if up else "未配置可探测的服务",
             "up": {names.get(sid, sid): value for sid, value in up.items()},
         }
+
+    @server.tool(
+        name="search_library",
+        title="跨库搜索",
+        description=(
+            "按关键词搜 Emby（影视/剧集/音乐）、Audiobookshelf（有声书/播客）、"
+            "Calibre-Web（电子书）三个库，返回统一格式的条目与直达链接。"
+            "limit 是**每个库**的条数上限；某个库查不到或挂了会在 errors 里说明，不影响其他库。"
+            "注意：Calibre 的链接需要该站点已登录（未登录会跳登录页），其余两个库的链接可直接打开。"
+        ),
+        annotations=READ_ONLY,
+    )
+    async def search_library(
+        query: str, limit: int = 10, source: str | None = None
+    ) -> dict[str, Any]:
+        try:
+            return await search_all(query, limit=limit, source=source)
+        except Exception as exc:  # noqa: BLE001
+            return _failure(exc)
 
     @server.tool(
         name="get_deck",

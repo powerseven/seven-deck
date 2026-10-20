@@ -25,6 +25,25 @@ class ResumeItem:
 
 
 @dataclass
+class SearchHit:
+    """跨库搜索的统一结果形状（decisions/0007）。
+
+    与 `ResumeItem` 分开：搜索结果没有进度、没有续播语义，
+    只有「是什么、在哪、点进去是哪一条」。
+    """
+
+    source: str  # emby | abs | calibre
+    kind: str  # video | audio | book
+    title: str
+    subtitle: str = ""
+    deep_link: str = ""
+    year: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
 class Signal:
     svc: str
     severity: str  # warn | info | ok

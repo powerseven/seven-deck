@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import asyncio
 
-from ..models import AdapterResult, ResumeItem, Signal
-from .base import Adapter, get_retry, make_client
+from ..models import AdapterResult, ResumeItem, SearchHit, Signal
+from .base import Adapter, SearchError, get_retry, make_client
 
 TICKS = 10_000_000.0  # Emby 用 100ns 计时
 
@@ -73,6 +73,50 @@ def normalize(item: dict, base: str) -> ResumeItem:
         deep_link=deep,
         is_finished=bool(ud.get("Played")),
         raw_extra={"id": item.get("Id"), "type": typ},
+    )
+
+
+def search_hit(item: dict, base: str) -> SearchHit | None:
+    """把 Emby 搜索结果归一化成 SearchHit。非媒体类型（标签/流派/工作室）返回 None。"""
+    typ = item.get("Type") or ""
+    if typ not in ("Movie", "Episode", "Audio"):
+        return None
+
+    if typ == "Episode":
+        season, episode = item.get("ParentIndexNumber"), item.get("IndexNumber")
+        code = ""
+        if season is not None and episode is not None:
+            code = f" S{season:02d}E{episode:02d}"
+        title = item.get("Name") or "未命名"
+        subtitle = f"{(item.get('SeriesName') or '')}{code}".strip(" ·")
+        kind = "video"
+    elif typ == "Audio":
+        artists = item.get("Artists") or []
+        # Artists 正常是字符串列表，但也有服务返回对象列表，两种都认
+        artist = ""
+        if artists:
+            first = artists[0]
+            artist = first.get("Name") or "" if isinstance(first, dict) else str(first)
+        title = item.get("Name") or "未命名"
+        subtitle = " · ".join(x for x in [item.get("Album"), artist or None] if x)
+        kind = "audio"
+    else:
+        title = item.get("Name") or "未命名"
+        subtitle = TYPE_LABEL.get(typ, typ)
+        kind = "video"
+
+    deep = f"{base}/web/index.html?appstart=item-{item.get('Id')}"
+    if item.get("ServerId"):
+        deep += f"_{item['ServerId']}"
+
+    year = item.get("ProductionYear")
+    return SearchHit(
+        source="emby",
+        kind=kind,
+        title=title,
+        subtitle=subtitle,
+        deep_link=deep,
+        year=year if isinstance(year, int) else None,
     )
 
 
@@ -152,3 +196,41 @@ class EmbyAdapter(Adapter):
         return AdapterResult(
             name=self.name, ok=True, items=items, signals=signals, in_progress=in_progress
         )
+
+    async def search(self, query: str, limit: int = 10) -> list[SearchHit]:
+        """跨库搜索的第一站：Emby 的 `SearchTerm` 查询（recon/emby.md §9）。"""
+        st = self.st
+        if not (st.emby_url and st.emby_key):
+            return []
+        base = (
+            f"{st.emby_url}/Users/{st.emby_user}/Items" if st.emby_user else f"{st.emby_url}/Items"
+        )
+        try:
+            async with make_client(st) as client:
+                resp = await get_retry(
+                    client,
+                    base,
+                    params={
+                        "Recursive": "true",
+                        "SearchTerm": query,
+                        # 服务端是「先取 Limit 条再按类型过滤」，所以要多取一些，
+                        # 否则 Tag/Genre/Studio 会把名额吃掉（recon/emby.md §9）
+                        "Limit": limit * 3,
+                        "IncludeItemTypes": "Movie,Episode,Audio",
+                        "api_key": st.emby_key,
+                    },
+                )
+                resp.raise_for_status()
+                raw_items = resp.json().get("Items") or []
+        except Exception as exc:  # noqa: BLE001 - 转换成可识别的搜索失败
+            raise SearchError(f"Emby 搜索失败：{type(exc).__name__}: {exc}") from exc
+
+        hits: list[SearchHit] = []
+        for raw in raw_items:
+            try:
+                hit = search_hit(raw, st.emby_public)
+            except Exception:
+                continue
+            if hit:
+                hits.append(hit)
+        return hits[:limit]

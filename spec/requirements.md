@@ -11,12 +11,19 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 
 首页已经掌握了这些事实，需要用一个稳定契约把它们交给 agent——但这一期**只允许读**。
 
-## Phase 2 目标（第一刀）
+## Phase 2 目标（第一刀：只读 MCP）
 
 1. 在同一进程内提供 MCP 服务，复用首页快照与缓存，不另建数据通道。
 2. 提供 5 个只读工具：`get_brief`、`list_resume`、`list_services`、`check_health`、`get_deck`。
 3. 两种入口：公网 Streamable HTTP `/mcp`（Bearer token），本机 stdio 子进程。
 4. `MCP_TOKEN` 未配置时 `/mcp` 必须不存在（404），不允许匿名访问。
+
+## Phase 2 目标（第二刀：跨库搜索）
+
+1. 第 6 个只读工具 `search_library(query, limit, source)`。
+2. 搜索能力下沉到适配器：Emby `SearchTerm`、ABS 按库 `?q=`、Calibre 直查 `metadata.db`。
+3. 统一结果形状 `SearchHit`，与 `ResumeItem` 分开（搜索结果没有进度）。
+4. 某个库失败只进 `errors`，其余库照常返回。
 
 ## 非目标（本期明确不做）
 
@@ -50,6 +57,16 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 | B6 | `uv run python -m seven_deck.mcp_server` 能被 stdio 客户端拉起并列出同样的 5 个工具 | 入口 | stdio 客户端 `list_tools()` |
 | B7 | 工具清单里没有任何写操作；所有工具失败时返回 `{"ok": false, "error": ...}` 而不是断开连接 | 语义 | 读 `tools/list` + 注入故障 |
 
+## 验收标准（第二刀：搜索）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| C1 | `search_library("三体")` 命中 Calibre 的《三体全集》，`deep_link` 落到 `/book/44` | 契约 | MCP 客户端调用 + 打开链接 |
+| C2 | `search_library("黑客帝国")` 命中 Emby 的电影，`deep_link` 是 `?appstart=item-{id}_{serverId}` | 契约 | 同上，逐个打开比对标题 |
+| C3 | `search_library("存在")` 同时命中 ABS 有声书与 Calibre 电子书，两类 `kind` 不同 | 语义 | 看返回的 `source` / `kind` |
+| C4 | 搜不到的词返回 `count=0` 而不是报错；`source` 传错时返回 `ok=false` 并说明 | 语义 | 传 `"不存在的东西"` 与 `source="qbittorrent"` |
+| C5 | 把 ABS 的 key 改错后搜索仍返回 Emby 与 Calibre 的结果，ABS 出现在 `errors` | 降级 | 改 `.env` 后重启再调用 |
+
 ## 本期完成定义
 
-B1–B7 全部有直接证据；`decisions/0006` 与实现一致；`uv run pytest -q` 全绿；公网 `/mcp` 在 NAS 上实测可用。
+B1–B7、C1–C5 全部有直接证据；`decisions/0006`、`0007` 与实现一致；`uv run pytest -q` 全绿；公网 `/mcp` 在 NAS 上实测可用。
