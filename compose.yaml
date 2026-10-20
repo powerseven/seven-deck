@@ -1,0 +1,30 @@
+services:
+  seven-deck:
+    image: ghcr.nju.edu.cn/astral-sh/uv:python3.12-bookworm-slim
+    container_name: seven-deck
+    restart: unless-stopped
+    working_dir: /app
+    # ⚠️ 必须带 --reinstall-package seven-deck：
+    # uv sync 把本包装成非 editable，源码更新后不会自动重装，
+    # 会出现「配置生效了、代码还是旧的」这种极难排查的现象。
+    command: >
+      sh -c "uv sync --frozen --no-dev --reinstall-package seven-deck && exec uv run python -m seven_deck"
+    env_file:
+      - /volume5/docker/dockge/stacks/seven-deck/.env
+    volumes:
+      - /volume5/docker/dockge/stacks/seven-deck:/app
+      - /volume2/Books/calibre book/metadata.db:/data/calibre/metadata.db:ro
+      - /volume5/docker/calibre-web/calibre-web/app.db:/data/calibre/app.db:ro
+    ports:
+      - "9100:9100"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:9100/api/health').read()\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

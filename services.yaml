@@ -1,0 +1,289 @@
+# 服务注册表：一份数据同时驱动「页面卡片」与「健康探测」。
+# id 必须与 adapters 里的名字一致才有深度状态。
+- id: emby
+  internal: http://192.168.31.231:8396
+  name: Emby
+  desc: 影视 · 直播
+  url: https://emby.tinyseven.cc:7777
+  group: 媒体
+  mono: Em
+  color: "#52b54b"
+  health: https://emby.tinyseven.cc:7777/System/Info/Public
+
+- id: moviepilot
+  internal: http://192.168.31.231:3000
+  name: MoviePilot
+  desc: 订阅 · 追剧
+  url: https://mp.tinyseven.cc:7777
+  group: 媒体
+  mono: MP
+  color: "#f5a623"
+
+- id: abs
+  internal: http://192.168.31.231:13378
+  name: Audiobookshelf
+  desc: 有声书 179
+  url: https://audiobook.tinyseven.cc:7777
+  group: 媒体
+  mono: AB
+  color: "#8b5cf6"
+  health: https://audiobook.tinyseven.cc:7777/api/libraries
+
+- id: calibre
+  internal: http://192.168.31.231:8083
+  name: Calibre-Web
+  desc: 电子书 223
+  url: https://book.tinyseven.cc:7777
+  group: 媒体
+  mono: Ca
+  color: "#e11d48"
+
+- id: plex
+  name: Plex
+  desc: 影视备份
+  url: https://plex.tinyseven.cc:7777
+  group: 媒体
+  mono: Px
+  color: "#e5a00d"
+
+- id: threadfin
+  name: Threadfin
+  desc: 82 频道
+  url: http://192.168.31.231:34400
+  group: 媒体
+  mono: Tf
+  color: "#0ea5e9"
+
+- id: nba
+  name: NBA Live
+  desc: 今日赛程
+  url: http://192.168.31.231:8800/nba.m3u
+  group: 媒体
+  mono: NB
+  color: "#1d428a"
+
+- id: qbittorrent
+  internal: http://192.168.31.231:8085
+  name: qBittorrent
+  desc: 做种 307
+  url: https://qb.tinyseven.cc:7777
+  group: 下载
+  mono: qB
+  color: "#3b82f6"
+  health: https://qb.tinyseven.cc:7777/api/v2/app/version
+
+- id: octop
+  internal: http://192.168.31.231:8088
+  name: Octop
+  desc: AI Agent
+  url: https://octop.tinyseven.cc:7777
+  group: AI
+  mono: Oc
+  color: "#0052d9"
+
+- id: weknora
+  name: WeKnora
+  desc: 知识库 RAG
+  url: http://192.168.31.231:18800
+  group: AI
+  mono: WK
+  color: "#10b981"
+
+- id: hermes
+  name: hermes
+  desc: AI 网关 · 飞书
+  url: http://192.168.31.231:6060
+  group: AI
+  mono: He
+  color: "#a78bfa"
+
+- id: dsh
+  internal: http://192.168.31.231:3080
+  name: DSH
+  desc: DeepSeek 控制台
+  url: https://dsh.tinyseven.cc:7777
+  group: AI
+  mono: DS
+  color: "#ff6b35"
+
+- id: memos
+  internal: http://192.168.31.231:5230
+  name: Memos
+  desc: 随手记
+  url: https://memos.tinyseven.cc:7777
+  group: 工具
+  mono: Me
+  color: "#22c55e"
+
+- id: stirling
+  internal: http://192.168.31.231:9075
+  name: Stirling PDF
+  desc: PDF 工具箱
+  url: https://pdf.tinyseven.cc:7777
+  group: 工具
+  mono: PD
+  color: "#ef4444"
+
+- id: filestation
+  name: File Station
+  desc: 文件管理
+  url: https://file.tinyseven.cc:7777
+  group: 工具
+  mono: FS
+  color: "#4a90d9"
+
+- id: photos
+  name: Photos
+  desc: 照片
+  url: https://photo.tinyseven.cc:7777
+  group: 工具
+  mono: Ph
+  color: "#f59e0b"
+
+- id: drive
+  name: Drive
+  desc: 同步盘
+  url: https://drive.tinyseven.cc:7777
+  group: 工具
+  mono: Dr
+  color: "#22c55e"
+
+- id: filebox
+  internal: http://192.168.31.231:9080
+  name: Filebox
+  desc: 文件中转
+  url: https://filebox.tinyseven.cc:7777
+  group: 工具
+  mono: Fb
+  color: "#6366f1"
+
+- id: vaultwarden
+  internal: http://192.168.31.231:9085
+  name: Vaultwarden
+  desc: 密码库
+  url: https://password.tinyseven.cc:7777
+  group: 系统
+  mono: VW
+  color: "#175ddc"
+
+- id: syncthing
+  name: Syncthing
+  desc: 设备同步
+  url: https://syncthing.tinyseven.cc:7777
+  group: 系统
+  mono: Sy
+  color: "#0891b2"
+
+- id: dockge
+  internal: http://192.168.31.231:8765
+  name: Dockge
+  desc: 容器编排
+  url: https://docker.tinyseven.cc:7777
+  group: 系统
+  mono: Dg
+  color: "#2496ed"
+
+- id: lucky
+  name: Lucky
+  desc: 反代 · 证书
+  url: https://lucky.tinyseven.cc:7777
+  group: 系统
+  mono: Lk
+  color: "#f97316"
+
+- id: mihomo
+  name: Mihomo
+  desc: 代理面板
+  url: http://192.168.31.231:9097
+  group: 系统
+  mono: Mi
+  color: "#64748b"
+
+- id: iyuu
+  name: IYUU
+  desc: 辅种
+  url: http://192.168.31.231:8787
+  group: 下载
+  mono: IY
+  color: "#14b8a6"
+
+# ── 外网收藏 ──
+- id: ext-deepseek
+  name: DeepSeek
+  desc: 对话 · 推理
+  url: https://www.deepseek.com/
+  group: 外网
+  mono: DS
+  color: "#4d6bfe"
+
+- id: ext-kimi
+  name: Kimi
+  desc: 长文 · 论文
+  url: https://kimi.moonshot.cn/
+  group: 外网
+  mono: K
+  color: "#111111"
+
+- id: ext-doubao
+  name: 豆包
+  desc: 日常助手
+  url: https://www.doubao.com/chat/
+  group: 外网
+  mono: 豆
+  color: "#3b5bdb"
+
+- id: ext-tophub
+  name: 今日热榜
+  desc: 全网热点
+  url: https://tophub.today/c/news
+  group: 外网
+  mono: 热
+  color: "#ff6b35"
+
+- id: ext-liumingye
+  name: 刘明野工具箱
+  desc: 在线工具集
+  url: https://tools.liumingye.cn/
+  group: 外网
+  mono: 刘
+  color: "#8b5cf6"
+
+- id: ext-diagrams
+  name: draw.io
+  desc: 画图
+  url: https://app.diagrams.net/
+  group: 外网
+  mono: dr
+  color: "#f08705"
+
+- id: ext-msd
+  name: 默沙东诊疗
+  desc: 医学参考
+  url: https://www.msdmanuals.cn/home
+  group: 外网
+  mono: MS
+  color: "#c8102e"
+
+- id: ext-souyun
+  name: 唐宋文学地图
+  desc: 文学地理
+  url: https://sou-yun.cn/PoetLifeMap.aspx
+  group: 外网
+  mono: 唐
+  color: "#0f766e"
+
+- id: ext-alltoall
+  name: All to All
+  desc: 格式转换
+  url: https://www.alltoall.net/
+  group: 外网
+  mono: A2
+  color: "#0ea5e9"
+
+- id: ext-openyyy
+  name: OpenYYY
+  desc: 音频转换
+  url: https://openyyy.com/
+  group: 外网
+  mono: OY
+  color: "#a855f7"

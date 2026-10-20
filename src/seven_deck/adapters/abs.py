@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import asyncio
+import time
+
+from ..models import AdapterResult, ResumeItem, Signal
+from .base import Adapter, get_retry, make_client
+
+
+def pick_chapter(chapters: list[dict], current: float) -> str | None:
+    """章节名不在进度条目里，按 start/end 反查（recon/audiobookshelf.md §3）。"""
+    for ch in chapters or []:
+        start = ch.get("start")
+        end = ch.get("end")
+        if isinstance(start, (int, float)) and isinstance(end, (int, float)):
+            if start <= current < end:
+                return ch.get("title")
+    return None
+
+
+def normalize(progress: dict, detail: dict | None, base: str) -> ResumeItem:
+    detail = detail or {}
+    media = detail.get("media") or {}
+    meta = media.get("metadata") or {}
+    current = float(progress.get("currentTime") or 0)
+
+    # 播客单集的 media.metadata.title 是「节目名」而不是单集标题，必须优先用 displayTitle
+    is_podcast = progress.get("mediaItemType") == "podcastEpisode"
+    if is_podcast:
+        title = progress.get("displayTitle") or meta.get("title") or "未命名"
+        subtitle = progress.get("displaySubtitle") or "播客"
+    else:
+        title = meta.get("title") or "未命名"
+        author = meta.get("authorName") or ", ".join(
+            a.get("name", "") for a in (meta.get("authors") or []) if a.get("name")
+        )
+        chapter = pick_chapter(media.get("chapters") or [], current)
+        subtitle = " · ".join(x for x in [author, chapter] if x) or "有声书"
+
+    duration = progress.get("duration") or media.get("duration")
+    item_id = progress.get("libraryItemId")
+
+    return ResumeItem(
+        source="abs",
+        kind="audio",
+        title=title,
+        subtitle=subtitle,
+        image_url=f"{base}/api/items/{item_id}/cover?width=400" if item_id else None,
+        progress=progress.get("progress"),
+        position_sec=round(current, 1) if current else None,
+        duration_sec=round(float(duration), 1) if duration else None,
+        deep_link=f"{base}/audiobookshelf/item/{item_id}",
+        is_finished=bool(progress.get("isFinished")),
+        raw_extra={"libraryItemId": item_id, "mediaItemType": progress.get("mediaItemType")},
+    )
+
+
+class AbsAdapter(Adapter):
+    name = "abs"
+
+    async def run(self) -> AdapterResult:
+        st = self.st
+        if not (st.abs_url and st.abs_key and st.abs_user):
+            return self.down("未配置 ABS_URL / ABS_API_KEY / ABS_USER_ID")
+
+        headers = {"Authorization": f"Bearer {st.abs_key}"}
+        items: list[ResumeItem] = []
+        signals: list[Signal] = []
+        try:
+            async with make_client(st) as client:
+                # 唯一能读到「真人」进度的入口：/api/users/{id}
+                user = await get_retry(
+                    client, f"{st.abs_url}/api/users/{st.abs_user}", headers=headers
+                )
+                user.raise_for_status()
+                raw = user.json().get("mediaProgress") or []
+
+                usable = [
+                    p
+                    for p in raw
+                    if not p.get("isFinished") and not p.get("hideFromContinueListening")
+                ]
+                usable.sort(key=lambda p: p.get("lastUpdate") or 0, reverse=True)
+
+                # 同一 libraryItemId 只留最近一条：播客的多个单集共用一本书，
+                # 而深链无法区分单集，重复卡片会指向同一页（见 decisions/0003）
+                seen: set[str] = set()
+                deduped = []
+                for p in usable:
+                    iid = p.get("libraryItemId")
+                    if iid and iid in seen:
+                        continue
+                    if iid:
+                        seen.add(iid)
+                    deduped.append(p)
+
+                async def fetch_detail(iid: str | None, media_type: str | None):
+                    # 播客单集不必拉详情：标题/副标题已在 mediaProgress 的
+                    # displayTitle/displaySubtitle 里，而详情会返回 2.7–4.5MB
+                    # （把整档 2925 集都带上），实测单条耗时 3–4 秒。
+                    if not iid or media_type == "podcastEpisode":
+                        return None
+                    try:
+                        resp = await client.get(f"{st.abs_url}/api/items/{iid}", headers=headers)
+                        return resp.json() if resp.status_code == 200 else None
+                    except Exception:
+                        return None
+
+                picks = deduped[:2]
+                details = await asyncio.gather(
+                    *(fetch_detail(p.get("libraryItemId"), p.get("mediaItemType")) for p in picks)
+                )
+                for prog, detail in zip(picks, details):
+                    try:
+                        # 输出用公网基址：深链与封面由浏览器加载
+                        items.append(normalize(prog, detail, st.abs_public))
+                    except Exception:
+                        continue
+
+                if usable:
+                    newest = max((p.get("lastUpdate") or 0) for p in usable) / 1000
+                    days = int((time.time() - newest) // 86400)
+                    if days >= 30:
+                        signals.append(
+                            Signal(
+                                svc="Audiobookshelf",
+                                severity="info",
+                                text=f"{len(deduped)} 个内容停在半途，最近一次是 {days} 天前",
+                                evidence=f"users/{st.abs_user[:8]} mediaProgress.lastUpdate",
+                            )
+                        )
+                else:
+                    signals.append(
+                        Signal(
+                            svc="Audiobookshelf",
+                            severity="ok",
+                            text="没有停在半途的有声书",
+                            evidence="mediaProgress 过滤后为空",
+                        )
+                    )
+        except Exception as exc:  # noqa: BLE001
+            return self.down(f"{type(exc).__name__}: {exc}")
+
+        return AdapterResult(
+            name=self.name, ok=True, items=items, signals=signals, in_progress=len(deduped)
+        )

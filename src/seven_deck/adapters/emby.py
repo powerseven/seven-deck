@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import asyncio
+
+from ..models import AdapterResult, ResumeItem, Signal
+from .base import Adapter, get_retry, make_client
+
+TICKS = 10_000_000.0  # Emby 用 100ns 计时
+
+TYPE_LABEL = {"Movie": "电影", "Episode": "剧集", "Audio": "音乐", "MusicVideo": "MV"}
+
+
+def normalize(item: dict, base: str) -> ResumeItem:
+    """把 Emby 条目归一化成 ResumeItem。纯函数，便于单测。"""
+    typ = item.get("Type") or ""
+    ud = item.get("UserData") or {}
+    runtime = (item.get("RunTimeTicks") or 0) / TICKS
+    position = (ud.get("PlaybackPositionTicks") or 0) / TICKS
+
+    if typ == "Episode":
+        season = item.get("ParentIndexNumber")
+        episode = item.get("IndexNumber")
+        code = ""
+        if season is not None and episode is not None:
+            code = f" S{season:02d}E{episode:02d}"
+        subtitle = f"{(item.get('SeriesName') or '')}{code}".strip(" ·")
+        title = item.get("Name") or "未命名"
+    elif typ == "Audio":
+        artists = item.get("Artists") or []
+        subtitle = " · ".join(x for x in [item.get("Album"), artists[0] if artists else None] if x)
+        title = item.get("Name") or "未命名"
+    else:
+        subtitle = TYPE_LABEL.get(typ, typ)
+        title = item.get("Name") or "未命名"
+
+    # Audio 的 PlaybackPositionTicks 恒为 0 且没有 PlayedPercentage（recon/emby.md 坑 5）
+    if typ == "Audio":
+        progress = None
+        position_sec = None
+        duration_sec = None
+        kind = "audio"
+    else:
+        pct = ud.get("PlayedPercentage")
+        if isinstance(pct, (int, float)):
+            progress = round(pct / 100, 4)
+        elif runtime > 0:
+            progress = round(position / runtime, 4)
+        else:
+            progress = None
+        position_sec = round(position, 1) if position > 0 else None
+        duration_sec = round(runtime, 1) if runtime > 0 else None
+        kind = "video"
+
+    tag = (item.get("ImageTags") or {}).get("Primary")
+    image = f"{base}/Items/{item.get('Id')}/Images/Primary?maxHeight=400"
+    if tag:
+        image += f"&tag={tag}"
+
+    server_id = item.get("ServerId") or ""
+    deep = f"{base}/web/index.html?appstart=item-{item.get('Id')}"
+    if server_id:
+        deep += f"_{server_id}"
+
+    return ResumeItem(
+        source="emby",
+        kind=kind,
+        title=title,
+        subtitle=subtitle,
+        image_url=image,
+        progress=progress,
+        position_sec=position_sec,
+        duration_sec=duration_sec,
+        deep_link=deep,
+        is_finished=bool(ud.get("Played")),
+        raw_extra={"id": item.get("Id"), "type": typ},
+    )
+
+
+class EmbyAdapter(Adapter):
+    name = "emby"
+
+    async def run(self) -> AdapterResult:
+        st = self.st
+        if not (st.emby_url and st.emby_key and st.emby_user):
+            return self.down("未配置 EMBY_URL / EMBY_API_KEY / EMBY_USER_ID")
+
+        items: list[ResumeItem] = []
+        signals: list[Signal] = []
+        try:
+            async with make_client(st) as client:
+                base = f"{st.emby_url}/Users/{st.emby_user}/Items/Resume"
+
+                # 两个查询各司其职，不能合并：MediaTypes=Video 是 Emby 自己折叠过的
+                # 「每剧一张」列表（实测 24 条），而 Video,Audio 混查会给出 30 条视频，
+                # 两者口径不同（recon/emby.md §4）。数字必须可追溯到确定的那个查询。
+                video_req = get_retry(
+                    client, base,
+                    params={"Limit": 50, "MediaTypes": "Video", "api_key": st.emby_key},
+                )
+                audio_req = get_retry(
+                    client, base,
+                    params={"Limit": 200, "MediaTypes": "Video,Audio", "api_key": st.emby_key},
+                )
+                video_resp, mixed_resp = await asyncio.gather(video_req, audio_req)
+                video_resp.raise_for_status()
+
+                for raw in (video_resp.json().get("Items") or []):
+                    try:
+                        items.append(normalize(raw, st.emby_public))
+                    except Exception:
+                        continue
+
+                # 音频只能从混合列表里捞：单写 MediaTypes=Audio 实测返回 0 条
+                first_audio = next(
+                    (
+                        raw
+                        for raw in (mixed_resp.json().get("Items") or [])
+                        if raw.get("Type") == "Audio"
+                    ),
+                    None,
+                )
+                if first_audio:
+                    try:
+                        items.append(normalize(first_audio, st.emby_public))
+                    except Exception:
+                        pass
+
+                try:
+                    counts = await client.get(
+                        f"{st.emby_url}/Items/Counts", params={"api_key": st.emby_key}
+                    )
+                    counts.raise_for_status()
+                    c = counts.json()
+                    signals.append(
+                        Signal(
+                            svc="Emby",
+                            severity="ok",
+                            text=(
+                                f"影音库：{c.get('MovieCount', 0)} 部电影 · "
+                                f"{c.get('EpisodeCount', 0)} 集剧 · {c.get('SongCount', 0)} 首歌"
+                            ),
+                            evidence="GET /Items/Counts",
+                        )
+                    )
+                except Exception:
+                    pass
+        except Exception as exc:  # noqa: BLE001 - 降级优先
+            return self.down(f"{type(exc).__name__}: {exc}")
+
+        # 只有视频有秒级进度；音频条目是「最近在听」，不算停在半途（decisions/0003）
+        in_progress = sum(1 for i in items if i.kind == "video" and i.progress is not None)
+        return AdapterResult(
+            name=self.name, ok=True, items=items, signals=signals, in_progress=in_progress
+        )
