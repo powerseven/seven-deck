@@ -1,8 +1,9 @@
 from fastapi.testclient import TestClient
 
 from seven_deck.brief import build_brief, display
-from seven_deck.main import app, pick_latest
+from seven_deck.main import app
 from seven_deck.models import AdapterResult, ResumeItem, Signal
+from seven_deck.snapshot import pick_latest
 
 client = TestClient(app)
 

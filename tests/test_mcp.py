@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import asyncio
+
+from fastapi.testclient import TestClient
+
+from seven_deck import mcp_tools
+from seven_deck.main import create_app
+from seven_deck.mcp_tools import build_mcp_server
+
+PAYLOAD = {
+    "brief": {
+        "generated_at": "2026-10-20T15:00:00+08:00",
+        "headline": "4 / 4 个数据源在线",
+        "lead": "24 个内容停在半途。",
+        "items": [],
+        "degraded": [],
+    },
+    "resume": [
+        {
+            "source": "emby",
+            "kind": "video",
+            "title": "测试剧集",
+            "subtitle": "S01E02",
+            "progress": 0.25,
+            "deep_link": "https://emby.example/item/1",
+        }
+    ],
+    "services": [],
+    "meta": {
+        "sources": [{"name": "Emby", "ok": True, "items": 1, "error": None}],
+        "cached": False,
+    },
+}
+
+
+def _fake_snapshot(calls: list[bool]):
+    async def fake(force: bool = False):
+        calls.append(force)
+        payload = {**PAYLOAD, "meta": {**PAYLOAD["meta"], "cached": not force and bool(calls[:-1])}}
+        return payload
+
+    return fake
+
+
+def test_mcp_requires_bearer_token():
+    client = TestClient(create_app(mcp_token="s3cret"))
+    with client:
+        assert client.post("/mcp", json={}).status_code == 401
+        assert client.post(
+            "/mcp", json={}, headers={"Authorization": "Bearer wrong"}
+        ).status_code == 401
+        assert client.post(
+            "/mcp", json={}, headers={"Authorization": "Basic s3cret"}
+        ).status_code == 401
+        # 鉴权通过后由 MCP 协议自己决定状态码，但不应再是 401
+        assert client.post(
+            "/mcp", json={}, headers={"Authorization": "Bearer s3cret"}
+        ).status_code != 401
+        # 尾斜杠同样归一化
+        assert client.post(
+            "/mcp/", json={}, headers={"Authorization": "Bearer s3cret"}
+        ).status_code != 401
+
+
+def test_mcp_absent_when_token_unset():
+    client = TestClient(create_app(mcp_token=""))
+    with client:
+        assert client.post("/mcp", json={}).status_code == 404
+
+
+def test_mcp_tools_are_read_only():
+    server = build_mcp_server()
+    tools = asyncio.run(server.list_tools())
+    names = {t.name for t in tools}
+    assert {"get_brief", "list_resume", "list_services", "check_health", "get_deck"} <= names
+    for tool in tools:
+        assert tool.annotations is not None
+        assert tool.annotations.read_only_hint is True
+        assert tool.annotations.destructive_hint is False
+        assert tool.description, f"{tool.name} 缺少描述"
+
+
+def test_list_resume_tool_passes_through_cards(monkeypatch):
+    calls: list[bool] = []
+    monkeypatch.setattr(mcp_tools, "get_snapshot", _fake_snapshot(calls))
+
+    result = asyncio.run(build_mcp_server().call_tool("list_resume", {}))
+
+    assert result.is_error is False
+    data = result.structured_content
+    assert data["ok"] is True
+    assert data["count"] == 1
+    assert data["items"][0]["deep_link"] == "https://emby.example/item/1"
+
+
+def test_get_brief_tool_reports_cache(monkeypatch):
+    calls: list[bool] = []
+    monkeypatch.setattr(mcp_tools, "get_snapshot", _fake_snapshot(calls))
+
+    server = build_mcp_server()
+    first = asyncio.run(server.call_tool("get_brief", {}))
+    second = asyncio.run(server.call_tool("get_brief", {}))
+
+    assert first.structured_content["cached"] is False
+    assert second.structured_content["cached"] is True
+
+
+def test_check_health_tool_uses_display_names(monkeypatch):
+    async def fake_probe(_settings, targets):
+        return {sid: sid != "calibre" for sid in targets}
+
+    monkeypatch.setattr(mcp_tools, "probe_health", fake_probe)
+
+    result = asyncio.run(build_mcp_server().call_tool("check_health", {}))
+    data = result.structured_content
+
+    assert data["ok"] is True
+    assert data["up"]["Emby"] is True
+    assert data["up"]["Calibre-Web"] is False
+    assert "在线" in data["summary"]
+
+
+def test_get_deck_tool_survives_snapshot_failure(monkeypatch):
+    async def boom(force: bool = False):
+        raise RuntimeError("registry missing")
+
+    monkeypatch.setattr(mcp_tools, "get_snapshot", boom)
+
+    result = asyncio.run(build_mcp_server().call_tool("get_deck", {}))
+    data = result.structured_content
+
+    assert data["ok"] is False
+    assert "registry missing" in data["error"]

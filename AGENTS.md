@@ -6,7 +6,7 @@
 
 Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改造成一个**会自己写首页、卡片直达上次进度**的驾驶舱。
 
-当前处于 **Phase 1（简报 + 继续卡）**。MCP 工具层、意图条任务流、跨库语义检索**尚未实现**，见 `spec/requirements.md` 的非目标清单。
+当前处于 **Phase 2（只读 MCP 工具层）**。简报与继续卡已上线；MCP 写工具、意图条任务流、跨库语义检索**尚未实现**，见 `spec/requirements.md` 的非目标清单。
 
 ## 架构不变量（不可随手推翻）
 
@@ -16,6 +16,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 4. **简报是快照，不是实时**。生成后落盘 `.data/brief.json`，页面读快照。实时探测只用于健康点。
 5. **没有 LLM 也能跑**。简报主体由规则生成；LLM 仅做可选润色，缺 key 时静默跳过。
 6. **取数与输出分离**。`*_URL` 用于发请求（部署在 NAS 上必须是内网），`*_PUBLIC_URL` 用于写深链与封面（必须是公网）。混用会让首页在外网不可点，或让取数绕一圈公网。见 `spec/decisions/0005`。
+7. **MCP 与首页同源**。MCP 工具只调 `snapshot.get_snapshot()`，不另起缓存、不直连服务 API；`MCP_TOKEN` 未配置时 `/mcp` 必须 404。见 `spec/decisions/0006`。
 
 ## 工程约定
 
@@ -43,6 +44,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 简报内容口径 | `spec/decisions/0002-*.md` |
 | 继续卡数据契约 | `spec/decisions/0003-*.md` |
 | 部署拓扑、域名、端口 | `spec/decisions/0004-*.md` |
+| MCP 工具层、鉴权、入口 | `spec/decisions/0006-*.md` |
 | 各服务 API 实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
@@ -65,8 +67,20 @@ Lucky 的具体 API 与加规则的正确姿势见 `spec/decisions/0004-deploy.m
 ```bash
 uv sync
 uv run python -m seven_deck            # 默认 :9100
+uv run python -m seven_deck.mcp_server # MCP stdio 入口（客户端拉起）
 uv run pytest -q
 ```
+
+### MCP 接入（Phase 2）
+
+`.env` 配置 `MCP_TOKEN=<随机串>` 后重启，才会挂载 `/mcp`；留空时 `/mcp` 返回 404。
+
+- 远端（Streamable HTTP）：`https://deck.tinyseven.cc:7777/mcp`
+  请求头 `Authorization: Bearer <MCP_TOKEN>`。
+- 本机（stdio）：命令 `uv`，参数 `run python -m seven_deck.mcp_server`，工作目录为本仓库。
+
+工具只读：`get_brief` / `list_resume` / `list_services` / `check_health` / `get_deck`。
+冷调用要等适配器（单请求超时 8s），客户端读取超时不要低于 30s。
 
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。
 

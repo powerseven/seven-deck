@@ -64,6 +64,9 @@ class Settings:
         self.calibre_metadata_db = os.getenv("CALIBRE_METADATA_DB", "/data/calibre/metadata.db")
         self.calibre_app_db = os.getenv("CALIBRE_APP_DB", "/data/calibre/app.db")
 
+        # 空 = 不启用 MCP HTTP。绝不提供「未配置即公开」的默认值（decisions/0006）。
+        self.mcp_token = os.getenv("MCP_TOKEN", "")
+
     @property
     def verify_tls(self) -> bool:
         return not self.insecure

@@ -1,30 +1,31 @@
-# 当前需求 · Phase 1
+# 当前需求 · Phase 2：只读 MCP 工具层
 
 > 状态：**进行中**。本文件只描述「现在要做什么」，不放历史。
+> Phase 1（每日简报 + 继续卡）已上线，公网可用：`https://deck.tinyseven.cc:7777/`。
+> 简报与继续卡的口径分别归 `decisions/0002`、`decisions/0003`。
 
-## 问题（与技术选型无关）
+## 问题
 
-NAS 上已有 24 个在线服务、621 部电影、1241 集剧、510 张专辑、179 本有声书、223 本电子书。
-现有导航页（OneNav + 5iux，`www.tinyseven.cc:7777`）是一个分类目录：9 个分类、40 条链接。
-使用者必须先想起「这是哪一类」，再去那一栏找，点进去还要在服务内部再找「我上次看到哪」。
+Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「NAS 现在什么状态」「上次看到哪」，
+只能抓 HTML 或自己重写四个适配器；前者随页面结构漂移，后者会把归一化规则实现第二遍。
 
-结果是：内容资产越积越多，可发现性越来越差。**导航页在回答「有什么服务」，而不是「我现在该干什么」。**
+首页已经掌握了这些事实，需要用一个稳定契约把它们交给 agent——但这一期**只允许读**。
 
-## Phase 1 目标
+## Phase 2 目标（第一刀）
 
-做一个新首页，回答后者。两个可交付能力：
-
-1. **今日简报** —— 一个快照式聚合，把各服务的真实状态变成 3–5 条可行动的陈述句。
-2. **继续卡** —— 直接跳到上次停下的位置，不需要在服务内部再找。
+1. 在同一进程内提供 MCP 服务，复用首页快照与缓存，不另建数据通道。
+2. 提供 5 个只读工具：`get_brief`、`list_resume`、`list_services`、`check_health`、`get_deck`。
+3. 两种入口：公网 Streamable HTTP `/mcp`（Bearer token），本机 stdio 子进程。
+4. `MCP_TOKEN` 未配置时 `/mcp` 必须不存在（404），不允许匿名访问。
 
 ## 非目标（本期明确不做）
 
-- MCP 工具层 / 让 AI 真正操作服务（Phase 2）
-- 意图条的自然语言执行、任务流（Phase 2，依赖 MCP）
+- 写工具：改播放进度、删种子、刷新元数据、触发扫描（需要确认/幂等/审计，另开记录）
+- 意图条的自然语言执行、任务流（依赖写工具）
 - 跨库语义检索、向量化（Phase 3，依赖 WeKnora）
+- OAuth / 多用户授权（单用户场景，静态 token 足够）
 - 音乐秒级续播（**服务端不支持**，Emby 音频 `PlaybackPositionTicks` 恒 0，见 `recon/emby.md` 坑 5）
 - Calibre 阅读百分比（**服务端无数据**，`book_read_link` 只有已读/未读，见 `recon/calibre.md`）
-- 替换现有 OneNav 导航页（并行运行，随时可退）
 
 ## 已知事实（来自 `spec/recon/`，不是假设）
 
@@ -37,20 +38,18 @@ NAS 上已有 24 个在线服务、621 部电影、1241 集剧、510 张专辑�
 
 ## 验收标准
 
-每一条都必须能被一条命令或一次页面操作证伪。
+每一条都必须能被一条命令或一次客户端操作证伪。
 
 | # | 陈述 | 证据层 | 取证方式 |
 |---|---|---|---|
-| A1 | `GET /api/deck` 返回 `brief`、`resume`、`services` 三段，HTTP 200 | 集成 | `curl -s localhost:9100/api/deck` |
-| A2 | 继续卡按「服务 × 媒体类型」分组，每组恰好 1 张，最多 3 张；每张 `deep_link` 打开后落在该条目本身（不是服务首页） | 真实运行 | 逐个打开链接比对标题 |
-| A2b | Emby 音频卡显示「该服务不提供秒级进度」，且不被计入简报的「停在半途」数字 | 语义 | 对比卡片与 `brief.lead` |
-| A3 | Emby 续播卡的 `position_sec` 与 Emby 返回的 `PlaybackPositionTicks/1e7` 一致（误差 <1s） | 契约 | 对比 `/api/deck` 与 Emby 原始响应 |
-| A4 | 故意把 ABS 的 key 改错，`/api/deck` 仍 200，只是 `resume` 少掉 ABS 条目、`services` 里 ABS 标记 `down` | 降级 | 改 `.env` 后重启再请求 |
-| A5 | 简报里出现的每一个数字，都能在对应服务原始响应里找到 | 语义 | 人工核对 |
-| A6 | 简报不包含「下载中」「卡在 x%」这类陈述（因为本库无下载任务） | 语义 | 读 `brief.items` |
-| A7 | 页面首屏在 2s 内出现简报与继续卡（本地） | 运行 | 浏览器 Network 面板 |
-| A8 | 意图条明确标注「Phase 2 接入」，点击不假装执行 | 体验 | 点一下看反馈 |
+| B1 | 未带 token 请求 `/mcp` 返回 401，带错误 token 也 401 | 鉴权 | `curl -si -X POST https://deck.tinyseven.cc:7777/mcp` |
+| B2 | 带正确 token 能完成 MCP initialize，`tools/list` 返回 5 个工具，且全部 `readOnlyHint=true` | 协议 | MCP 客户端 `list_tools()` |
+| B3 | `get_deck` 的 `brief` / `resume` / `services` 与 `/api/deck` 同源同口径，`meta.cached` 正确反映缓存 | 契约 | 同一时刻对比两个入口 |
+| B4 | 故意把 ABS 的 key 改错，`get_deck` 仍返回 `ok=true`，ABS 出现在 `brief.degraded`，`meta.sources` 里 `ok=false` | 降级 | 改 `.env` 后重启再调用 |
+| B5 | `MCP_TOKEN` 为空时 `/mcp` 返回 404（不落到静态目录的 405，也不匿名放行） | 安全 | 清空 env 后重启请求 |
+| B6 | `uv run python -m seven_deck.mcp_server` 能被 stdio 客户端拉起并列出同样的 5 个工具 | 入口 | stdio 客户端 `list_tools()` |
+| B7 | 工具清单里没有任何写操作；所有工具失败时返回 `{"ok": false, "error": ...}` 而不是断开连接 | 语义 | 读 `tools/list` + 注入故障 |
 
 ## 本期完成定义
 
-A1–A8 全部有直接证据，且 `spec/decisions/` 四条记录与实现一致。
+B1–B7 全部有直接证据；`decisions/0006` 与实现一致；`uv run pytest -q` 全绿；公网 `/mcp` 在 NAS 上实测可用。
