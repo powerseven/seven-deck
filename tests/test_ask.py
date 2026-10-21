@@ -193,8 +193,26 @@ def test_dispatcher_uses_rules_when_llm_disabled(monkeypatch):
 
 
 def test_dispatcher_falls_back_to_rules_when_llm_breaks(monkeypatch):
+    """规则认不出的说法才叫 LLM；LLM 挂了就退回规则层的「没听懂」。"""
+
     async def boom(messages, tools=None, timeout=90.0):
         raise ask_mod.LLMError("凭证过期了")
+
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
+    monkeypatch.setattr(ask_mod, "llm_chat", boom)
+    result = asyncio.run(ask_mod.ask("帮我随便聊聊人生"))
+    assert result["ok"] is True
+    assert "AI 暂时用不了" in result["reply"]
+    assert "没听懂" in result["reply"]
+
+
+def test_known_intent_skips_llm(monkeypatch):
+    """常见说法走规则层（快），不叫 LLM。"""
+    called = []
+
+    async def fake_chat(messages, tools=None, timeout=90.0):
+        called.append(1)
+        return {"choices": [{"message": {"content": "不该走到这"}}]}
 
     async def fake_snapshot(force=False):
         return {
@@ -206,11 +224,10 @@ def test_dispatcher_falls_back_to_rules_when_llm_breaks(monkeypatch):
 
     monkeypatch.setattr(ask_mod, "get_snapshot", fake_snapshot)
     monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
-    monkeypatch.setattr(ask_mod, "llm_chat", boom)
+    monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
     result = asyncio.run(ask_mod.ask("现在什么状态？"))
-    assert result["ok"] is True
-    assert "AI 暂时用不了" in result["reply"]
     assert "4 / 4" in result["reply"]
+    assert called == [], "常见说法不该叫 LLM"
 
 
 def test_llm_path_runs_tool_then_answers(monkeypatch):
@@ -244,7 +261,7 @@ def test_llm_path_runs_tool_then_answers(monkeypatch):
     monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
     monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
 
-    result = asyncio.run(ask_mod.ask("NAS 怎么样？"))
+    result = asyncio.run(ask_mod.ask_llm("NAS 怎么样？"))
     assert result["reply"] == "一切正常。"
     assert server.calls == [("get_brief", {})]
 
@@ -294,6 +311,6 @@ def test_llm_write_tool_only_previews(monkeypatch):
     monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
     monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
 
-    result = asyncio.run(ask_mod.ask("把 37689 标记为已看"))
+    result = asyncio.run(ask_mod.ask_llm("把 37689 标记为已看"))
     assert applied == [("37689", True, False)], "写工具只能预览"
     assert result["pending"], "应该给出待确认令牌"

@@ -355,6 +355,19 @@ let TOKEN = '';
 let LAST_ASK = '';
 try{ TOKEN = localStorage.getItem('deck-token') || ''; }catch(e){}
 
+// 支持 ?token=xxx 一键带入：存本地，然后从地址栏抹掉
+(function(){
+  try{
+    const u = new URL(location.href);
+    const t = u.searchParams.get('token');
+    if(!t) return;
+    TOKEN = t.trim();
+    localStorage.setItem('deck-token', TOKEN);
+    u.searchParams.delete('token');
+    history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
+  }catch(e){}
+})();
+
 const chatBox = () => document.getElementById('chat');
 function addMsg(text, who, err){
   const chat = chatBox();
@@ -373,24 +386,27 @@ function askHeaders(){
 }
 function showTokenRow(){
   const chat = chatBox();
-  if(document.getElementById('askToken')) return;
+  const old = document.getElementById('askToken');
+  if(old) old.remove();
   chat.hidden = false;
   const row = document.createElement('div');
   row.className = 'askrow';
   row.id = 'askToken';
   row.innerHTML = '<input type="password" placeholder="口令（就是 MCP_TOKEN）" autocomplete="off">' +
-    '<button class="btn ok">记住了</button>';
+    '<button class="btn ok">保存并继续</button>';
   chat.appendChild(row);
-  row.querySelector('input').focus();
-  row.querySelector('button').onclick = () => {
-    const v = row.querySelector('input').value.trim();
+  const inp = row.querySelector('input');
+  inp.focus();
+  const submit = () => {
+    const v = inp.value.trim();
     if(!v) return;
     TOKEN = v;
     try{ localStorage.setItem('deck-token', v); }catch(e){}
     row.remove();
-    // 刚才那句话要重发一遍：输入框在发送后已经清空了
     if(LAST_ASK) doAsk(LAST_ASK);
   };
+  row.querySelector('button').onclick = submit;
+  inp.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); submit(); } });
 }
 function showConfirm(token, summary){
   const chat = chatBox();
@@ -415,15 +431,22 @@ async function doAsk(text){
   addMsg(text, 'me');
   const inp = document.getElementById('ask');
   if(inp) inp.value = '';
+  const thinking = addMsg('正在查…', 'bot');
   let r;
   try{
     r = await fetch('/api/ask', {method:'POST', headers:askHeaders(), body: JSON.stringify({text})});
   }catch(e){
+    thinking.remove();
     addMsg('连不上服务端：' + e.message, 'bot', true);
     return;
   }
+  thinking.remove();
   if(r.status === 401){
-    addMsg('这台机器要口令才能提问（就是 MCP_TOKEN）。填一次就记住了。', 'bot');
+    if(TOKEN){
+      addMsg('口令不对，再填一次。', 'bot', true);
+    }else{
+      addMsg('这台机器要口令才能提问（就是 MCP_TOKEN）。填一次就记住了。', 'bot');
+    }
     showTokenRow();
     return;
   }

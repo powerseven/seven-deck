@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -159,6 +160,8 @@ def parse_intent(text: str) -> dict[str, Any]:
     m = re.search(r"(?:搜|搜索|找|查|有没有|有木有|看看有)\s*(.+)", t)
     if m:
         query = re.sub(r"^(?:一下|下|一|个)\s*", "", m.group(1).strip())
+        # 「三体这本书」「黑客帝国那部电影」——把量词尾巴去掉，不然搜不到
+        query = re.sub(r"(这本书|那本书|本书|这本|那本|这部电影|那部电影|这部|那部|的)$", "", query)
         return {"kind": "search", "query": query.strip("「」\"' 　")}
 
     return {"kind": "unknown", "text": t}
@@ -293,8 +296,14 @@ HELP = (
 async def ask(text: str) -> dict[str, Any]:
     """页面提问的总入口。
 
-    配了 LLM 就走 LLM；LLM 挂了就退回规则路由，**页面永远有答案**。
+    **规则优先**：常见说法（状态/继续/搜索/标记已看…）直接走规则，0.2 秒就回；
+    规则认不出的说法才交给 LLM（慢几秒，但自由）。
+    LLM 挂了照样退回规则层，**页面永远有答案**。
     """
+    intent = parse_intent(text)
+    if intent["kind"] not in ("unknown", "empty"):
+        return await ask_rules(text)
+
     if llm_enabled():
         try:
             return await ask_llm(text)
@@ -302,14 +311,14 @@ async def ask(text: str) -> dict[str, Any]:
             fallback = await ask_rules(text)
             return {
                 "ok": True,
-                "reply": f"（AI 暂时用不了：{exc}）\n先给你规则版的答案：\n{fallback['reply']}",
+                "reply": f"（AI 暂时用不了：{exc}）\n{fallback['reply']}",
                 "pending": fallback.get("pending"),
             }
         except Exception as exc:  # noqa: BLE001 - LLM 的任何毛病都不该影响页面
             fallback = await ask_rules(text)
             return {
                 "ok": True,
-                "reply": f"（AI 出了点问题：{type(exc).__name__}: {exc}）\n先给你规则版的答案：\n{fallback['reply']}",
+                "reply": f"（AI 出了点问题：{type(exc).__name__}: {exc}）\n{fallback['reply']}",
                 "pending": fallback.get("pending"),
             }
     return await ask_rules(text)
@@ -575,14 +584,23 @@ async def ask_llm(text: str) -> dict[str, Any]:
                 "tool_calls": calls,
             }
         )
-        for call in calls:
-            fn = call.get("function") or {}
-            name = fn.get("name") or ""
+
+        def _args(call: dict[str, Any]) -> dict[str, Any]:
+            raw = (call.get("function") or {}).get("arguments") or "{}"
             try:
-                args = json.loads(fn.get("arguments") or "{}")
+                value = json.loads(raw)
             except json.JSONDecodeError:
-                args = {}
-            result, token = await _run_tool(server, name, args if isinstance(args, dict) else {})
+                return {}
+            return value if isinstance(value, dict) else {}
+
+        # 模型一次可能点好几个工具，并发跑，别一个一个等
+        results = await asyncio.gather(
+            *(
+                _run_tool(server, (call.get("function") or {}).get("name") or "", _args(call))
+                for call in calls
+            )
+        )
+        for call, (result, token) in zip(calls, results):
             if token:
                 pending = token
             messages.append(
