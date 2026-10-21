@@ -11,7 +11,7 @@ TYPE_LABEL = {"Movie": "电影", "Episode": "剧集", "Audio": "音乐", "MusicV
 
 
 def normalize(item: dict, base: str) -> ResumeItem:
-    """把 Emby 条目归一化成 ResumeItem。纯函数，便于单测。"""
+    """把 Emby 条目统一成 ResumeItem。纯函数，便于单测。"""
     typ = item.get("Type") or ""
     ud = item.get("UserData") or {}
     runtime = (item.get("RunTimeTicks") or 0) / TICKS
@@ -77,7 +77,7 @@ def normalize(item: dict, base: str) -> ResumeItem:
 
 
 def search_hit(item: dict, base: str) -> SearchHit | None:
-    """把 Emby 搜索结果归一化成 SearchHit。非媒体类型（标签/流派/工作室）返回 None。"""
+    """把 Emby 搜索结果统一成 SearchHit。非媒体类型（标签/流派/工作室）返回 None。"""
     typ = item.get("Type") or ""
     if typ not in ("Movie", "Episode", "Audio"):
         return None
@@ -136,7 +136,7 @@ class EmbyAdapter(Adapter):
 
                 # 两个查询各司其职，不能合并：MediaTypes=Video 是 Emby 自己折叠过的
                 # 「每剧一张」列表（实测 24 条），而 Video,Audio 混查会给出 30 条视频，
-                # 两者口径不同（recon/emby.md §4）。数字必须可追溯到确定的那个查询。
+                # 两者算出来的东西不一样（recon/emby.md §4）。数字必须可追溯到确定的那个查询。
                 video_req = get_retry(
                     client, base,
                     params={"Limit": 50, "MediaTypes": "Video", "api_key": st.emby_key},

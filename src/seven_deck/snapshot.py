@@ -20,7 +20,7 @@ _lock = asyncio.Lock()
 
 
 async def collect_results(adapters: tuple[type, ...] = ADAPTERS) -> list[AdapterResult]:
-    """并行跑适配器。单个适配器抛异常只降级这一条，不让整页失败（AGENTS.md 不变量 3）。"""
+    """并行跑适配器。单个适配器抛异常只降级这一条，不让整页失败（AGENTS.md 硬规则 3）。"""
     instances = [cls(settings) for cls in adapters]
     raw = await asyncio.gather(*(a.run() for a in instances), return_exceptions=True)
     results: list[AdapterResult] = []
@@ -74,7 +74,7 @@ async def build_payload(adapters: tuple[type, ...] = ADAPTERS) -> dict:
 
 
 async def get_snapshot(force: bool = False, adapters: tuple[type, ...] = ADAPTERS) -> dict:
-    """首页快照的唯一入口。HTTP 与 MCP 共用同一份缓存，避免两套口径（见 decisions/0006）。"""
+    """首页快照的唯一入口。HTTP 与 MCP 共用同一份缓存，避免两套算法（见 decisions/0006）。"""
     now = time.time()
     async with _lock:
         fresh = _state["payload"] is not None and (now - float(_state["ts"]) < settings.cache_ttl)

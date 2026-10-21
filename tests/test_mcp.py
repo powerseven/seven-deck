@@ -53,11 +53,11 @@ def test_mcp_requires_bearer_token():
         assert client.post(
             "/mcp", json={}, headers={"Authorization": "Basic s3cret"}
         ).status_code == 401
-        # 鉴权通过后由 MCP 协议自己决定状态码，但不应再是 401
+        # 身份校验通过后由 MCP 协议自己决定状态码，但不应再是 401
         assert client.post(
             "/mcp", json={}, headers={"Authorization": "Bearer s3cret"}
         ).status_code != 401
-        # 尾斜杠同样归一化
+        # 尾斜杠同样按同一个路径处理
         assert client.post(
             "/mcp/", json={}, headers={"Authorization": "Bearer s3cret"}
         ).status_code != 401

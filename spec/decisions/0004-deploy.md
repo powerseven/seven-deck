@@ -1,4 +1,4 @@
-# 0004 · 部署拓扑
+# 0004 · 部署结构
 
 - 状态：已采纳
 - 日期：2026-10-20
@@ -17,16 +17,16 @@
 - Calibre 的两个 SQLite 以**只读**绑定进容器：`/library/metadata.db`、`/config/calibre-web/app.db`。
 - ABS 不进容器、不读它的库：走 HTTP API（`GET /api/users/{id}`）。
 
-## 备选与落选原因
+## 备选方案与为什么没选它
 
 **直接放到 DSM 的 web 目录**
-落选：DSM 的 Web Station 是 PHP/Apache 栈，跑不了 Python ASGI；且 DSM 升级会重置。
+没选它，因为：DSM 的 Web Station 是 PHP/Apache 栈，跑不了 Python ASGI；且 DSM 升级会重置。
 
 **公网直接暴露 9100**
-落选：无 TLS、无鉴权、绕开 Lucky 的统一证书与日志。与既有「外网一律走 Lucky 7777」的约定冲突。
+没选它，因为：无 TLS、无身份校验、绕开 Lucky 的统一证书与日志。与既有「外网一律走 Lucky 7777」的约定冲突。
 
 **读 ABS 的 SQLite 拿进度**
-落选：宿主机 SQLite 3.34.1 打不开该库（schema 语法不兼容），容器内也没有 sqlite3 命令，必须借 Node 的 sqlite3 模块。而 `GET /api/users/{id}` 直接给了 7 条完整进度，成本为零。只有当 API 失效时才考虑兜底。
+没选它，因为：宿主机 SQLite 3.34.1 打不开该库（schema 语法不兼容），容器内也没有 sqlite3 命令，必须借 Node 的 sqlite3 模块。而 `GET /api/users/{id}` 直接给了 7 条完整进度，成本为零。只有当 API 失效时才考虑兜底。
 
 **把 Calibre 换成 OPDS 取书目**
 部分采纳：计数仍走 SQLite（一次查询拿到总数/ISBN/已读，OPDS 要翻 4 页）。OPDS 保留为「最近入库」的备选通道，本期未用。

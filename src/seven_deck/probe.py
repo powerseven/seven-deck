@@ -13,7 +13,7 @@ PROBE_TTL = 60.0
 async def _probe(client, url: str) -> bool:
     try:
         resp = await client.get(url, timeout=4.0)
-        # 401/403 说明服务活着只是要鉴权，仍算在线
+        # 401/403 说明服务活着只是要身份校验，仍算在线
         return resp.status_code < 500
     except Exception:
         return False

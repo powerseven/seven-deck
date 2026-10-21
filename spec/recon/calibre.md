@@ -23,7 +23,7 @@ print(c.execute(\"select count(*) from books\").fetchone())"'
 
 实测结果：
 
-| 指标 | 值 | 口径 |
+| 指标 | 值 | 怎么算的 |
 |---|---|---|
 | 书总数 | **223** | `select count(*) from books` |
 | 最近 30 天新增 | **0** | `books.pubdate >= 2026-09-20` |
@@ -35,7 +35,7 @@ print(c.execute(\"select count(*) from books\").fetchone())"'
 | 作者 / 丛书 / 出版社 / 标签 | 216 / 75 / 88 / 333 | 各主表 count |
 | `books.id` 范围 | 44 – 436 | 无 1–43，历史删除过 |
 
-**「新增」的正确口径不是 `pubdate`。** `pubdate` 是出版日期（`max = 2023-07-03`，`min = 0101-01-01` 有脏数据），全库没有一本是近一年出版的。真正表示「入库时间」的是 **`books.timestamp`**：
+**「新增」要看的不是 `pubdate`。** `pubdate` 是出版日期（`max = 2023-07-03`，`min = 0101-01-01` 有脏数据），全库没有一本是近一年出版的。真正表示「入库时间」的是 **`books.timestamp`**：
 
 ```
 按 timestamp 年份：2025→154、2024→3、2022→9、2021→55、2019→2（合计 223）
@@ -151,7 +151,7 @@ curl -sk -b jar "$B/ajax/listbooks"
 
 `/ajax/listbooks` 响应：`{"totalNotFiltered":223,"total":223,"rows":[60 条]}`，每行 26 个字段（见字段对照）。分页参数实测：`?offset=60` 生效（首条 id 由 436 变 375），**`?length=` / `?start=` 无效**（`length=5` 仍返回 60 行）；`sort=` / `order=` 生效。
 
-### 5. 深链（在线阅读）
+### 5. 直达链接（在线阅读）
 
 ```bash
 curl -sk -b jar "$B/book/436"          # 200, 详情页
@@ -161,7 +161,7 @@ curl -sk -b jar "$B/read/436/epub"     # 200, epub 阅读器
 | URL | 结果 |
 |---|---|
 | `/book/{id}` | `200 text/html`，`<title>Calibre-Web \| 最好的告别</title>`，详情页（16 KB） |
-| `/read/{id}/{fmt}` | **`200 text/html`**，`<title>epub 阅读器 \| 最好的告别</title>`（20 KB）✅ 正确深链 |
+| `/read/{id}/{fmt}` | **`200 text/html`**，`<title>epub 阅读器 \| 最好的告别</title>`（20 KB）✅ 正确直达链接 |
 | `/read/{id}/{fmt}/`（尾斜杠） | `404` |
 | `/read/{id}` | `200` 但**不是阅读器**——是「已读书籍」列表页（94838 B，`<title>Calibre-Web \| 已读书籍 (77)</title>`），且**对任意 id 都返回同一页**（id=435/278/9999 结果雷同） |
 | `/show/{id}` / `/show/{id}/{fmt}` | **`404`**（此版本无 `/show` 路由） |
@@ -170,7 +170,7 @@ curl -sk -b jar "$B/read/436/epub"     # 200, epub 阅读器
 
 详情页里真实的阅读链接是 `href="/read/436/epub"`，下载链接是 `/download/436/epub/436.epub`。
 
-**注意：`/read/{id}` 是「已读书籍」的别名（伪深链），必须带格式段 `/{fmt}` 才进阅读器。** 这是最容易踩的坑。
+**注意：`/read/{id}` 是「已读书籍」的别名（伪直达链接），必须带格式段 `/{fmt}` 才进阅读器。** 这是最容易踩的坑。
 
 ---
 
@@ -203,12 +203,12 @@ limit ?
 
 中文 `LIKE` 可用（UTF-8 逐字符匹配；ASCII 大小写不敏感）。
 
-深链用 `/book/{id}`（详情页，实测 200）。`/read/{id}/{fmt}` 是真正的阅读器，
+直达链接用 `/book/{id}`（详情页，实测 200）。`/read/{id}/{fmt}` 是真正的阅读器，
 但 `fmt` 要另查 `data` 表，搜索结果里没有 → 搜索结果一律给 `/book/{id}`。
 
 **但 `/book/{id}` 需要网页会话**：`config_anonbrowse=0`，未登录时返回 **302 → `/login?next=/book/44`**；
 Basic 认证对网页无效（网页走 Cookie，Basic 只对 OPDS 有效，见坑 7）。
-所以给出去的 Calibre 深链，用户第一次点会落在登录页，登录一次后同一链接就直达。
+所以给出去的 Calibre 直达链接，用户第一次点会落在登录页，登录一次后同一链接就直达。
 
 ## 字段对照
 
@@ -216,7 +216,7 @@ Basic 认证对网页无效（网页走 Cookie，Basic 只对 OPDS 有效，见�
 
 | 语义 | 实际字段 | 样例值 | 备注 |
 |---|---|---|---|
-| 书 ID | `books.id` | `436` | 深链用；从 44 起 |
+| 书 ID | `books.id` | `436` | 直达链接用；从 44 起 |
 | 书名 | `books.title` | `最好的告别` | |
 | 排序名 | `books.sort` | `最好的告别` | |
 | 出版日期 | `books.pubdate` | `2016-04-06 16:00:00+00:00` | **不是入库时间**；有 `0101-01-01` 脏数据 |

@@ -33,7 +33,7 @@ def load_services(path: Path | None = None) -> list[ServiceCard]:
 def service_url(service_id: str, path: Path | None = None) -> str:
     """按 id 取服务的对外地址（services.yaml 的 `url` 列）。
 
-    深链必须用公网地址；这份清单是唯一出处，避免每个适配器各写一份域名。
+    直达链接必须用公网地址；这份清单是唯一出处，避免每个适配器各写一份域名。
     """
     for card in load_services(path):
         if card.id == service_id:

@@ -27,7 +27,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     if token:
         mcp = build_mcp_server()
         # host=0.0.0.0 关闭 SDK 默认的 localhost-only DNS rebinding 白名单：
-        # 请求来自 Lucky 反代，Host 是 deck.tinyseven.cc。鉴权由 McpHttpMiddleware 负责。
+        # 请求来自 Lucky 反代，Host 是 deck.tinyseven.cc。身份校验由 McpHttpMiddleware 负责。
         mcp_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
         mcp_manager = mcp.session_manager
 

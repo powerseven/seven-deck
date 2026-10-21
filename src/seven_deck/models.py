@@ -6,7 +6,7 @@ from typing import Any
 
 @dataclass
 class ResumeItem:
-    """唯一允许穿过适配器边界的数据形状，见 decisions/0003。"""
+    """唯一允许从适配器里传出去的数据格式，见 decisions/0003。"""
 
     source: str
     kind: str  # video | audio

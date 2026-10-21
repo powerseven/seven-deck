@@ -2,34 +2,34 @@
 
 > 状态：**进行中**。本文件只描述「现在要做什么」，不放历史。
 > Phase 1（每日简报 + 继续卡）已上线，公网可用：`https://deck.tinyseven.cc:7777/`。
-> 简报与继续卡的口径分别归 `decisions/0002`、`decisions/0003`。
+> 简报与继续卡的规则分别归 `decisions/0002`、`decisions/0003`。
 
 ## 问题
 
 Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「NAS 现在什么状态」「上次看到哪」，
-只能抓 HTML 或自己重写四个适配器；前者随页面结构漂移，后者会把归一化规则实现第二遍。
+只能抓 HTML 或自己重写四个适配器；前者随页面结构漂移，后者会把「把字段统一成同一种格式」的规则实现第二遍。
 
-首页已经掌握了这些事实，需要用一个稳定契约把它们交给 agent——但这一期**只允许读**。
+首页已经掌握了这些事实，需要用一套固定的格式把它们交给 agent——但这一期**只允许读**。
 
-## Phase 2 目标（第一刀：只读 MCP）
+## Phase 2 目标（第一版：只读 MCP）
 
 1. 在同一进程内提供 MCP 服务，复用首页快照与缓存，不另建数据通道。
 2. 提供 5 个只读工具：`get_brief`、`list_resume`、`list_services`、`check_health`、`get_deck`。
 3. 两种入口：公网 Streamable HTTP `/mcp`（Bearer token），本机 stdio 子进程。
 4. `MCP_TOKEN` 未配置时 `/mcp` 必须不存在（404），不允许匿名访问。
 
-## Phase 2 目标（第二刀：跨库搜索）
+## Phase 2 目标（第二版：跨库搜索）
 
 1. 第 6 个只读工具 `search_library(query, limit, source)`。
-2. 搜索能力下沉到适配器：Emby `SearchTerm`、ABS 按库 `?q=`、Calibre 直查 `metadata.db`。
-3. 统一结果形状 `SearchHit`，与 `ResumeItem` 分开（搜索结果没有进度）。
+2. 搜索功能放进适配器：Emby `SearchTerm`、ABS 按库 `?q=`、Calibre 直查 `metadata.db`。
+3. 统一的结果格式 `SearchHit`，与 `ResumeItem` 分开（搜索结果没有进度）。
 4. 某个库失败只进 `errors`，其余库照常返回。
 
 ## 非目标（本期明确不做）
 
-- 写工具：改播放进度、删种子、刷新元数据、触发扫描（需要确认/幂等/审计，另开记录）
+- 写工具：改播放进度、删种子、刷新元数据、触发扫描（需要确认、重复执行结果一样、留痕审计，另开记录）
 - 意图条的自然语言执行、任务流（依赖写工具）
-- 跨库语义检索、向量化（Phase 3，依赖 WeKnora）
+- 跨库按意思搜、向量化（Phase 3，依赖 WeKnora）
 - OAuth / 多用户授权（单用户场景，静态 token 足够）
 - 音乐秒级续播（**服务端不支持**，Emby 音频 `PlaybackPositionTicks` 恒 0，见 `recon/emby.md` 坑 5）
 - Calibre 阅读百分比（**服务端无数据**，`book_read_link` 只有已读/未读，见 `recon/calibre.md`）
@@ -49,22 +49,22 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 
 | # | 陈述 | 证据层 | 取证方式 |
 |---|---|---|---|
-| B1 | 未带 token 请求 `/mcp` 返回 401，带错误 token 也 401 | 鉴权 | `curl -si -X POST https://deck.tinyseven.cc:7777/mcp` |
-| B2 | 带正确 token 能完成 MCP initialize，`tools/list` 返回 5 个工具，且全部 `readOnlyHint=true` | 协议 | MCP 客户端 `list_tools()` |
-| B3 | `get_deck` 的 `brief` / `resume` / `services` 与 `/api/deck` 同源同口径，`meta.cached` 正确反映缓存 | 契约 | 同一时刻对比两个入口 |
+| B1 | 未带 token 请求 `/mcp` 返回 401，带错误 token 也 401 | 身份校验 | `curl -si -X POST https://deck.tinyseven.cc:7777/mcp` |
+| B2 | 带正确 token 能完成 MCP initialize，`tools/list` 列出全部只读工具（当前 6 个），且全部 `readOnlyHint=true` | 协议 | MCP 客户端 `list_tools()` |
+| B3 | `get_deck` 的 `brief` / `resume` / `services` 与 `/api/deck` 同源同结果，`meta.cached` 正确反映缓存 | 格式 | 同一时刻对比两个入口 |
 | B4 | 故意把 ABS 的 key 改错，`get_deck` 仍返回 `ok=true`，ABS 出现在 `brief.degraded`，`meta.sources` 里 `ok=false` | 降级 | 改 `.env` 后重启再调用 |
 | B5 | `MCP_TOKEN` 为空时 `/mcp` 返回 404（不落到静态目录的 405，也不匿名放行） | 安全 | 清空 env 后重启请求 |
-| B6 | `uv run python -m seven_deck.mcp_server` 能被 stdio 客户端拉起并列出同样的 5 个工具 | 入口 | stdio 客户端 `list_tools()` |
-| B7 | 工具清单里没有任何写操作；所有工具失败时返回 `{"ok": false, "error": ...}` 而不是断开连接 | 语义 | 读 `tools/list` + 注入故障 |
+| B6 | `uv run python -m seven_deck.mcp_server` 能被 stdio 客户端拉起并列出同样的工具集 | 入口 | stdio 客户端 `list_tools()` |
+| B7 | 工具清单里没有任何写操作；所有工具失败时返回 `{"ok": false, "error": ...}` 而不是断开连接 | 含义 | 读 `tools/list` + 注入故障 |
 
-## 验收标准（第二刀：搜索）
+## 验收标准（第二版：搜索）
 
 | # | 陈述 | 证据层 | 取证方式 |
 |---|---|---|---|
-| C1 | `search_library("三体")` 命中 Calibre 的《三体全集》，`deep_link` 落到 `/book/44` | 契约 | MCP 客户端调用 + 打开链接 |
-| C2 | `search_library("黑客帝国")` 命中 Emby 的电影，`deep_link` 是 `?appstart=item-{id}_{serverId}` | 契约 | 同上，逐个打开比对标题 |
-| C3 | `search_library("存在")` 同时命中 ABS 有声书与 Calibre 电子书，两类 `kind` 不同 | 语义 | 看返回的 `source` / `kind` |
-| C4 | 搜不到的词返回 `count=0` 而不是报错；`source` 传错时返回 `ok=false` 并说明 | 语义 | 传 `"不存在的东西"` 与 `source="qbittorrent"` |
+| C1 | `search_library("三体")` 命中 Calibre 的《三体全集》，`deep_link` 落到 `/book/44` | 格式 | MCP 客户端调用 + 打开链接 |
+| C2 | `search_library("黑客帝国")` 命中 Emby 的电影，`deep_link` 是 `?appstart=item-{id}_{serverId}` | 格式 | 同上，逐个打开比对标题 |
+| C3 | `search_library("存在")` 同时命中 ABS 有声书与 Calibre 电子书，两类 `kind` 不同 | 含义 | 看返回的 `source` / `kind` |
+| C4 | 搜不到的词返回 `count=0` 而不是报错；`source` 传错时返回 `ok=false` 并说明 | 含义 | 传 `"不存在的东西"` 与 `source="qbittorrent"` |
 | C5 | 把 ABS 的 key 改错后搜索仍返回 Emby 与 Calibre 的结果，ABS 出现在 `errors` | 降级 | 改 `.env` 后重启再调用 |
 
 ## 本期完成定义

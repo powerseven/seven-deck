@@ -56,7 +56,7 @@ def normalize(progress: dict, detail: dict | None, base: str) -> ResumeItem:
 
 
 def search_hit(hit: dict, kind: str, base: str) -> SearchHit | None:
-    """把 ABS 搜索结果归一化成 SearchHit。`kind` = book | podcast。"""
+    """把 ABS 搜索结果统一成 SearchHit。`kind` = book | podcast。"""
     item = hit.get("libraryItem") or {}
     meta = ((item.get("media") or {}).get("metadata")) or {}
     item_id = item.get("id")
@@ -109,7 +109,7 @@ class AbsAdapter(Adapter):
                 usable.sort(key=lambda p: p.get("lastUpdate") or 0, reverse=True)
 
                 # 同一 libraryItemId 只留最近一条：播客的多个单集共用一本书，
-                # 而深链无法区分单集，重复卡片会指向同一页（见 decisions/0003）
+                # 而直达链接无法区分单集，重复卡片会指向同一页（见 decisions/0003）
                 seen: set[str] = set()
                 deduped = []
                 for p in usable:
@@ -138,7 +138,7 @@ class AbsAdapter(Adapter):
                 )
                 for prog, detail in zip(picks, details):
                     try:
-                        # 输出用公网基址：深链与封面由浏览器加载
+                        # 输出用公网基址：直达链接与封面由浏览器加载
                         items.append(normalize(prog, detail, st.abs_public))
                     except Exception:
                         continue

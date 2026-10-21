@@ -2,7 +2,7 @@
 
 > 侦察时间：2026-10-20 09:00 CST（UTC+8）
 > 基址：`https://audiobook.tinyseven.cc:7777`，服务版本 **2.37.1**（来自首页 `window.__NUXT__.config.version`）
-> 前端挂在子路径 **`/audiobookshelf`**（`routerBasePath:"/audiobookshelf"`），所有网页深链必须带这个前缀
+> 前端挂在子路径 **`/audiobookshelf`**（`routerBasePath:"/audiobookshelf"`），所有网页直达链接必须带这个前缀
 > 认证：`Authorization: Bearer <API key>`（`type:"api"` 的长期 JWT，`expiresAt=null`，永不过期）
 > 本次使用的 key 名 `download bot`，**归属用户 `tinyseven`（admin）**，不是 `root`
 > 只读约束：全程仅 GET，未调用任何 PATCH/POST/DELETE
@@ -134,7 +134,7 @@ curl -sk -H "Authorization: Bearer $AK" "$B/api/libraries/{id}/stats"
 
 `/api/libraries/{id}/stats` 返回 `{largestItems, totalAuthors, authorsWithCount, totalGenres, genresWithCount, totalItems, longestItems, totalSize, totalDuration, numAudioTracks}`。与 SQLite 对账一致：`libraryItems=179`、`books=172`（82+90）、`podcasts=7`、`podcastEpisodes=2925`。
 
-### 6. 深链
+### 6. 直达链接
 
 已验证（均 `200 text/html`，4136 B 的 Nuxt SPA 外壳）：
 
@@ -144,7 +144,7 @@ https://audiobook.tinyseven.cc:7777/audiobookshelf/library/{libraryId}
 https://audiobook.tinyseven.cc:7777/audiobookshelf/          （裸 /audiobookshelf 会 301 补斜杠）
 ```
 
-**限制：URL 无法指定播放时间点。** 已翻 2.37.1 的 `item-id` 页 chunk（`_nuxt/46fa208.js`），页面**不读任何 `$route.query`**，起始位置只来自登录用户的 `mediaProgress`（`getUserMediaProgress(libraryItemId)`）。所以 `?t=26293` 之类参数无效；深链只能「打开这本书」，续播点是自动的——这恰好符合我们的需求。
+**限制：URL 无法指定播放时间点。** 已翻 2.37.1 的 `item-id` 页 chunk（`_nuxt/46fa208.js`），页面**不读任何 `$route.query`**，起始位置只来自登录用户的 `mediaProgress`（`getUserMediaProgress(libraryItemId)`）。所以 `?t=26293` 之类参数无效；直达链接只能「打开这本书」，续播点是自动的——这恰好符合我们的需求。
 
 ---
 
@@ -158,7 +158,7 @@ curl -sk -H "Authorization: Bearer $AK" "$B/api/libraries/{id}/search?q=存在"
 - 搜索是**按库**的：`GET /api/libraries/{id}/search?q=关键词` → 200，响应按类型分桶：
   `book[]` / `podcast[]` / `episodes[]` / `authors[]` / `narrators[]` / `series[]` / `tags[]` / `genres[]`。
 - 每一桶的元素是 `{"libraryItem": {...}}`；书名、作者在 `libraryItem.media.metadata`
-  （`title` / `authorName` / `seriesName` / `publishedYear`），`libraryItem.id` 用来拼深链。
+  （`title` / `authorName` / `seriesName` / `publishedYear`），`libraryItem.id` 用来拼直达链接。
 - 播客命中的是**单集**（`episodes[]`），但 `media.metadata.title` 给的是**节目名**，
   `episodeTitle` 实测为 `null`。要单集标题得再拉一次详情（见 §3）。
 - 中文关键词可用：实测「存在」「战争」「三体」都有命中。
@@ -170,8 +170,8 @@ curl -sk -H "Authorization: Bearer $AK" "$B/api/libraries/{id}/search?q=存在"
 
 | 语义 | 实际字段 | 样例值 | 备注 |
 |---|---|---|---|
-| 条目 ID（拼深链用） | `libraryItemId` | `e2e0c78c-89e6-46e4-9f91-341fee06f54c` | 用于 `/audiobookshelf/item/{id}` 与 `/api/items/{id}` |
-| 媒体类型 | `mediaItemType` | `book` / `podcastEpisode` | 与 `GET /api/items/{id}` 的 `mediaType`（`book`/`podcast`）口径不同 |
+| 条目 ID（拼直达链接用） | `libraryItemId` | `e2e0c78c-89e6-46e4-9f91-341fee06f54c` | 用于 `/audiobookshelf/item/{id}` 与 `/api/items/{id}` |
+| 媒体类型 | `mediaItemType` | `book` / `podcastEpisode` | 与 `GET /api/items/{id}` 的 `mediaType`（`book`/`podcast`）不是一回事 |
 | 当前播放位置 | `currentTime` | `26293.098` | **秒**（浮点），不是毫秒 |
 | 总时长 | `duration` | `86555.615996` | 秒；可能为 0，需回落到 `media.duration` |
 | 进度比例 | `progress` | `0.3037711383304705` | 0–1 浮点，**不是百分数**，显示时 ×100 |
@@ -209,7 +209,7 @@ curl -sk -H "Authorization: Bearer $AK" "$B/api/libraries/{id}/search?q=存在"
 2. **`/api/me/progress?userId=xxx` 不报错，静默忽略参数返回空**——支持 200 空数组，比 403 更有欺骗性。
 3. **`/api/users/{id}/items-in-progress` 与 `/api/users/{id}/progress` 都是 404**，不是权限拒绝。别在这两个路径上做重试。
 4. **`/api/users/{id}/listening-sessions` 不等于进度。** 它给的是 385 条历史流水（`startTime`/`currentTime`/`timeListening`/`date`），同一本书会重复多条；用它做继续卡会取到「已听完的旧会话」。续播点必须走 `mediaProgress`。
-5. **网页在子路径 `/audiobookshelf`。** 根路径 `/item/{id}` 也返回 `200` + 同一份 SPA 外壳（`base href="/audiobookshelf/"`），但前端路由对不上，等于白屏。深链一定要写全 `/audiobookshelf/item/{id}`。
+5. **网页在子路径 `/audiobookshelf`。** 根路径 `/item/{id}` 也返回 `200` + 同一份 SPA 外壳（`base href="/audiobookshelf/"`），但前端路由对不上，等于白屏。直达链接一定要写全 `/audiobookshelf/item/{id}`。
 6. **`items?limit=0` 的 `limit` 被忽略**，仍然把 82/90 条 `results` 全塞回来（响应体巨大）。要计数只看 `total`，不要 `len(results)`，也别指望 `limit=0` 能瘦身。真正的瘦身参数是 `minified=1`（能去掉 `tracks` 等）。
 7. **`GET /api/items/{id}` 不带 `?expanded=1` 也有 167 KB**（`tracks` + `audioFiles` 全量）。只要书名和章节的话没有更轻的端点，建议在 BFF 里缓存或按需截断。
 8. **封面是 `image/webp` 且无认证可读。** 别按 `.jpg` 存文件、别假设需要 token、别硬编码 `Content-Type: image/jpeg`。

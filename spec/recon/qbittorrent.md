@@ -232,7 +232,7 @@ curl -sk -b /tmp/qb.txt "https://qb.tinyseven.cc:7777/api/v2/torrents/trackers?h
 | 已完成字节 | `completed` | `333196388` | 字节 |
 | 剩余字节 | `amount_left` | `0` | 字节；`amount_left = total_size - completed` |
 | swarm 做种总数 | `num_complete` | `36` | **tracker 报的 swarm 里完整种子数，不是已连接数** |
-| swarm 下载者总数 | `num_incomplete` | `0` | 同上，是 swarm 口径 |
+| swarm 下载者总数 | `num_incomplete` | `0` | 同上，是 swarm 自己的算法 |
 | 已连接做种数 | `num_seeds` | `0` | **当前连上的**，本机全 0 |
 | 已连接下载者数 | `num_leechs` | `0` | 当前连上的 |
 | 最近活动时间 | `last_activity` | `1768809430` | **Unix 秒**，非毫秒；含上传活动 |

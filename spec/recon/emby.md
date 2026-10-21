@@ -18,7 +18,7 @@ curl -sk "https://emby.tinyseven.cc:7777/System/Info/Public"
 {"LocalAddresses":[],"RemoteAddresses":[],"ServerName":"amilys-embyserver","Version":"4.9.3.0","Id":"d318095040d94e2898f5127eac8fa349"}
 ```
 
-`Id` 就是后续深链要用的 `serverId`。注意 `/System/Info/Public` 的 `ServerName` 是小写 `amilys-embyserver`，而 Web 页面标题显示 `amilys-Media Serverserver`——展示名不要从这里取。
+`Id` 就是后续直达链接要用的 `serverId`。注意 `/System/Info/Public` 的 `ServerName` 是小写 `amilys-embyserver`，而 Web 页面标题显示 `amilys-Media Serverserver`——展示名不要从这里取。
 
 同一接口的认证版本（要 key，返回完整信息）：
 
@@ -107,7 +107,7 @@ curl -sk "https://emby.tinyseven.cc:7777/Users/$U/Items?Recursive=true&Filters=I
 
 多出来的 13 条集中在"同一剧集的非代表集"：例如《权力的游戏》只有 S7:E2 进 Resume，S8:E2 / S7:E7 / S3:E5 / S4:E10 / S2:E9 / S2:E6 / S2:E3 / S1:E8 都只在 IsResumable；《黄子华栋笃笑》只有 S20:E3 进 Resume，S20:E7 / S20:E0 在外。
 
-结论：**Resume 是 Emby 自己做过"每部剧只留一张卡"折叠的列表，正是首页要继续卡的口径，应当直接用 Resume。** IsResumable 会给出同一部剧的 8 张重复卡。
+结论：**Resume 是 Emby 自己做过"每部剧只留一张卡"折叠的列表，正是首页要继续卡的那种列表，应当直接用 Resume。** IsResumable 会给出同一部剧的 8 张重复卡。
 
 `Filters=IsResumable` + `SortBy=DatePlayed` 的两个额外坑：不返回 `LastPlayedDate`（同列表接口限制），且 `SortBy=DatePlayed` 实际排序结果与 Resume 顺序一致但不含 `LastPlayedDate` 字段可校验。
 
@@ -141,7 +141,7 @@ content-length: 63660
 2. **id 不存在时返回 500 而不是 404**，`<img>` 的 `onerror` 必须兜底，否则控制台一片红。
 3. 分集自带 `ImageTags.Primary`（实测 24 条视频 = 12 Episode + 12 Movie，**24 条全部都有** `ImageTags.Primary`），不必回退到剧集海报。若某条缺失，回退路径是 `/Items/{SeriesId}/Images/Primary?tag={SeriesPrimaryImageTag}`，实测剧集图 200 / `image/jpeg` / 61418 字节。注意 12 条 Episode 全都有 `SeriesPrimaryImageTag`，12 条 Movie **全都没有**（0/12），电影分支不要引用这个键。
 
-### 6. 深链（点开就续播）
+### 6. 直达链接（点开就续播）
 
 **先说结论：`#!/item?id=...` 这种 hashbang 形式无效，别用。**
 
@@ -280,7 +280,7 @@ curl -sk "https://emby.tinyseven.cc:7777/Users/$U/Items?Recursive=true&SearchTer
 | 语义 | 实际字段 | 样例值 | 备注 |
 |---|---|---|---|
 | 条目唯一 id | `Id` | `"1811422"` | 字符串，非 Guid |
-| 服务器 id（深链用） | `ServerId` | `"d318095040d94e2898f5127eac8fa349"` | 每条 Resume 都自带 |
+| 服务器 id（直达链接用） | `ServerId` | `"d318095040d94e2898f5127eac8fa349"` | 每条 Resume 都自带 |
 | 条目类型 | `Type` | `"Episode"` / `"Movie"` / `"Audio"` | 电影无 `SeriesName` 等键 |
 | 显示标题 | `Name` | `"第2期（四）：大鹏回应张踩铃戏份一剪梅"` | 电影/单曲都用这个 |
 | 所属剧名 | `SeriesName` | `"喜剧之王单口季"` | **电影无此键** |
@@ -313,7 +313,7 @@ curl -sk "https://emby.tinyseven.cc:7777/Users/Me?api_key=$K"
 
 **正确做法**：不要假设 key 绑定某个用户。先 `GET /Users` 拿列表，按 `LastActivityDate` 最大 + `DateCreated` 最早挑主账号，把 `Id` 落进 `.env`（如 `EMBY_USER_ID`）。`Resume` 必须显式带 `{uid}`。
 
-**2. `#!/item?id=` 深链是死的，服务端还返回 200 骗人**
+**2. `#!/item?id=` 直达链接是死的，服务端还返回 200 骗人**
 
 `/web/index.html#!/item?id=...` 服务端给 200，但前端路由解析成 `/web#!/home` 直接回首页——**HTTP 状态码完全看不出问题**，必须用浏览器读 DOM 才发现。同源的 `/web/item?id=` 更糟：500 且响应体是 `Access to the path '/dashboard-ui/item' is denied.`（把内部路径 `/dashboard-ui/` 泄漏出来了，别把这段展示给用户）。
 

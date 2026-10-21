@@ -160,7 +160,7 @@ def test_calibre_search_missing_db_returns_empty(tmp_path, monkeypatch):
     assert asyncio.run(CalibreAdapter(settings).search("三体")) == []
 
 
-# ── 编排 ────────────────────────────────────────────────────────────────
+# ── 汇总 ────────────────────────────────────────────────────────────────
 
 class _FakeEmby:
     def __init__(self, st) -> None:

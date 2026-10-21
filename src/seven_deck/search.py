@@ -18,7 +18,7 @@ SEARCHABLE: dict[str, type] = {
 
 
 async def search_all(query: str, limit: int = 10, source: str | None = None) -> dict[str, Any]:
-    """跨库搜索。任一库失败只影响该库，其余照常返回（AGENTS.md 不变量 3）。"""
+    """跨库搜索。任一库失败只影响该库，其余照常返回（AGENTS.md 硬规则 3）。"""
     query = (query or "").strip()
     if not query:
         return {"ok": True, "query": query, "count": 0, "hits": [], "errors": [], "note": "关键词为空"}

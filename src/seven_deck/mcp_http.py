@@ -14,9 +14,9 @@ class McpHttpMiddleware:
 
     不用 `app.mount` 有两个原因：
     1. 挂载点会按前缀改写 path，MCP app 内部路由是 `/mcp`，需要额外对齐；
-    2. `/mcp` 与 `/mcp/` 在部分客户端里写法不一致，这里统一归一化。
+    2. `/mcp` 与 `/mcp/` 在部分客户端里写法不一致，这里统一成同一个路径。
 
-    鉴权用静态 Bearer token（`MCP_TOKEN`）。token 未配置时 `/mcp` 明确返回 404，
+    身份校验用静态 Bearer token（`MCP_TOKEN`）。token 未配置时 `/mcp` 明确返回 404，
     不存在「忘了配就等于公开」的路径。
     """
 
@@ -52,7 +52,7 @@ class McpHttpMiddleware:
             await response(scope, receive, send)
             return
 
-        # 归一化到 MCP app 自己声明的路由，避免 `/mcp` 与 `/mcp/` 两种写法落到 307。
+        # 统一到 MCP app 自己声明的路由，避免 `/mcp` 与 `/mcp/` 两种写法落到 307。
         inner = dict(scope)
         inner["path"] = MCP_PATH
         inner["raw_path"] = MCP_PATH.encode()
