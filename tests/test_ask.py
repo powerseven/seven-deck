@@ -74,7 +74,7 @@ def test_ask_read_intent_uses_snapshot(monkeypatch):
         }
 
     monkeypatch.setattr(ask_mod, "get_snapshot", fake_snapshot)
-    result = asyncio.run(ask_mod.ask("现在什么状态？"))
+    result = asyncio.run(ask_mod.ask_rules("现在什么状态？"))
     assert result["ok"] is True
     assert "4 / 4" in result["reply"]
     assert "621 部电影" in result["reply"]
@@ -98,7 +98,7 @@ def test_ask_write_intent_only_previews(monkeypatch):
     ]))
     monkeypatch.setattr(ask_mod, "mark_emby_watched", fake_mark)
 
-    result = asyncio.run(ask_mod.ask("把 黑客帝国 标记为已看"))
+    result = asyncio.run(ask_mod.ask_rules("把 黑客帝国 标记为已看"))
     assert calls == [("37875", True, False)], "预览阶段不能真的写"
     assert result["pending"], "应该给出一个确认令牌"
     assert "确认要改吗" in result["reply"]
@@ -119,22 +119,23 @@ def test_ask_write_intent_lists_candidates(monkeypatch):
         {"source": "emby", "kind": "video", "title": "黑客帝国", "subtitle": "电影", "id": "1"},
         {"source": "emby", "kind": "video", "title": "黑客帝国3", "subtitle": "电影", "id": "2"},
     ]))
-    result = asyncio.run(ask_mod.ask("把 黑客帝国 标记为已看"))
+    result = asyncio.run(ask_mod.ask_rules("把 黑客帝国 标记为已看"))
     assert result["pending"] is None
     assert "好几条" in result["reply"]
 
 
 def test_ask_unknown_says_so(monkeypatch):
-    result = asyncio.run(ask_mod.ask("你好啊"))
+    result = asyncio.run(ask_mod.ask_rules("你好啊"))
     assert "没听懂" in result["reply"]
 
 
-def test_ask_endpoint_needs_token():
+def test_ask_endpoint_needs_token(monkeypatch):
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: False)
     client = TestClient(create_app(mcp_token="s3cret"))
     with client:
-        assert client.post("/api/ask", json={"text": "现在什么状态？"}).status_code == 401
+        assert client.post("/api/ask", json={"text": "你好啊"}).status_code == 401
         assert client.post(
-            "/api/ask", json={"text": "现在什么状态？"}, headers={"Authorization": "Bearer s3cret"}
+            "/api/ask", json={"text": "你好啊"}, headers={"Authorization": "Bearer s3cret"}
         ).status_code == 200
 
 
@@ -142,3 +143,157 @@ def test_ask_endpoint_absent_without_token():
     client = TestClient(create_app(mcp_token=""))
     with client:
         assert client.post("/api/ask", json={"text": "hi"}).status_code == 404
+
+
+# ── LLM 那一路 ──────────────────────────────────────────────────────────
+
+class _FakeServer:
+    """假的 MCP 服务：记录调用，返回预设结果。"""
+
+    def __init__(self, results=None):
+        self.results = results or {}
+        self.calls: list[tuple] = []
+
+    async def list_tools(self):
+        import types
+
+        return [
+            types.SimpleNamespace(
+                name="get_brief",
+                description="读今日简报",
+                input_schema={"type": "object", "properties": {}},
+            )
+        ]
+
+    async def call_tool(self, name, args):
+        import types
+
+        self.calls.append((name, args))
+        return types.SimpleNamespace(
+            structured_content=self.results.get(name, {"ok": True}),
+            is_error=False,
+            content=[],
+        )
+
+
+def test_dispatcher_uses_rules_when_llm_disabled(monkeypatch):
+    async def fake_snapshot(force=False):
+        return {
+            "brief": {"headline": "4 / 4 个数据源在线", "lead": "", "items": [], "degraded": []},
+            "resume": [],
+            "services": [],
+            "meta": {"sources": [], "cached": False},
+        }
+
+    monkeypatch.setattr(ask_mod, "get_snapshot", fake_snapshot)
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: False)
+    result = asyncio.run(ask_mod.ask("现在什么状态？"))
+    assert result["ok"] is True
+    assert "4 / 4" in result["reply"]
+
+
+def test_dispatcher_falls_back_to_rules_when_llm_breaks(monkeypatch):
+    async def boom(messages, tools=None, timeout=90.0):
+        raise ask_mod.LLMError("凭证过期了")
+
+    async def fake_snapshot(force=False):
+        return {
+            "brief": {"headline": "4 / 4 个数据源在线", "lead": "", "items": [], "degraded": []},
+            "resume": [],
+            "services": [],
+            "meta": {"sources": [], "cached": False},
+        }
+
+    monkeypatch.setattr(ask_mod, "get_snapshot", fake_snapshot)
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
+    monkeypatch.setattr(ask_mod, "llm_chat", boom)
+    result = asyncio.run(ask_mod.ask("现在什么状态？"))
+    assert result["ok"] is True
+    assert "AI 暂时用不了" in result["reply"]
+    assert "4 / 4" in result["reply"]
+
+
+def test_llm_path_runs_tool_then_answers(monkeypatch):
+    server = _FakeServer({"get_brief": {"ok": True, "headline": "4 / 4 个数据源在线"}})
+    monkeypatch.setattr(ask_mod, "build_mcp_server", lambda: server)
+
+    calls = []
+
+    async def fake_chat(messages, tools=None, timeout=90.0):
+        calls.append(messages)
+        if len(calls) == 1:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": "get_brief", "arguments": "{}"},
+                                }
+                            ],
+                        }
+                    }
+                ]
+            }
+        return {"choices": [{"message": {"role": "assistant", "content": "一切正常。"}}]}
+
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
+    monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
+
+    result = asyncio.run(ask_mod.ask("NAS 怎么样？"))
+    assert result["reply"] == "一切正常。"
+    assert server.calls == [("get_brief", {})]
+
+
+def test_llm_write_tool_only_previews(monkeypatch):
+    """模型调写工具时，也只能拿到预览 + 待确认令牌，不能直接写。"""
+    applied = []
+
+    async def fake_mark(item_id, watched, apply=False):
+        applied.append((item_id, watched, apply))
+        return {
+            "ok": True,
+            "applied": apply,
+            "before": {"played": False},
+            "after": {"played": watched},
+            "item": {"id": item_id, "name": "黑客帝国3"},
+        }
+
+    server = _FakeServer()
+    monkeypatch.setattr(ask_mod, "build_mcp_server", lambda: server)
+    monkeypatch.setattr(ask_mod, "mark_emby_watched", fake_mark)
+
+    async def fake_chat(messages, tools=None, timeout=90.0):
+        if len(messages) == 2:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "mark_emby_watched",
+                                        "arguments": '{"item_id": "37689", "watched": true}',
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            }
+        return {"choices": [{"message": {"role": "assistant", "content": "点确认执行就生效。"}}]}
+
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
+    monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
+
+    result = asyncio.run(ask_mod.ask("把 37689 标记为已看"))
+    assert applied == [("37689", True, False)], "写工具只能预览"
+    assert result["pending"], "应该给出待确认令牌"

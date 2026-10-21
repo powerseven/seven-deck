@@ -29,6 +29,9 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 9. **页面上提问也要人点头**。`/api/ask` 认不出意图就直说，别猜；
    写操作一律先预览、页面点「确认执行」才写；提问要口令（`MCP_TOKEN`）。
    见 `spec/decisions/0009`。
+10. **LLM 只是多一层，规则层永远留着**。`LLM_*` 没配、401、超时、报错——任何一种都退回规则路由，
+    页面不能因为外部服务挂了就变成砖。模型调写工具也只能拿到预览。
+    见 `spec/decisions/0010`。
 
 ## 工程约定
 
@@ -61,6 +64,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 跨库搜索工具与结果格式 | `spec/decisions/0007-*.md` |
 | 写工具的范围与规矩 | `spec/decisions/0008-*.md` |
 | 页面提问入口 | `spec/decisions/0009-*.md` |
+| 页面接 LLM、兜底规则层 | `spec/decisions/0010-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

@@ -67,6 +67,21 @@ class Settings:
         # 空 = 不启用 MCP HTTP。绝不提供「未配置即公开」的默认值（decisions/0006）。
         self.mcp_token = os.getenv("MCP_TOKEN", "")
 
+        # LLM（OpenAI 兼容接口）。没配 LLM_API_KEY 时，页面走规则路由（decisions/0010）。
+        self.llm_base_url = os.getenv("LLM_BASE_URL", "").rstrip("/")
+        self.llm_api_key = os.getenv("LLM_API_KEY", "")
+        self.llm_model = os.getenv("LLM_MODEL", "deepseek/deepseek-v4.1-flash")
+        self.llm_max_tokens = int(os.getenv("LLM_MAX_TOKENS", "800"))
+        # OpenCode Go 网关强制要这个头（少了 400），别的接口不需要
+        self.llm_session_id = os.getenv("LLM_SESSION_ID", "seven-deck")
+        self.llm_user_agent = os.getenv("LLM_USER_AGENT", "seven-deck/0.2")
+        # 凭证过期时自动换新的（可选：没有 refresh token 就退回规则路由）
+        self.llm_refresh_token = os.getenv("LLM_REFRESH_TOKEN", "")
+        self.llm_token_url = os.getenv("LLM_TOKEN_URL", "")
+        self.llm_client_id = os.getenv(
+            "LLM_CLIENT_ID", "https://opencode.ai/oauth/opencode/client.json"
+        )
+
     @property
     def verify_tls(self) -> bool:
         return not self.insecure

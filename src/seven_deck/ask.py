@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
 import uuid
@@ -19,6 +20,10 @@ from typing import Any
 
 from .audit import tail
 from .config import settings
+from .llm import LLMError
+from .llm import chat as llm_chat
+from .llm import enabled as llm_enabled
+from .mcp_tools import build_mcp_server
 from .probe import probe_health
 from .registry import health_targets, load_services
 from .search import search_all
@@ -286,6 +291,32 @@ HELP = (
 
 
 async def ask(text: str) -> dict[str, Any]:
+    """页面提问的总入口。
+
+    配了 LLM 就走 LLM；LLM 挂了就退回规则路由，**页面永远有答案**。
+    """
+    if llm_enabled():
+        try:
+            return await ask_llm(text)
+        except LLMError as exc:
+            fallback = await ask_rules(text)
+            return {
+                "ok": True,
+                "reply": f"（AI 暂时用不了：{exc}）\n先给你规则版的答案：\n{fallback['reply']}",
+                "pending": fallback.get("pending"),
+            }
+        except Exception as exc:  # noqa: BLE001 - LLM 的任何毛病都不该影响页面
+            fallback = await ask_rules(text)
+            return {
+                "ok": True,
+                "reply": f"（AI 出了点问题：{type(exc).__name__}: {exc}）\n先给你规则版的答案：\n{fallback['reply']}",
+                "pending": fallback.get("pending"),
+            }
+    return await ask_rules(text)
+
+
+async def ask_rules(text: str) -> dict[str, Any]:
+    """规则路由：认意图 → 调工具。认不出就直说。"""
     intent = parse_intent(text)
     kind = intent["kind"]
 
@@ -421,3 +452,145 @@ async def confirm(token: str) -> dict[str, Any]:
         "reply": f"改好了：{item['summary']}\n{_describe(result['before'], result['after'])}",
         "pending": None,
     }
+
+
+# ── LLM 那一路 ──────────────────────────────────────────────────────────
+
+LLM_SYSTEM = """\
+你是 NAS 驾驶舱 Seven's Deck 的助手。用户用中文问这台 NAS 的事。
+
+规则：
+- 事实只能来自工具。工具没说的，别编；不确定就说不确定。
+- 回答简短，用中文，别写小作文。答案里带上能直接点开的链接。
+- 要改东西（标记已看、收藏、设进度、暂停种子）时，调用写工具后**只会拿到预览**。
+  这时要告诉用户「会变成什么样」，并让用户在页面上点「确认执行」——你不能自己确认。
+- 一次最多调 3 个工具，别循环。
+
+可用工具：get_brief（今日简报）、list_resume（继续卡）、search_library（跨库搜索，
+结果里的 id 是写工具要用的）、list_services（服务清单）、check_health（谁在线）、
+recent_writes（改动日志），以及四个写工具（set_emby_progress / mark_emby_watched /
+mark_emby_favorite / set_torrent_paused）。
+"""
+
+WRITE_TOOLS = {
+    "set_emby_progress",
+    "mark_emby_watched",
+    "mark_emby_favorite",
+    "set_torrent_paused",
+}
+
+
+def _openai_tools(tools: list[Any]) -> list[dict[str, Any]]:
+    """MCP 的工具说明转成 OpenAI 的 function 格式（同一份定义，两种协议）。"""
+    out: list[dict[str, Any]] = []
+    for t in tools:
+        schema = getattr(t, "input_schema", None) or {"type": "object", "properties": {}}
+        out.append(
+            {
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description or "",
+                    "parameters": schema,
+                },
+            }
+        )
+    return out
+
+
+def _write_summary(tool: str, args: dict[str, Any], preview: dict[str, Any]) -> str:
+    item = preview.get("item") or {}
+    name = item.get("name") or args.get("item_id") or ""
+    if tool == "mark_emby_watched":
+        return f"把《{name}》标记为{'已看' if args.get('watched') else '未看'}"
+    if tool == "mark_emby_favorite":
+        return f"{'收藏' if args.get('favorite') else '取消收藏'}《{name}》"
+    if tool == "set_emby_progress":
+        return f"把《{name}》的播放位置设到 {float(args.get('position_sec', 0)):.0f} 秒"
+    if tool == "set_torrent_paused":
+        return f"{'暂停' if args.get('paused') else '恢复'}种子 {args.get('torrent_hash', '')[:12]}"
+    return tool
+
+
+async def _run_tool(server: Any, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """跑一个工具。写工具**只做预览**，并生成待确认令牌。"""
+    if name in WRITE_TOOLS:
+        forced = dict(args)
+        forced["apply"] = False
+        if name == "set_emby_progress":
+            forced.setdefault("position_sec", 0)
+            preview = await set_emby_progress(
+                str(forced.get("item_id", "")), float(forced["position_sec"]), apply=False
+            )
+        elif name == "mark_emby_watched":
+            preview = await mark_emby_watched(
+                str(forced.get("item_id", "")), bool(forced.get("watched")), apply=False
+            )
+        elif name == "mark_emby_favorite":
+            preview = await mark_emby_favorite(
+                str(forced.get("item_id", "")), bool(forced.get("favorite")), apply=False
+            )
+        else:
+            preview = await set_torrent_paused(
+                str(forced.get("torrent_hash", "")), bool(forced.get("paused")), apply=False
+            )
+        summary = _write_summary(name, forced, preview)
+        token = _store_pending(name, forced, summary)
+        result = dict(preview)
+        result["note"] = "这只是预览。请用户在页面上点「确认执行」，才会真的写入。"
+        return result, token
+
+    try:
+        call = await server.call_tool(name, args)
+    except Exception as exc:  # noqa: BLE001 - 工具报错要喂回模型让它自己纠正
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}, None
+    data = call.structured_content
+    if data is None:
+        data = {"ok": not call.is_error, "text": str(call.content)[:2000]}
+    return data, None
+
+
+async def ask_llm(text: str) -> dict[str, Any]:
+    """让模型自己决定调哪些工具。写操作仍然要人点头。"""
+    server = build_mcp_server()
+    tools = _openai_tools(await server.list_tools())
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": LLM_SYSTEM},
+        {"role": "user", "content": text},
+    ]
+    pending: str | None = None
+
+    for _ in range(4):
+        resp = await llm_chat(messages, tools)
+        msg = (resp.get("choices") or [{}])[0].get("message") or {}
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            reply = (msg.get("content") or "").strip()
+            return {"ok": True, "reply": reply or "（没回话）", "pending": pending}
+
+        messages.append(
+            {
+                "role": "assistant",
+                "content": msg.get("content") or "",
+                "tool_calls": calls,
+            }
+        )
+        for call in calls:
+            fn = call.get("function") or {}
+            name = fn.get("name") or ""
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            result, token = await _run_tool(server, name, args if isinstance(args, dict) else {})
+            if token:
+                pending = token
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call.get("id"),
+                    "content": json.dumps(result, ensure_ascii=False)[:4000],
+                }
+            )
+
+    return {"ok": True, "reply": "（转太多轮了，先到这儿）", "pending": pending}

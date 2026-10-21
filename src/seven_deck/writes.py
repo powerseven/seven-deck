@@ -37,8 +37,8 @@ async def _poll(fetch: Callable[[], Any], want: Callable[[Any], bool], timeout: 
     return state
 
 
-def _preview(tool: str, before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
-    return {
+def _preview(tool: str, before: dict[str, Any], after: dict[str, Any], item: dict[str, Any] | None = None) -> dict[str, Any]:
+    out = {
         "ok": True,
         "applied": False,
         "tool": tool,
@@ -46,6 +46,9 @@ def _preview(tool: str, before: dict[str, Any], after: dict[str, Any]) -> dict[s
         "after": after,
         "note": PREVIEW_NOTE,
     }
+    if item:
+        out["item"] = item
+    return out
 
 
 async def set_emby_progress(item_id: str, position_sec: float, apply: bool = False) -> dict[str, Any]:
@@ -62,7 +65,7 @@ async def set_emby_progress(item_id: str, position_sec: float, apply: bool = Fal
     before = {"position_sec": current["position_sec"], "played": current["played"]}
     after = {"position_sec": float(position_sec), "played": current["played"]}
     if not apply:
-        return _preview("set_emby_progress", before, after)
+        return _preview("set_emby_progress", before, after, current)
 
     await adapter.set_progress(item_id, position_sec)
     state = await _poll(
@@ -96,7 +99,7 @@ async def mark_emby_watched(item_id: str, watched: bool, apply: bool = False) ->
     before = {"played": current["played"]}
     after = {"played": bool(watched)}
     if not apply:
-        return _preview("mark_emby_watched", before, after)
+        return _preview("mark_emby_watched", before, after, current)
 
     await adapter.set_watched(item_id, watched)
     state = await _poll(
@@ -124,7 +127,7 @@ async def mark_emby_favorite(item_id: str, favorite: bool, apply: bool = False) 
     before = {"favorite": current["favorite"]}
     after = {"favorite": bool(favorite)}
     if not apply:
-        return _preview("mark_emby_favorite", before, after)
+        return _preview("mark_emby_favorite", before, after, current)
 
     await adapter.set_favorite(item_id, favorite)
     state = await _poll(
