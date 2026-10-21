@@ -26,6 +26,9 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 8. **写操作要能预览、能复查、有记录**。写工具默认只返回「现在 → 会变成什么样」，
    加 `apply=true` 才真的写；写的是绝对值（重复执行结果一样）；写完要重读核对；
    每次真写入记一行 `.data/writes.log`。**不做删除类操作。** 见 `spec/decisions/0008`。
+9. **页面上提问也要人点头**。`/api/ask` 认不出意图就直说，别猜；
+   写操作一律先预览、页面点「确认执行」才写；提问要口令（`MCP_TOKEN`）。
+   见 `spec/decisions/0009`。
 
 ## 工程约定
 
@@ -57,6 +60,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | MCP 工具、身份校验、入口 | `spec/decisions/0006-*.md` |
 | 跨库搜索工具与结果格式 | `spec/decisions/0007-*.md` |
 | 写工具的范围与规矩 | `spec/decisions/0008-*.md` |
+| 页面提问入口 | `spec/decisions/0009-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
@@ -100,6 +104,11 @@ uv run pytest -q
   —— 默认只预览，加 `apply=true` 才真的写，写完会重读核对，每次写入记进 `.data/writes.log`。
 
 冷调用要等适配器（单请求超时 8s），客户端读取超时不要低于 30s。
+
+### 页面上怎么问
+
+首页的输入框直接能问（`POST /api/ask`）。要口令（就是 `MCP_TOKEN`），第一次填一次会记在这台设备上。
+写操作会先给预览，页面上点「确认执行」才真的写。
 
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。
 

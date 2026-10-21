@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .ask import ask, confirm
 from .config import ROOT, settings
 from .mcp_http import McpHttpMiddleware
 from .mcp_tools import build_mcp_server
@@ -63,6 +65,59 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     @app.get("/api/deck")
     async def deck(force: int = Query(0, ge=0, le=1)) -> JSONResponse:
         return JSONResponse(await get_snapshot(force=bool(force)))
+
+    def _check_token(request) -> JSONResponse | None:
+        """页面上的提问入口要口令。
+
+        页面本身是公开的，如果提问不设门槛，就等于给陌生人开了一个
+        能改你媒体状态的接口——所以这里用同一把 `MCP_TOKEN`。
+        """
+        if not token:
+            return JSONResponse({"error": "ask_disabled"}, status_code=404)
+        header = request.headers.get("authorization", "")
+        scheme, _, value = header.partition(" ")
+        if scheme.lower() != "bearer" or not secrets.compare_digest(value.strip(), token):
+            return JSONResponse(
+                {"error": "unauthorized", "hint": "页面需要口令（就是 MCP_TOKEN）"},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Bearer realm="seven-deck"'},
+            )
+        return None
+
+    @app.post("/api/ask")
+    async def api_ask(request: Request) -> JSONResponse:
+        denied = _check_token(request)
+        if denied is not None:
+            return denied
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        text = str(body.get("text", ""))
+        try:
+            result = await ask(text)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse(
+                {"ok": False, "reply": f"出错了：{type(exc).__name__}: {exc}"}, status_code=200
+            )
+        return JSONResponse(result)
+
+    @app.post("/api/ask/confirm")
+    async def api_ask_confirm(request: Request) -> JSONResponse:
+        denied = _check_token(request)
+        if denied is not None:
+            return denied
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        try:
+            result = await confirm(str(body.get("token", "")))
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse(
+                {"ok": False, "reply": f"出错了：{type(exc).__name__}: {exc}"}, status_code=200
+            )
+        return JSONResponse(result)
 
     if mcp_app is not None and token:
         log.info("MCP streamable HTTP enabled at /mcp")

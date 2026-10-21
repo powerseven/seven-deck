@@ -1,0 +1,423 @@
+"""页面上的提问入口：把一句话变成工具调用。
+
+这一版**不依赖 LLM**：用规则认出意图，直接调工具。配了 `LLM_API_KEY` 之后再谈自然语言。
+
+三条规矩：
+
+1. **写操作一定要人点头**：识别出写意图时，先只做预览，
+   把「会变成什么样」摆出来，等页面回一个确认令牌才真的写。
+2. **确认令牌一次性**：用过即废，10 分钟过期。
+3. **只认得清楚的话**：认不出来就直说，别猜。
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import uuid
+from typing import Any
+
+from .audit import tail
+from .config import settings
+from .probe import probe_health
+from .registry import health_targets, load_services
+from .search import search_all
+from .snapshot import get_snapshot
+from .writes import (
+    mark_emby_favorite,
+    mark_emby_watched,
+    set_emby_progress,
+    set_torrent_paused,
+)
+
+PENDING_TTL = 600  # 10 分钟内可确认
+
+_pending: dict[str, dict[str, Any]] = {}
+
+
+# ── 待确认的写操作 ──────────────────────────────────────────────────────
+
+def _store_pending(tool: str, args: dict[str, Any], summary: str) -> str:
+    token = uuid.uuid4().hex[:12]
+    _pending[token] = {"tool": tool, "args": args, "summary": summary, "ts": time.time()}
+    return token
+
+
+def _take_pending(token: str) -> dict[str, Any] | None:
+    item = _pending.pop(token, None)
+    if not item:
+        return None
+    if time.time() - item["ts"] > PENDING_TTL:
+        return None
+    return item
+
+
+# ── 意图识别 ────────────────────────────────────────────────────────────
+
+NUM = r"(\d+(?:\.\d+)?)"
+
+
+def _to_seconds(value: str, unit: str | None) -> float:
+    v = float(value)
+    if unit in ("分钟", "分"):
+        return v * 60
+    if unit in ("小时", "时"):
+        return v * 3600
+    return v
+
+
+def _clean_target(text: str) -> str:
+    t = (text or "").strip()
+    t = re.sub(r"^(?:把|将|给|帮我|请)\s*", "", t)
+    t = re.sub(r"^(?:的|那个|这个)\s*", "", t)
+    return t.strip("「」\"'《》 　")
+
+
+def parse_intent(text: str) -> dict[str, Any]:
+    """把一句话认成一个意图。认不出就返回 kind=unknown，不猜。"""
+    t = (text or "").strip()
+    if not t:
+        return {"kind": "empty"}
+
+    # 写：标记已看 / 未看
+    m = re.search(
+        r"(?:把|将|给|帮我)?\s*(.+?)\s*(?:标记为|标为|标成|设为|置为|标记)\s*(已看|看过|看完|未看|没看过)",
+        t,
+    )
+    if m:
+        state = m.group(2)
+        return {
+            "kind": "mark_watched",
+            "target": _clean_target(m.group(1)),
+            "watched": not any(w in state for w in ("未", "没")),
+        }
+
+    # 写：收藏 / 取消收藏（先看「收藏 X」这种动词在前的说法）
+    m = re.match(r"^(取消|去掉|解除)?\s*收藏\s*(.+)$", t)
+    if m:
+        return {
+            "kind": "mark_favorite",
+            "target": _clean_target(m.group(2)),
+            "favorite": m.group(1) is None,
+        }
+    m = re.search(r"(?:把|将|给|帮我)?\s*(.+?)\s*(取消|去掉|解除)?\s*收藏", t)
+    if m:
+        return {
+            "kind": "mark_favorite",
+            "target": _clean_target(m.group(1)),
+            "favorite": m.group(2) is None,
+        }
+
+    # 写：把进度设到第几分钟
+    m = re.search(
+        r"(?:把|将|给|帮我)?\s*(.+?)\s*(?:的)?\s*(?:播放)?(?:进度|位置)?\s*(?:设|改|记|看)(?:到|成|为)\s*" + NUM + r"\s*(分钟|分|秒|小时|时)?",
+        t,
+    )
+    if m:
+        return {
+            "kind": "set_progress",
+            "target": _clean_target(m.group(1)),
+            "seconds": _to_seconds(m.group(2), m.group(3)),
+        }
+    m = re.search(r"(?:把|将|给|帮我)?\s*(.+?)\s*看到第?\s*" + NUM + r"\s*(分钟|分|秒|小时|时)?", t)
+    if m:
+        return {
+            "kind": "set_progress",
+            "target": _clean_target(m.group(1)),
+            "seconds": _to_seconds(m.group(2), m.group(3)),
+        }
+
+    # 写：暂停 / 恢复做种
+    if "种子" in t or "torrent" in t.lower() or "做种" in t:
+        m = re.search(r"(暂停|恢复)\s*(?:一下|下)?\s*(.*)$", t)
+        if m:
+            target = re.sub(r"(种子|torrent|做种)", "", m.group(2), flags=re.IGNORECASE)
+            return {
+                "kind": "torrent_pause",
+                "target": _clean_target(target),
+                "paused": m.group(1) == "暂停",
+            }
+
+    # 读：关键词 + 意图词
+    if re.search(r"(简报|摘要|状态|情况|怎么样|怎么了|概览)", t):
+        return {"kind": "brief"}
+    if re.search(r"(继续|接着|上次|上回|在读|在看|听到哪|看到哪)", t):
+        return {"kind": "resume"}
+    if re.search(r"(服务|有哪些服务|能干什么|都有啥)", t):
+        return {"kind": "services"}
+    if re.search(r"(在线|健康|挂了|活着吗|正常吗|谁挂了|状态码)", t):
+        return {"kind": "health"}
+    if re.search(r"(改过|动过|日志|记录|动过什么)", t):
+        return {"kind": "writes"}
+
+    # 读：搜索
+    m = re.search(r"(?:搜|搜索|找|查|有没有|有木有|看看有)\s*(.+)", t)
+    if m:
+        query = re.sub(r"^(?:一下|下|一|个)\s*", "", m.group(1).strip())
+        return {"kind": "search", "query": query.strip("「」\"' 　")}
+
+    return {"kind": "unknown", "text": t}
+
+
+# ── 目标条目解析（写操作要拿到 id）──────────────────────────────────────
+
+async def _resolve_emby_item(target: str) -> tuple[list[dict[str, Any]], str | None]:
+    """按名字找 Emby 条目。返回 (候选, 错误说明)。"""
+    query = target.strip()
+    if not query:
+        return [], "没说要看哪一条"
+    result = await search_all(query, limit=5, source="emby")
+    hits = [h for h in result["hits"] if h.get("kind") == "video"]
+    if not hits:
+        hits = result["hits"]
+    if not hits:
+        return [], f"没找到叫「{query}」的东西"
+    return hits, None
+
+
+# ── 各意图的执行 ────────────────────────────────────────────────────────
+
+async def _reply_brief() -> str:
+    payload = await get_snapshot()
+    b = payload["brief"]
+    lines = [f"{b['headline']}。{b['lead']}"]
+    for item in b["items"][:4]:
+        lines.append(f"· {item['text']}")
+    for d in b["degraded"]:
+        lines.append(f"· {d['svc']} 连不上：{d['error'][:60]}")
+    return "\n".join(lines)
+
+
+async def _reply_resume() -> str:
+    payload = await get_snapshot()
+    items = payload["resume"]
+    if not items:
+        return "现在没有停在半途的内容。"
+    lines = []
+    for r in items:
+        pos = r.get("position_sec")
+        if pos:
+            where = f"{int(pos // 60)} 分 {int(pos % 60)} 秒处"
+        else:
+            where = "（这个服务不提供秒级进度）"
+        lines.append(f"· {r['title']}（{r['subtitle']}）— {where}\n  {r['deep_link']}")
+    return "\n".join(lines)
+
+
+async def _reply_services() -> str:
+    payload = await get_snapshot()
+    groups: dict[str, list[str]] = {}
+    for s in payload["services"]:
+        if s["group"] == "外网":
+            continue
+        groups.setdefault(s["group"], []).append(s["name"])
+    return "\n".join(f"· {g}：{'、'.join(names)}" for g, names in groups.items())
+
+
+async def _reply_health() -> str:
+    up = await probe_health(settings, health_targets())
+    names = {c.id: c.name for c in load_services()}
+    good = [names.get(k, k) for k, v in up.items() if v]
+    bad = [names.get(k, k) for k, v in up.items() if not v]
+    out = [f"在线 {len(good)} / {len(up)}"]
+    if bad:
+        out.append("不在线：" + "、".join(bad))
+    return "\n".join(out)
+
+
+async def _reply_writes() -> str:
+    rows = tail(10)
+    if not rows:
+        return "还没有任何写操作记录。"
+    return "\n".join(
+        f"· {r['ts']} {r['tool']} {r['params']}" for r in reversed(rows)
+    )
+
+
+async def _reply_search(query: str) -> str:
+    result = await search_all(query, limit=6)
+    if not result["hits"]:
+        errs = "；".join(e["error"] for e in result["errors"])
+        return f"没搜到「{query}」。" + (f"（{errs}）" if errs else "")
+    lines = []
+    for h in result["hits"]:
+        kind = {"video": "影音", "audio": "有声书", "book": "电子书"}.get(h["kind"], h["kind"])
+        lines.append(f"· {h['title']}（{kind}｜{h['subtitle']}）\n  {h['deep_link']}")
+    return "\n".join(lines)
+
+
+async def _preview_write(tool: str, args: dict[str, Any], summary: str) -> dict[str, Any]:
+    """只做预览，并生成一次性确认令牌。"""
+    if tool == "mark_emby_watched":
+        result = await mark_emby_watched(args["item_id"], args["watched"], apply=False)
+    elif tool == "mark_emby_favorite":
+        result = await mark_emby_favorite(args["item_id"], args["favorite"], apply=False)
+    elif tool == "set_emby_progress":
+        result = await set_emby_progress(args["item_id"], args["seconds"], apply=False)
+    else:
+        raise ValueError(f"未知的写操作：{tool}")
+    token = _store_pending(tool, args, summary)
+    return {"preview": result, "pending": token, "summary": summary}
+
+
+def _describe(before: dict[str, Any], after: dict[str, Any]) -> str:
+    if "position_sec" in before:
+        return f"播放位置：{before['position_sec']:.0f}s → {after['position_sec']:.0f}s"
+    if "played" in before:
+        return f"已看：{before['played']} → {after['played']}"
+    if "favorite" in before:
+        return f"收藏：{before['favorite']} → {after['favorite']}"
+    return f"{before} → {after}"
+
+
+# ── 对外接口 ────────────────────────────────────────────────────────────
+
+HELP = (
+    "我能听懂这些（用大白话说就行）：\n"
+    "· 状态怎么样 / 今天的简报\n"
+    "· 我上次看到哪了\n"
+    "· 有哪些服务 / 谁挂了\n"
+    "· 搜一下 三体 / 找 黑客帝国\n"
+    "· 把 黑客帝国 标记为已看（会先给你看预览，再等你点头）\n"
+    "· 把 第2期 看到 40 分钟\n"
+    "· 收藏 黑客帝国\n"
+    "· 刚才改过什么"
+)
+
+
+async def ask(text: str) -> dict[str, Any]:
+    intent = parse_intent(text)
+    kind = intent["kind"]
+
+    if kind == "empty":
+        return {"ok": True, "reply": HELP, "pending": None}
+
+    if kind == "unknown":
+        return {"ok": True, "reply": f"没听懂「{intent['text']}」。\n\n{HELP}", "pending": None}
+
+    if kind == "brief":
+        return {"ok": True, "reply": await _reply_brief(), "pending": None}
+    if kind == "resume":
+        return {"ok": True, "reply": await _reply_resume(), "pending": None}
+    if kind == "services":
+        return {"ok": True, "reply": await _reply_services(), "pending": None}
+    if kind == "health":
+        return {"ok": True, "reply": await _reply_health(), "pending": None}
+    if kind == "writes":
+        return {"ok": True, "reply": await _reply_writes(), "pending": None}
+    if kind == "search":
+        return {"ok": True, "reply": await _reply_search(intent["query"]), "pending": None}
+
+    # ── 写意图：先解析目标，再只做预览 ──
+    if kind in ("mark_watched", "mark_favorite", "set_progress"):
+        hits, err = await _resolve_emby_item(intent["target"])
+        if err:
+            return {"ok": True, "reply": err + "\n\n" + HELP, "pending": None}
+        if len(hits) > 1:
+            lines = ["找到好几条，说清楚是哪一条："]
+            for h in hits:
+                lines.append(f"· {h['title']}（{h['subtitle']}）")
+            lines.append("可以带上年份或更多字，比如「把 黑客帝国3 标记为已看」。")
+            return {"ok": True, "reply": "\n".join(lines), "pending": None}
+
+        hit = hits[0]
+        item_id = hit.get("id") or ""
+        if not item_id:
+            return {"ok": True, "reply": "这条没有可写的 id，先别动它。", "pending": None}
+
+        if kind == "mark_watched":
+            tool, args = "mark_emby_watched", {"item_id": item_id, "watched": intent["watched"]}
+            summary = f"把《{hit['title']}》标记为{'已看' if intent['watched'] else '未看'}"
+        elif kind == "mark_favorite":
+            tool, args = "mark_emby_favorite", {"item_id": item_id, "favorite": intent["favorite"]}
+            summary = f"{'收藏' if intent['favorite'] else '取消收藏'}《{hit['title']}》"
+        else:
+            tool, args = "set_emby_progress", {"item_id": item_id, "seconds": intent["seconds"]}
+            summary = f"把《{hit['title']}》的进度设到 {intent['seconds']:.0f} 秒"
+
+        out = await _preview_write(tool, args, summary)
+        preview = out["preview"]
+        reply = f"{summary}\n{_describe(preview['before'], preview['after'])}\n\n确认要改吗？"
+        return {"ok": True, "reply": reply, "pending": out["pending"], "summary": summary}
+
+    if kind == "torrent_pause":
+        from .adapters.qbittorrent import QBittorrentAdapter
+        from .config import settings
+
+        adapter = QBittorrentAdapter(settings)
+        # 允许用种子名的一部分来找
+        rows = await _find_torrents(adapter, intent["target"])
+        if not rows:
+            return {"ok": True, "reply": f"没找到叫「{intent['target']}」的种子。", "pending": None}
+        if len(rows) > 1:
+            lines = ["找到好几个种子，说清楚是哪个："]
+            for t in rows[:6]:
+                lines.append(f"· {t['name']}")
+            return {"ok": True, "reply": "\n".join(lines), "pending": None}
+        row = rows[0]
+        result = await _preview_torrent(row["hash"], intent["paused"])
+        token = _store_pending(
+            "set_torrent_paused",
+            {"torrent_hash": row["hash"], "paused": intent["paused"]},
+            f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》",
+        )
+        reply = f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》\n状态：{result['before']['state']} → {result['after']['state']}\n\n确认要改吗？"
+        return {"ok": True, "reply": reply, "pending": token}
+
+    return {"ok": True, "reply": HELP, "pending": None}
+
+
+async def _find_torrents(adapter, keyword: str) -> list[dict[str, Any]]:
+    """按名字找种子（读操作）。"""
+    from .adapters.base import make_client
+
+    st = settings
+    key = keyword.strip()
+    if not key:
+        return []
+    try:
+        async with make_client(st) as client:
+            await adapter._login(client)
+            resp = await client.get(f"{st.qb_url}/api/v2/torrents/info")
+            resp.raise_for_status()
+            rows = resp.json()
+    except Exception:
+        return []
+    if not isinstance(rows, list):
+        return []
+    hits = [r for r in rows if key.lower() in (r.get("name") or "").lower()]
+    if not hits and len(key) == 40:  # 直接给了 hash
+        hits = [r for r in rows if r.get("hash") == key]
+    return [
+        {"hash": r.get("hash"), "name": r.get("name"), "state": r.get("state")}
+        for r in hits[:8]
+    ]
+
+
+async def _preview_torrent(torrent_hash: str, paused: bool) -> dict[str, Any]:
+    return await set_torrent_paused(torrent_hash, paused, apply=False)
+
+
+async def confirm(token: str) -> dict[str, Any]:
+    """执行一条待确认的写操作。令牌一次性。"""
+    item = _take_pending(token)
+    if not item:
+        return {"ok": False, "reply": "这个确认已经过期或用过了，重新说一句吧。"}
+
+    tool, args = item["tool"], item["args"]
+    if tool == "mark_emby_watched":
+        result = await mark_emby_watched(args["item_id"], args["watched"], apply=True)
+    elif tool == "mark_emby_favorite":
+        result = await mark_emby_favorite(args["item_id"], args["favorite"], apply=True)
+    elif tool == "set_emby_progress":
+        result = await set_emby_progress(args["item_id"], args["seconds"], apply=True)
+    elif tool == "set_torrent_paused":
+        result = await set_torrent_paused(args["torrent_hash"], args["paused"], apply=True)
+    else:
+        return {"ok": False, "reply": f"未知的写操作：{tool}"}
+
+    return {
+        "ok": True,
+        "reply": f"改好了：{item['summary']}\n{_describe(result['before'], result['after'])}",
+        "pending": None,
+    }
