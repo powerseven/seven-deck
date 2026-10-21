@@ -5,11 +5,18 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from .audit import tail as recent_write_log
 from .config import settings
 from .probe import probe_health
 from .registry import health_targets, load_services
 from .search import search_all
 from .snapshot import get_snapshot
+from .writes import (
+    mark_emby_favorite,
+    mark_emby_watched,
+    set_emby_progress,
+    set_torrent_paused,
+)
 
 READ_ONLY = ToolAnnotations(
     readOnlyHint=True,
@@ -18,16 +25,30 @@ READ_ONLY = ToolAnnotations(
     openWorldHint=True,
 )
 
+# 写工具：会改动外部服务。destructiveHint 标 True，是让客户端知道该先问用户。
+WRITE = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=True,
+    idempotentHint=True,
+    openWorldHint=True,
+)
+
 INSTRUCTIONS = """\
-Seven's Deck 是 NAS 的驾驶舱。这里的工具只读，不会改动任何服务状态。
+Seven's Deck 是 NAS 的驾驶舱。读工具不会改动任何服务；写工具会改。
 
 数据来自四个适配器（Emby / Audiobookshelf / Calibre-Web / qBittorrent），
 任一服务不可用时对应部分会降级，并在 degraded / sources 里说明原因，不会让整次调用失败。
 
+写工具的三条规矩：
+- 默认只预览。返回「现在是什么样 → 会变成什么样」，什么都不改。
+- 确认无误后加 apply=true 再调一次，才真的写。
+- 写的是绝对值（进度=第几秒、已看=true、暂停=true），重复执行结果一样。
+- 每次真的写入都记进 .data/writes.log，可以用 recent_writes 查。
+
 使用建议：
 - 想知道「现在有什么要紧事」→ get_brief
 - 想知道「上次看到哪、点哪里继续」→ list_resume
-- 想知道「库里有没有某本书/某部电影」→ search_library
+- 想知道「库里有没有某本书/某部电影」→ search_library（结果里的 id 写工具要用）
 - 想知道「NAS 上有什么服务、地址是什么」→ list_services
 - 想知道「谁在线」→ check_health
 - 需要一次拿全量 → get_deck
@@ -145,6 +166,87 @@ def build_mcp_server() -> MCPServer:
             return await search_all(query, limit=limit, source=source)
         except Exception as exc:  # noqa: BLE001
             return _failure(exc)
+
+    @server.tool(
+        name="set_emby_progress",
+        title="设置 Emby 播放位置",
+        description=(
+            "把某条 Emby 影片/剧集的播放位置设成第几秒（绝对值，重复执行结果一样）。"
+            "item_id 用 search_library 返回的 `id` 字段。"
+            "**默认只预览**：返回现在的值和会变成的值，什么都不改；确认后加 apply=true 才会真的写。"
+            "每次真的写入都会记进 .data/writes.log。"
+        ),
+        annotations=WRITE,
+    )
+    async def set_emby_progress_tool(
+        item_id: str, position_sec: float, apply: bool = False
+    ) -> dict[str, Any]:
+        try:
+            return await set_emby_progress(item_id, position_sec, apply=apply)
+        except Exception as exc:  # noqa: BLE001
+            return _failure(exc)
+
+    @server.tool(
+        name="mark_emby_watched",
+        title="标记 Emby 已看 / 未看",
+        description=(
+            "把某条 Emby 影片/剧集标记为已看或未看。item_id 用 search_library 返回的 `id` 字段。"
+            "**默认只预览**，确认后加 apply=true 才会真的写；每次写入都会留痕。"
+        ),
+        annotations=WRITE,
+    )
+    async def mark_emby_watched_tool(
+        item_id: str, watched: bool, apply: bool = False
+    ) -> dict[str, Any]:
+        try:
+            return await mark_emby_watched(item_id, watched, apply=apply)
+        except Exception as exc:  # noqa: BLE001
+            return _failure(exc)
+
+    @server.tool(
+        name="mark_emby_favorite",
+        title="收藏 / 取消收藏 Emby 条目",
+        description=(
+            "收藏或取消收藏某条 Emby 条目。item_id 用 search_library 返回的 `id` 字段。"
+            "**默认只预览**，确认后加 apply=true 才会真的写；每次写入都会留痕。"
+        ),
+        annotations=WRITE,
+    )
+    async def mark_emby_favorite_tool(
+        item_id: str, favorite: bool, apply: bool = False
+    ) -> dict[str, Any]:
+        try:
+            return await mark_emby_favorite(item_id, favorite, apply=apply)
+        except Exception as exc:  # noqa: BLE001
+            return _failure(exc)
+
+    @server.tool(
+        name="set_torrent_paused",
+        title="暂停 / 恢复 qBittorrent 做种",
+        description=(
+            "暂停或恢复一个种子（qBittorrent）。hash 用 torrents/info 里的 hash。"
+            "**默认只预览**，确认后加 apply=true 才会真的写；每次写入都会留痕。"
+            "只改暂停状态，不会删除任何文件。"
+        ),
+        annotations=WRITE,
+    )
+    async def set_torrent_paused_tool(
+        torrent_hash: str, paused: bool, apply: bool = False
+    ) -> dict[str, Any]:
+        try:
+            return await set_torrent_paused(torrent_hash, paused, apply=apply)
+        except Exception as exc:  # noqa: BLE001
+            return _failure(exc)
+
+    @server.tool(
+        name="recent_writes",
+        title="最近改过什么",
+        description="读写操作日志（.data/writes.log）的最近若干条：什么时候、哪个工具、改了什么。",
+        annotations=READ_ONLY,
+    )
+    async def recent_writes(limit: int = 20) -> dict[str, Any]:
+        rows = recent_write_log(limit=max(1, min(limit, 100)))
+        return {"ok": True, "count": len(rows), "writes": rows}
 
     @server.tool(
         name="get_deck",

@@ -164,6 +164,19 @@ curl -sk -H "Authorization: Bearer $AK" "$B/api/libraries/{id}/search?q=存在"
 - 中文关键词可用：实测「存在」「战争」「三体」都有命中。
 - 查不到时返回**空桶**而不是 404；一个库挂了不影响其它库 → 搜索必须按库并发、分别容错。
 
+### 写接口：这台机器上写不了（2026-10-21 实测）
+
+- **没有 API 文档**：`/api/docs`、`/api/openapi.json`、`/api/swagger.json`、`/api-docs` 全部 404。
+- **没有「改别人进度」的路由**：`/api/users/{id}/mediaProgress`、`/api/users/{id}/progress`、
+  `/api/me/items/{id}/progress`、`/api/mediaProgress` 全部 404。
+- 唯一能写的进度接口是 `/api/me/progress`，但它是「key 主人视角」——
+  现在的 key 属于 tinyseven，而真人在 root 账号上听书。
+  **写 tinyseven 的进度对首页没有任何意义**（首页读的是 root 的 `mediaProgress`）。
+- 要写 root 的进度，只能给 root 单独生成 token（需要 root 密码登录），
+  这是换凭据的决定，另开记录。
+
+**结论**：这一版不做 Audiobookshelf 的写工具。
+
 ## 字段对照
 
 进度条目（`GET /api/users/{id}` → `mediaProgress[]`）：

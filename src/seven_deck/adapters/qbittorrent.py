@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from ..models import AdapterResult, Signal
-from .base import Adapter, get_retry, make_client
+from ..models import AdapterResult, SearchHit, Signal
+from .base import Adapter, WriteError, get_retry, make_client
 
 GB = 1024**3
 
@@ -98,3 +98,96 @@ class QBittorrentAdapter(Adapter):
             ok=True,
             signals=summarize(torrents if isinstance(torrents, list) else [], transfer or {}, free_space),
         )
+
+    # ── 写操作（decisions/0008）────────────────────────────────────────
+    # qBittorrent 的写接口要带登录后的 SID cookie，所以每次写都重新登录一次。
+
+    async def _login(self, client) -> None:
+        st = self.st
+        login = await client.post(
+            f"{st.qb_url}/api/v2/auth/login",
+            data={"username": st.qb_user, "password": st.qb_pass},
+            headers={"Referer": st.qb_url},
+        )
+        if login.text.strip() != "Ok.":
+            raise WriteError(f"qBittorrent 登录失败：{login.text.strip()[:40] or login.status_code}")
+
+    async def get_torrent(self, torrent_hash: str) -> dict:
+        """读一个种子的当前状态（预览与写后核对用）。找不到就报错。"""
+        st = self.st
+        if not (st.qb_url and st.qb_user and st.qb_pass):
+            raise WriteError("未配置 QB_URL / QB_USERNAME / QB_PASSWORD")
+        try:
+            async with make_client(st) as client:
+                await self._login(client)
+                resp = await get_retry(
+                    client, f"{st.qb_url}/api/v2/torrents/info", params={"hashes": torrent_hash}
+                )
+                resp.raise_for_status()
+                rows = resp.json()
+        except WriteError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise WriteError(f"读种子失败：{type(exc).__name__}: {exc}") from exc
+        if not rows:
+            raise WriteError(f"找不到这个种子：{torrent_hash}")
+        row = rows[0]
+        return {
+            "hash": row.get("hash"),
+            "name": row.get("name"),
+            "state": row.get("state"),
+            "progress": row.get("progress"),
+            "size": row.get("size"),
+        }
+
+    def _pause_names(self, version: str, paused: bool) -> list[str]:
+        """qBittorrent 5.x 把 `pause` / `resume` 改名成 `stop` / `start`（实测 v5.1.4）。
+
+        返回候选动作名，按可能性排序。
+        **两个候选的语义必须一致**——不能把 `resume` 混进「暂停」的候选里，
+        否则第一个 404 之后会「暂停」失败反而把种子恢复了。
+        另外**不要用空 hash 去探路由**：`hashes` 为空会被当成「全部种子」，等于一键暂停。
+        """
+        primary = "stop" if paused else "start"
+        legacy = "pause" if paused else "resume"
+        digits = version.lstrip("v").split(".")[0]
+        if digits.isdigit() and int(digits) >= 5:
+            return [primary, legacy]
+        if digits.isdigit():
+            return [legacy, primary]
+        return [primary, legacy]
+
+    async def set_paused(self, torrent_hash: str, paused: bool) -> str:
+        """暂停 / 恢复做种。写的是绝对状态，重复执行结果一样。
+
+        注意两点：
+        1. qBittorrent 对**不存在的 hash** 也返回 200（静默忽略），
+           所以写完必须再读一次状态核对，不能只看 HTTP 码。
+        2. 路由名按版本选；404 说明这个版本的接口不叫这个名字，换另一个再试。
+        """
+        st = self.st
+        action = "?"
+        try:
+            async with make_client(st) as client:
+                await self._login(client)
+                try:
+                    version = (await client.get(f"{st.qb_url}/api/v2/app/version")).text.strip()
+                except Exception:  # noqa: BLE001 - 读不到版本就按老接口试
+                    version = ""
+                for name in self._pause_names(version, paused):
+                    resp = await client.post(
+                        f"{st.qb_url}/api/v2/torrents/{name}", data={"hashes": torrent_hash}
+                    )
+                    if resp.status_code != 404:
+                        resp.raise_for_status()
+                        action = name
+                        break
+                else:
+                    raise WriteError(
+                        "qBittorrent 返回 404：暂停/恢复接口不存在，或这个 hash 找不到"
+                    )
+        except WriteError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise WriteError(f"{action} 失败：{type(exc).__name__}: {exc}") from exc
+        return action

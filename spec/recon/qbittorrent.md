@@ -217,6 +217,30 @@ curl -sk -b /tmp/qb.txt "https://qb.tinyseven.cc:7777/api/v2/torrents/trackers?h
 
 `status` 是数字枚举：`0`=disabled、`1`=not contacted、`2`=working、`3`=updating、`4`=not working。**判定"卡住"时 `status==4`（tracker 挂了）是很强的信号**，但本机全为 `2`（正常），没能实测到 4。
 
+### 暂停 / 恢复（写接口，2026-10-21 实测）
+
+**这台是 qBittorrent v5.1.4**（`GET /api/v2/app/version` → `v5.1.4`），
+**v5 把 `pause` / `resume` 改名成了 `stop` / `start`**：
+
+| 路由 | v5.1.4 实测 |
+|---|---|
+| `POST /api/v2/torrents/stop` | **200**（暂停） |
+| `POST /api/v2/torrents/start` | **200**（恢复） |
+| `POST /api/v2/torrents/pause` | **404 Not Found**（v4 老名字） |
+| `POST /api/v2/torrents/resume` | **404 Not Found**（v4 老名字） |
+
+两个必须记住的坑：
+
+1. **404 = 路由名不对，不是「hash 不存在」**。反过来，
+   **路由名对但 hash 不存在时返回 200**（静默忽略，什么都没做）。
+   所以「POST 成功」不等于「种子被停了」——必须再读一次状态确认。
+2. **状态是异步生效的**：刚 POST 完 `stop`，立刻读还是老状态（`stalledUP`），
+   约 1 秒后才变 `stoppedUP`。写完要等一下再复查。
+3. **不要用空 hash 去探路由**：`hashes` 为空会被当成「全部种子」，等于一键暂停。
+   要探就带一个真实 hash，或者先读 `GET /api/v2/app/version` 按版本选名字。
+
+暂停后状态字符串是 `stoppedUP` / `stoppedDL`（v4 里是 `pausedUP` / `pausedDL`）。
+
 ## 字段对照
 
 | 语义 | 实际字段 | 样例值 | 备注 |

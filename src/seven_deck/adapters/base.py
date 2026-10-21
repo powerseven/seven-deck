@@ -40,6 +40,13 @@ class SearchError(RuntimeError):
     """
 
 
+class WriteError(RuntimeError):
+    """写操作失败。
+
+    写操作和搜索一样，失败要明确说出来：写一半失败却报成功，比报错更糟。
+    """
+
+
 class Adapter:
     """所有适配器的基类。子类只做「拉取 + 统一格式」，异常自己吞掉（见 AGENTS.md 硬规则 3）。"""
 

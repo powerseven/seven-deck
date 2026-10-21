@@ -69,23 +69,40 @@ def test_mcp_absent_when_token_unset():
         assert client.post("/mcp", json={}).status_code == 404
 
 
+READ_TOOLS = {
+    "get_brief",
+    "list_resume",
+    "list_services",
+    "check_health",
+    "get_deck",
+    "search_library",
+    "recent_writes",
+}
+WRITE_TOOLS = {
+    "set_emby_progress",
+    "mark_emby_watched",
+    "mark_emby_favorite",
+    "set_torrent_paused",
+}
+
+
 def test_mcp_tools_are_read_only():
     server = build_mcp_server()
     tools = asyncio.run(server.list_tools())
     names = {t.name for t in tools}
-    assert {
-        "get_brief",
-        "list_resume",
-        "list_services",
-        "check_health",
-        "get_deck",
-        "search_library",
-    } <= names
+    assert READ_TOOLS <= names
+    assert WRITE_TOOLS <= names
     for tool in tools:
         assert tool.annotations is not None
-        assert tool.annotations.read_only_hint is True
-        assert tool.annotations.destructive_hint is False
         assert tool.description, f"{tool.name} 缺少描述"
+        if tool.name in WRITE_TOOLS:
+            # 写工具必须自报「会改东西」，客户端才能先问用户
+            assert tool.annotations.read_only_hint is False
+            assert tool.annotations.destructive_hint is True
+            assert tool.annotations.idempotent_hint is True
+        else:
+            assert tool.annotations.read_only_hint is True
+            assert tool.annotations.destructive_hint is False
 
 
 def test_search_library_tool_returns_hits(monkeypatch):

@@ -38,6 +38,8 @@ class SearchHit:
     subtitle: str = ""
     deep_link: str = ""
     year: int | None = None
+    # 该条目在源服务里的 id。写工具要用它，所以搜索结果必须带（decisions/0008）。
+    id: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

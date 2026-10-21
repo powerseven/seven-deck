@@ -78,6 +78,7 @@ def search_hit(hit: dict, kind: str, base: str) -> SearchHit | None:
         subtitle=subtitle,
         deep_link=f"{base}/audiobookshelf/item/{item_id}",
         year=year if isinstance(year, int) else None,
+        id=str(item_id),
     )
 
 

@@ -23,6 +23,9 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
    混用会让首页在外网点不开，或让取数绕一圈公网。见 `spec/decisions/0005`。
 7. **MCP 和首页用同一份数据**。读快照的工具只调 `snapshot.get_snapshot()`；搜索工具走各适配器的 `search()`，
    同样不许直连服务 API。`MCP_TOKEN` 没配置时 `/mcp` 必须返回 404。见 `spec/decisions/0006`、`0007`。
+8. **写操作要能预览、能复查、有记录**。写工具默认只返回「现在 → 会变成什么样」，
+   加 `apply=true` 才真的写；写的是绝对值（重复执行结果一样）；写完要重读核对；
+   每次真写入记一行 `.data/writes.log`。**不做删除类操作。** 见 `spec/decisions/0008`。
 
 ## 工程约定
 
@@ -53,6 +56,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 部署方式、域名、端口 | `spec/decisions/0004-*.md` |
 | MCP 工具、身份校验、入口 | `spec/decisions/0006-*.md` |
 | 跨库搜索工具与结果格式 | `spec/decisions/0007-*.md` |
+| 写工具的范围与规矩 | `spec/decisions/0008-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
@@ -87,7 +91,14 @@ uv run pytest -q
   请求头 `Authorization: Bearer <MCP_TOKEN>`。
 - 本机（stdio）：命令 `uv`，参数 `run python -m seven_deck.mcp_server`，工作目录为本仓库。
 
-工具只读：`get_brief` / `list_resume` / `list_services` / `check_health` / `get_deck` / `search_library`。
+工具分两类：
+
+- **只读**：`get_brief` / `list_resume` / `list_services` / `check_health` / `get_deck` /
+  `search_library` / `recent_writes`
+- **写**（只改状态，不删东西）：`set_emby_progress` / `mark_emby_watched` /
+  `mark_emby_favorite` / `set_torrent_paused`
+  —— 默认只预览，加 `apply=true` 才真的写，写完会重读核对，每次写入记进 `.data/writes.log`。
+
 冷调用要等适配器（单请求超时 8s），客户端读取超时不要低于 30s。
 
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。

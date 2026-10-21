@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 
 from ..models import AdapterResult, ResumeItem, SearchHit, Signal
-from .base import Adapter, SearchError, get_retry, make_client
+from .base import Adapter, SearchError, WriteError, get_retry, make_client
 
 TICKS = 10_000_000.0  # Emby 用 100ns 计时
 
@@ -117,6 +117,7 @@ def search_hit(item: dict, base: str) -> SearchHit | None:
         subtitle=subtitle,
         deep_link=deep,
         year=year if isinstance(year, int) else None,
+        id=str(item.get("Id") or ""),
     )
 
 
@@ -234,3 +235,84 @@ class EmbyAdapter(Adapter):
             if hit:
                 hits.append(hit)
         return hits[:limit]
+
+    # ── 写操作（decisions/0008）────────────────────────────────────────
+    # 路由来自 Emby 自带的 API 规范：/emby/openapi.json，
+    # 写接口分别是 POST /Users/{uid}/Items/{id}/UserData、
+    # POST /Users/{uid}/PlayedItems/{id}（+ /Delete）、
+    # POST /Users/{uid}/FavoriteItems/{id}（+ /Delete）。
+
+    async def get_user_data(self, item_id: str) -> dict:
+        """读条目当前状态：播放位置、是否已看、是否收藏。预览与写后核对都用它。"""
+        st = self.st
+        if not (st.emby_url and st.emby_key and st.emby_user):
+            raise WriteError("未配置 EMBY_URL / EMBY_API_KEY / EMBY_USER_ID")
+        try:
+            async with make_client(st) as client:
+                resp = await get_retry(
+                    client,
+                    f"{st.emby_url}/Users/{st.emby_user}/Items/{item_id}",
+                    params={"api_key": st.emby_key},
+                )
+                resp.raise_for_status()
+                item = resp.json()
+        except Exception as exc:  # noqa: BLE001
+            raise WriteError(f"读不到条目 {item_id}：{type(exc).__name__}: {exc}") from exc
+
+        ud = item.get("UserData")
+        if not isinstance(ud, dict):
+            # 拿不到用户状态就报错，**不能当成 0 秒**（decisions/0003 的老规矩）。
+            # 预览里报「现在是 0 秒」会让人以为进度被清空了。
+            raise WriteError(f"服务端没返回这条的用户状态，无法确认当前值：{item_id}")
+        return {
+            "id": item_id,
+            "name": item.get("Name"),
+            "type": item.get("Type"),
+            "runtime_sec": (item.get("RunTimeTicks") or 0) / TICKS,
+            "position_sec": (ud.get("PlaybackPositionTicks") or 0) / TICKS,
+            "played": bool(ud.get("Played")),
+            "favorite": bool(ud.get("IsFavorite")),
+        }
+
+    async def set_progress(
+        self, item_id: str, position_sec: float, watched: bool | None = None
+    ) -> None:
+        """把播放位置设成绝对值。重复执行结果一样，所以可以安全重试。"""
+        st = self.st
+        body: dict = {"PlaybackPositionTicks": int(round(position_sec * TICKS))}
+        if watched is not None:
+            body["Played"] = bool(watched)
+        try:
+            async with make_client(st) as client:
+                resp = await client.post(
+                    f"{st.emby_url}/Users/{st.emby_user}/Items/{item_id}/UserData",
+                    params={"api_key": st.emby_key},
+                    json=body,
+                )
+                resp.raise_for_status()
+        except Exception as exc:  # noqa: BLE001
+            raise WriteError(f"写播放位置失败：{type(exc).__name__}: {exc}") from exc
+
+    async def set_watched(self, item_id: str, watched: bool) -> None:
+        """标记已看 / 未看。用 Emby 专用的 PlayedItems 路由，能同时处理播放日期。"""
+        st = self.st
+        suffix = "" if watched else "/Delete"
+        url = f"{st.emby_url}/Users/{st.emby_user}/PlayedItems/{item_id}{suffix}"
+        try:
+            async with make_client(st) as client:
+                resp = await client.post(url, params={"api_key": st.emby_key})
+                resp.raise_for_status()
+        except Exception as exc:  # noqa: BLE001
+            raise WriteError(f"标记已看失败：{type(exc).__name__}: {exc}") from exc
+
+    async def set_favorite(self, item_id: str, favorite: bool) -> None:
+        """收藏 / 取消收藏。"""
+        st = self.st
+        suffix = "" if favorite else "/Delete"
+        url = f"{st.emby_url}/Users/{st.emby_user}/FavoriteItems/{item_id}{suffix}"
+        try:
+            async with make_client(st) as client:
+                resp = await client.post(url, params={"api_key": st.emby_key})
+                resp.raise_for_status()
+        except Exception as exc:  # noqa: BLE001
+            raise WriteError(f"改收藏失败：{type(exc).__name__}: {exc}") from exc

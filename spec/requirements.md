@@ -25,6 +25,16 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 3. 统一的结果格式 `SearchHit`，与 `ResumeItem` 分开（搜索结果没有进度）。
 4. 某个库失败只进 `errors`，其余库照常返回。
 
+## Phase 2 目标（第三版：写工具）
+
+1. 四个只改状态、不删东西的写工具：`set_emby_progress`、`mark_emby_watched`、
+   `mark_emby_favorite`、`set_torrent_paused`。
+2. 默认只预览：所有写工具都要带 `apply=true` 才真的写；预览要给出「现在 → 会变成什么样」。
+3. 写绝对值（重复执行结果一样），写完复查，不一致就报错。
+4. 每次真写入记一行 `.data/writes.log`；`recent_writes` 能查。
+5. 搜索结果带上条目 `id`，写工具才有东西可写。
+6. 不做删除类写操作。
+
 ## 非目标（本期明确不做）
 
 - 写工具：改播放进度、删种子、刷新元数据、触发扫描（需要确认、重复执行结果一样、留痕审计，另开记录）
@@ -55,7 +65,7 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 | B4 | 故意把 ABS 的 key 改错，`get_deck` 仍返回 `ok=true`，ABS 出现在 `brief.degraded`，`meta.sources` 里 `ok=false` | 降级 | 改 `.env` 后重启再调用 |
 | B5 | `MCP_TOKEN` 为空时 `/mcp` 返回 404（不落到静态目录的 405，也不匿名放行） | 安全 | 清空 env 后重启请求 |
 | B6 | `uv run python -m seven_deck.mcp_server` 能被 stdio 客户端拉起并列出同样的工具集 | 入口 | stdio 客户端 `list_tools()` |
-| B7 | 工具清单里没有任何写操作；所有工具失败时返回 `{"ok": false, "error": ...}` 而不是断开连接 | 含义 | 读 `tools/list` + 注入故障 |
+| B7 | 读工具全部 `readOnlyHint=true`；写工具全部 `readOnlyHint=false` + `destructiveHint=true`；所有工具失败时返回 `{"ok": false, "error": ...}` 而不是断开连接 | 含义 | 读 `tools/list` + 注入故障 |
 
 ## 验收标准（第二版：搜索）
 
@@ -67,6 +77,18 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 | C4 | 搜不到的词返回 `count=0` 而不是报错；`source` 传错时返回 `ok=false` 并说明 | 含义 | 传 `"不存在的东西"` 与 `source="qbittorrent"` |
 | C5 | 把 ABS 的 key 改错后搜索仍返回 Emby 与 Calibre 的结果，ABS 出现在 `errors` | 降级 | 改 `.env` 后重启再调用 |
 
+## 验收标准（第三版：写工具）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| D1 | 不带 `apply=true` 调用写工具，只返回预览，`before` / `after` 给出现值与目标值，服务端状态**没有**变化 | 语义 | 预览后重新读状态比对 |
+| D2 | 带 `apply=true` 调用后，Emby 条目的播放位置/已看/收藏确实变了，重读能对上 | 契约 | 写前写后各读一次 |
+| D3 | 同一个写调用执行两次，结果与执行一次相同（写的是绝对值） | 语义 | 连写两次再读 |
+| D4 | 写完状态对不上时报错（不报成功），并能看到原因 | 降级 | 故意写超出时长的进度 |
+| D5 | 每次真写入在 `.data/writes.log` 留一行：时间、工具、参数、结果；`recent_writes` 能读到 | 审计 | 读日志文件 + 调 `recent_writes` |
+| D6 | 暂停一个做种后再恢复，状态回到原样；库里的种子数量不变 | 契约 | 暂停→读→恢复→读 |
+
 ## 本期完成定义
 
-B1–B7、C1–C5 全部有直接证据；`decisions/0006`、`0007` 与实现一致；`uv run pytest -q` 全绿；公网 `/mcp` 在 NAS 上实测可用。
+B1–B7、C1–C5、D1–D6 全部有直接证据；`decisions/0006`、`0007`、`0008` 与实现一致；
+`uv run pytest -q` 全绿；公网 `/mcp` 在 NAS 上实测可用。

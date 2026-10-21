@@ -275,6 +275,44 @@ curl -sk "https://emby.tinyseven.cc:7777/Users/$U/Items?Recursive=true&SearchTer
 `/SearchHints` 不存在（404），别试。
 搜索结果里的 `ProductionYear` 常常是 `null`（本库电影没写年份），别当成 0。
 
+### 10. 写接口（改播放位置 / 已看 / 收藏）
+
+**先找 API 规范，不要猜路由**：Emby 自带两份规范文件，GET 就能拿到：
+
+```bash
+curl -sk "https://emby.tinyseven.cc:7777/emby/openapi.json"   # OpenAPI 3.0.1，3.4 MB
+curl -sk "https://emby.tinyseven.cc:7777/swagger.json"         # Swagger 2.0，2.5 MB
+```
+
+从规范里筛出与「用户状态」相关的写路由（`paths` 共 426 条）：
+
+| 方法 | 路由 | 作用 |
+|---|---|---|
+| POST | `/Users/{UserId}/Items/{ItemId}/UserData` | 改用户数据：`Played` / `PlaybackPositionTicks` / `PlayedPercentage` / `IsFavorite` / `PlayCount` / `LastPlayedDate` / `Key` / `ItemId` / `ServerId` |
+| POST | `/Users/{UserId}/PlayedItems/{Id}` | 标记已看（可带 `DatePlayed`） |
+| POST | `/Users/{UserId}/PlayedItems/{Id}/Delete` | 取消已看 |
+| POST | `/Users/{UserId}/FavoriteItems/{Id}` | 收藏 |
+| POST | `/Users/{UserId}/FavoriteItems/{Id}/Delete` | 取消收藏 |
+| POST | `/Users/{UserId}/PlayingItems/{Id}/Progress` | 上报播放进度，**要 `MediaSourceId` 查询参数**，比 UserData 麻烦 |
+
+实测（2026-10-21，对一条在看的剧集）：
+
+- `POST /Users/{uid}/Items/{id}/UserData` body `{"PlaybackPositionTicks": 22681040}`
+  → 立刻生效，重读 `UserData.PlaybackPositionTicks` 对得上（误差 0）。
+  ticks 是 100ns 为单位，所以秒数 × 1e7。
+- `POST /Users/{uid}/PlayedItems/{id}` → `UserData.Played` 变 `true`；
+  `POST .../PlayedItems/{id}/Delete` → 变回 `false`。
+- `POST /Users/{uid}/FavoriteItems/{id}` → `UserData.IsFavorite` 变 `true`，`/Delete` 变回 `false`。
+
+**用 GET 探路由会得到误导性的 404**：上面这些全是 POST 路由，
+拿 GET 去试一律返回「找不到文件」（不是 405），所以「404 = 路由不存在」的推断在这里是错的。
+查规范最省事。
+
+**偶尔会返回没有 `UserData` 的条目**（2026-10-21 在 NAS 容器里遇到过一次，
+同一时刻用公网地址读是正常的）。这时 `PlaybackPositionTicks` 整个不存在，
+**不能当成 0 秒**——预览里写「现在是 0 秒」会让人以为进度被清空了。
+工具层遇到这种情况直接报错。
+
 ## 字段对照
 
 | 语义 | 实际字段 | 样例值 | 备注 |

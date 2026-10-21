@@ -143,6 +143,7 @@ class CalibreAdapter(Adapter):
                     title=title,
                     subtitle=author or (sort or ""),
                     deep_link=f"{base}/book/{book_id}",
+                    id=str(book_id),
                 )
             )
         return hits
