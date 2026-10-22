@@ -279,6 +279,7 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
     # 导入放函数内：adapters 引 config 很重，且避免循环
     from .adapters.abs import authenticate as abs_auth
     from .adapters.abs import check_token as abs_check
+    from .adapters.base import AuthError
     from .adapters.calibre import authenticate as calibre_auth
     from .adapters.calibre import check_session as calibre_check
     from .adapters.emby import authenticate as emby_auth
@@ -301,16 +302,19 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
                 update_token(uid, "emby", cred["token"], cred["token_user_id"] or cred.get("user_id", ""), sid)
                 cred["server_id"] = sid
     elif svc == "calibre":
-        # Calibre-Web 的「令牌」是一份签名 session cookie：带它访问 / 是 200 就有效
+        # Calibre-Web 把会话绑在「登录时那个客户端」的 IP+UA 上（Flask-Login 的
+        # 会话保护，实测：换个 UA 或让代理改写 X-Forwarded-For 都会掉登录）。
+        # 所以服务端换好的 cookie 交给浏览器是用不了的——只能让浏览器自己在
+        # book 域上登一次。这里拿服务端登录做一次「密码还有效吗」的体检，
+        # 体检过了才把账号密码交给页面（密码只在这一跳里出现一次）。
+        if not cred["password"]:
+            raise VaultError("没存 Calibre-Web 密码，请到「应用绑定」重新绑定")
         try:
-            ok = await calibre_check(settings, cred["token"])
-        except Exception:  # noqa: BLE001
-            ok = True
-        if not ok:
-            if not cred["password"]:
-                raise VaultError("会话已失效且没存密码，请到「应用绑定」重新绑定")
-            cred = await calibre_auth(settings, cred["username"], cred["password"])
-            update_token(uid, "calibre", cred["token"], cred.get("user_id", ""))
+            await calibre_auth(settings, cred["username"], cred["password"])
+        except AuthError as exc:
+            raise VaultError(f"Calibre-Web 登录失败：{exc}；请重新绑定") from exc
+        except Exception as exc:  # noqa: BLE001 - 网络抖动别拦死，交给浏览器试
+            log.warning("vault: Calibre-Web 体检失败（交给浏览器再试）：%s", exc)
     else:
         try:
             ok = await abs_check(settings, cred["token"])

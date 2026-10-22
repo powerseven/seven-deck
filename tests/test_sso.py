@@ -279,7 +279,10 @@ def test_bind_calibre_and_handoff(bound_client, monkeypatch):
 
     async def ensured(svc, user_id):
         assert svc == "calibre" and user_id == uid
-        return {"username": "kiwi", "password": "pw", "token": "sess-value", "token_user_id": "kiwi", "server_id": ""}
+        return {
+            "username": "kiwi", "password": "pw", "token": "sess-value",
+            "token_user_id": "kiwi", "server_id": "",
+        }
 
     monkeypatch.setattr(vault, "ensure_token", ensured)
 
@@ -292,7 +295,9 @@ def test_bind_calibre_and_handoff(bound_client, monkeypatch):
     page = c.get("/deck-go?ticket=" + url.split("ticket=")[1], headers={"Host": "book.tinyseven.cc:7777"})
     assert page.status_code == 200
     body = page.text
-    assert "document.cookie='session=" in body and "sess-value" in body
+    # Calibre-Web 的会话绑 IP+UA → 必须让浏览器自己登一次（页面带账号密码）
+    assert "fetch('/login'" in body
+    assert '"username": "kiwi"' in body and '"password": "pw"' in body
     assert 'var then="/book/44"' in body
 
     # 目的地校验：只许 /book…（和应用根）

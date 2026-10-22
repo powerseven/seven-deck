@@ -285,20 +285,39 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         """
         js = json.dumps
         if svc == "abs":
-            inject = (
+            body_js = (
                 "try{localStorage.setItem('token'," + js(cred["token"]) + ")}catch(e){}"
             )
+            nav = "try{location.replace(then)}catch(e){location.replace('/')}"
         elif svc == "calibre":
-            # Calibre-Web 的登录态是一份签名的 session cookie（Flask 自足签名）。
-            # 服务端不能替另一个域种 cookie，所以把值交给页面，由页面写本域。
-            inject = (
-                "try{document.cookie='session='+" + js(cred["token"])
-                + "+'; path=/; SameSite=Lax'}catch(e){}"
+            # Calibre-Web 的会话绑在「登录时那个客户端」的 IP+UA 上，服务端换好的
+            # cookie 交给浏览器用不了（实测：换 UA 或代理改写 X-Forwarded-For 都掉登录）。
+            # 所以让浏览器自己在 book 域上登一次：先取 csrf，再 POST /login。
+            # 账号密码只在这一跳的页面里出现一次（TLS 之下、一次性票据、单次用）。
+            cred_js = js(
+                {
+                    "username": cred.get("username") or "",
+                    "password": cred.get("password") or "",
+                }
             )
+            body_js = (
+                "var c=" + cred_js + ";"
+                "fetch('/login',{credentials:'same-origin'}).then(function(r){return r.text()})"
+                ".then(function(h){"
+                "var m=h.match(/name=\\\"csrf_token\\\"[^>]*value=\\\"([^\\\"]+)\\\"/)"
+                "||h.match(/value=\\\"([^\\\"]+)\\\"[^>]*name=\\\"csrf_token\\\"/);"
+                "var t=m?m[1]:'';"
+                "return fetch('/login',{method:'POST',credentials:'same-origin',"
+                "headers:{'Content-Type':'application/x-www-form-urlencoded'},"
+                "body:'username='+encodeURIComponent(c.username)+'&password='+encodeURIComponent(c.password)"
+                "+'&csrf_token='+encodeURIComponent(t)+'&next='+encodeURIComponent(then)});"
+                "}).then(function(){location.replace(then)}).catch(function(){location.replace('/login')})"
+            )
+            nav = ""
         else:
             # servercredentials3 的形状来自 Emby 官方 apiclient credentials.js
             # （StorageKey="servercredentials3"，Servers[] 按 Id 站点逐条匹配）
-            inject = (
+            body_js = (
                 "(function(){var k='servercredentials3',sid=" + js(cred.get("server_id") or "")
                 + ";var c={};try{c=JSON.parse(localStorage.getItem(k)||'{}')}catch(e){}"
                 + "c.Servers=Array.isArray(c.Servers)?c.Servers:[];var e=null;"
@@ -310,12 +329,14 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 + ";e.DateLastAccessed=now;e.ManualAddress=location.origin;e.ConnectionMode=1;"
                 + "try{localStorage.setItem(k,JSON.stringify(c))}catch(e){}})()"
             )
+            nav = "try{location.replace(then)}catch(e){location.replace('/')}"
         return (
             '<!doctype html><meta charset="utf-8"><title>跳转中…</title>'
             '<pre style="font:13px system-ui;color:#888;margin:24px">正在进入，稍候…</pre>'
             "<script>(function(){var then=" + js(then) + ";"
-            + inject + ";"
-            + "try{location.replace(then)}catch(e){location.replace('/')}})();</script>"
+            + body_js
+            + (";" + nav if nav else "")
+            + "})();</script>"
         )
 
     @app.get("/deck-go")
