@@ -143,20 +143,57 @@ def _extract(html: str) -> dict[str, str]:
     return {"title": title, "description": desc}
 
 
+async def _ipv4_endpoint(url: str) -> tuple[str, str, int]:
+    """把网址换成「IPv4 地址 + 主机名」。
+
+    为什么绕这一下：不少国内站有 AAAA 记录，但 NAS 这边没有 IPv6 出口——
+    连接会卡在 IPv6 上直到超时（实测 ConnectTimeout：deepseek / kimi / 少数派之外
+    的一批都栽在这）。所以自己解析出 IPv4，用 IP 连、但保留原主机名做 Host 与 SNI。
+    """
+    p = urlparse(url)
+    host = p.hostname or ""
+    port = p.port or (443 if p.scheme == "https" else 80)
+    try:
+        infos = await asyncio.to_thread(
+            socket.getaddrinfo, host, port, socket.AF_INET, socket.SOCK_STREAM
+        )
+    except OSError:
+        infos = []
+    if not infos:
+        return url, host, port
+    ip = infos[0][4][0]
+    netloc = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
+    return f"{p.scheme}://{netloc}{p.path or '/'}" + (f"?{p.query}" if p.query else ""), host, port
+
+
 async def _fetch_meta(url: str) -> dict[str, str]:
     """抓首页并取 title/description。重定向每一跳都重新判是不是公网。"""
     current = url
     # 先判地址再建连接：内网地址连连接都不该开
     await _check_url(current)
     async with httpx.AsyncClient(
-        timeout=httpx.Timeout(TIMEOUT, connect=4.0),
+        timeout=httpx.Timeout(TIMEOUT, connect=3.5),
         follow_redirects=False,
         verify=settings.verify_tls,
-        headers={"User-Agent": "SevenDeck/1.0 (+summary)"},
+        headers={
+            # 有些站（热榜类）会挡掉一看就是脚本的 UA；用个常规的
+            "User-Agent": (
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9",
+        },
     ) as client:
         for _ in range(MAX_REDIRECTS + 1):
             await _check_url(current)
-            resp = await client.get(current)
+            target, host, _port = await _ipv4_endpoint(current)
+            resp = await client.get(
+                target,
+                headers={"Host": host},
+                # 用 IP 连但证书/SNI 仍按原域名（https 才需要）
+                extensions={"sni_hostname": host} if target.startswith("https") else None,
+            )
             if resp.status_code in (301, 302, 303, 307, 308):
                 loc = resp.headers.get("location") or ""
                 if not loc:

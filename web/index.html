@@ -512,8 +512,8 @@ async function ensureSummary(b){
     const r = await fetch('/api/summary', {method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({url: b.url, name: b.name})});
     const d = await r.json();
-    if (r.ok && d.summary && el){
-      el.textContent = d.summary.summary || '';
+    if (r.ok && d.summary){
+      el.textContent = d.summary.summary || '（这站没给出摘要，先用备注顶着）';
       el.title = d.summary.title || '';
     } else if (el){
       el.textContent = b.desc || '（拿不到摘要）';

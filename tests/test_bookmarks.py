@@ -92,12 +92,19 @@ def _mock_transport(html: str, status: int = 200):
 
 @pytest.fixture()
 def public_dns(monkeypatch):
-    """测试里不做真 DNS 解析（公网判定直接放行）。"""
+    """测试里不做真 DNS 解析（公网判定与 IPv4 解析都直接放行）。"""
 
     async def ok(host: str) -> bool:
         return True
 
+    async def keep(url: str):
+        from urllib.parse import urlparse
+
+        p = urlparse(url)
+        return url, p.hostname or "", p.port or 80
+
     monkeypatch.setattr(summaries, "_host_is_public", ok)
+    monkeypatch.setattr(summaries, "_ipv4_endpoint", keep)
 
 
 def test_summarize_fetches_title_and_uses_llm(monkeypatch, public_dns):
