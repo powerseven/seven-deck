@@ -152,7 +152,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H4 | `/deck-go` 的票据 30 秒后失效、用过一次即作废、换域名/换应用都拒 | 安全 | tests/test_sso.py + 过期票手验 |
 | H5 | `deck 域/audiobookshelf/…` 与原生 `audiobook.tinyseven.cc/audiobookshelf/…` 返回一致（同路径同响应），封面图不受影响 | 行为 | 两边各拉一个 API 与封面比对 |
 | H6 | ABS 整个挂掉时，deck 首页正常、代理路径返回 502 文本，MCP 快照无恙 | 降级 | 停 ABS 容器后请求比对 |
-| H7 | `.data/vault.json` / `vault.key` / `handoff.key` 不进 git；vault.json 里 grep 不到明文密码 | 留痕 | `git status --porcelain` + grep |
+| H7 | `.data/vault.json` / `vault.key` 不进 git 且权限收紧（0600）；vault.json 里 grep 不到明文密码 | 留痕 | `git status --porcelain` + `ls -l .data/` + grep |
 | H8 | 解绑只清 deck 侧记录，不动应用；`writes.log` 有 `vault.bind` / `vault.unbind` 两类行且无秘密 | 审计 | 绑定→解绑→读日志 |
 
 ## 本期完成定义

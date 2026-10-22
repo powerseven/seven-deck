@@ -39,7 +39,7 @@ localStorage 里，deck 在别的域上无法注入。
      `ManualAddress=location.origin`、`ConnectionMode=1`）写进本域 localStorage，
      然后 `location.replace(then)` 进应用；会话不牢靠时应用的登录框自己会出现，
      本页绝不挡道。
-3. **票据**（`handoff.py`）：HMAC-SHA256 签名（密钥 `.data/handoff.key`，首次生成），
+3. **票据**（`handoff.py`）：HMAC-SHA256 签名（密钥从 0011 会话密钥域分隔派生，不落新文件），
    负载 `{svc, uid, then, host, exp, jti}`；**TTL 30 秒、单次使用**（内存 jti 表，自动剪枝）、
    绑定应用与域名（deck 域 / emby 域，防拿票去别的站重放）；`then` 有白名单
    （abs：`/audiobookshelf…`；emby：`/web…`），长度封顶，拒绝 `://`。
@@ -79,8 +79,9 @@ localStorage 里，deck 在别的域上无法注入。
 
 ## 数据与接口
 
-- 存盘：`.data/vault.json` + `.data/vault.key`（Fernet 密钥）、`.data/handoff.key`
-  （票据签名密钥）。三者都不进 git。
+- 存盘：`.data/vault.json` + `.data/vault.key`（Fernet 密钥，写盘后收紧到 0600）；
+  票据签名密钥不落新文件——从 0011 的会话密钥域分隔派生（`HMAC(session_key, "handoff")`）。
+  三者都不进 git。
 - 新模块：`vault.py`（凭据库+播种+静默重登）、`handoff.py`（票据）、`proxy.py`（ABS 代管）。
 - 新接口：`GET /api/bind`（本人绑定状态+账号名）、`POST /api/bind/{svc}`（本人绑定，
   真登录验证）、`DELETE /api/bind/{svc}`（解绑）、`POST /api/handoff/{svc}`（换票，

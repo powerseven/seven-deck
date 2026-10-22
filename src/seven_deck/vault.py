@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from typing import Any
 
@@ -40,11 +41,20 @@ class VaultError(RuntimeError):
     """代登录失败（密码失效 / 应用挂了）。deck-go 的错误页与绑定界面共用。"""
 
 
+def _harden(path) -> None:
+    """落盘的密钥/密文只许本账号读：umask 别指望，写完直接收权限。"""
+    try:
+        os.chmod(path, 0o600)
+    except OSError:  # noqa: BLE001 - 某些挂载点改不了就别挡道
+        pass
+
+
 def _fernet() -> Fernet:
     """对称加密密钥：第一次自动生成，落 `.data/vault.key`（不进 git）。"""
     if not _KEY_FILE.exists():
         _KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
         _KEY_FILE.write_text(Fernet.generate_key().decode("ascii"), encoding="utf-8")
+        _harden(_KEY_FILE)
     return Fernet(_KEY_FILE.read_text(encoding="utf-8").strip())
 
 
@@ -63,6 +73,7 @@ def _save(data: dict[str, Any]) -> None:
     tmp = _VAULT_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(_VAULT_FILE)
+    _harden(_VAULT_FILE)
 
 
 def set_credential(
