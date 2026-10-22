@@ -61,6 +61,13 @@ class Settings:
         self.qb_user = os.getenv("QB_USERNAME", "")
         self.qb_pass = os.getenv("QB_PASSWORD", "")
 
+        # MoviePilot（免登录用，decisions/0016）
+        self.mp_url = _url("MP_URL")
+        self.mp_public = _url("MP_PUBLIC_URL") or self.mp_url
+        # 可选：填了这两个就给管理员播种
+        self.mp_user = os.getenv("MP_USER", "")
+        self.mp_pass = os.getenv("MP_PASSWORD", "")
+
         self.calibre_metadata_db = os.getenv("CALIBRE_METADATA_DB", "/data/calibre/metadata.db")
         self.calibre_app_db = os.getenv("CALIBRE_APP_DB", "/data/calibre/app.db")
         # Calibre-Web 的网页端（免登录用，decisions/0014）：取数走内网，链接走公网

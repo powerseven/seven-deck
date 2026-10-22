@@ -170,6 +170,15 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H17 | 写操作先预览：`add_bookmark`/`edit_bookmark`/`delete_bookmark` 不带 `apply=true` 时不落库；带了才写并留痕 | 语义 | 先预览再读，再 apply 再读 + 看 `.data/writes.log` |
 | H18 | 收藏与摘要的文件是 0600，且不进 git | 留痕 | `ls -l .data/` + `git status --porcelain` |
 
+## 验收标准（第九版：MoviePilot 免登录，decisions/0016）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H19 | 绑定 MoviePilot 后点卡片直接进（不再见登录页），且是绑定那个人的身份 | 端到端 | 浏览器点卡片 + 读 `localStorage["auth"]` 里的 token 验身份 |
+| H20 | MoviePilot 的落点只许 hash 路由（`/#/...`），`/api/v1/...` 一律拒 | 安全 | `POST /api/handoff/moviepilot` 越界路径返回 400 |
+| H21 | 开了二次验证的账号不被硬试：报「要二次验证」而不是反复试密码 | 语义 | 用带 `X-MFA-Required` 的假响应测 |
+| H22 | 令牌过期后 deck 静默重登一次（用存的密码），不打扰人 | 契约 | 令牌失效后点卡片仍能进 |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；

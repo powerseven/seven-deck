@@ -340,6 +340,20 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
           <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('calibre')">取消绑定</button>
         </div>
       </div>
+      <div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
+        <div style="display:flex;align-items:center;gap:8px">
+          <strong style="font-weight:500">MoviePilot</strong>
+          <span id="bv-moviepilot" style="font-size:11px;color:var(--tx3);margin-left:auto">…</span>
+        </div>
+        <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
+          <input id="bu-moviepilot" placeholder="MoviePilot 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
+          <input id="bp-moviepilot" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
+          <button class="btn ok" style="padding:6px 11px" onclick="saveBind('moviepilot')">绑定</button>
+        </div>
+        <div style="margin-top:7px;display:flex;justify-content:flex-end">
+          <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('moviepilot')">取消绑定</button>
+        </div>
+      </div>
     </div>
     <div class="pal-foot"><span>密码不发给除本应用外的任何人</span><span>esc 关闭</span></div>
   </div>
@@ -667,6 +681,7 @@ function appOf(url){
   if (host.indexOf('audiobook') !== -1 || path.indexOf('/audiobookshelf') !== -1) return 'abs';
   if (host.indexOf('emby') !== -1 || path.indexOf('/web/') !== -1) return 'emby';
   if (host.indexOf('book') !== -1 || path.indexOf('/book/') !== -1) return 'calibre';
+  if (host.indexOf('mp.') === 0 || host.indexOf('moviepilot') !== -1) return 'moviepilot';
   return null;
 }
 
@@ -676,6 +691,11 @@ function landingOf(svc, u){
   if (svc === 'abs') return path.indexOf('/audiobookshelf') === 0 ? path : '/audiobookshelf/';
   if (svc === 'emby') return path.indexOf('/web') === 0 ? path : '/web/index.html' + (u.search || '');
   if (svc === 'calibre') return path.indexOf('/book') === 0 ? path : '/';
+  if (svc === 'moviepilot'){
+    // MoviePilot 是 hash 路由：/#/dashboard、/#/subscribe…
+    const h = u.hash || '';
+    return h ? ('/' + h) : '/#/dashboard';
+  }
   return path;
 }
 
@@ -736,7 +756,7 @@ async function openBind(){
   try{ d = await (await fetch('/api/bind')).json(); }catch(e){}
   const b = d.bind || {};
   if (ME) document.getElementById('bmWho').textContent = '当前身份：' + ME.name;
-  for (const svc of ['emby','abs','calibre']){
+  for (const svc of ['emby','abs','calibre','moviepilot']){
     const u = b[svc];
     document.getElementById('bv-' + svc).textContent =
       u && u.username ? ('已绑定：' + u.username) : '未绑定';

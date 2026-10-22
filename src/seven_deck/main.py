@@ -44,13 +44,14 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        # Calibre-Web 没有长期令牌，只能现登一次播种（decisions/0014）
-        try:
-            seeded = await vault.seed_calibre()
-            if seeded:
-                log.info("vault: Calibre-Web 已播种 %s", ",".join(seeded))
-        except Exception as exc:  # noqa: BLE001 - 播种失败不能挡住整站
-            log.warning("vault calibre seed failed: %s", exc)
+        # 这两个没有长期令牌，只能现登一次播种（decisions/0014、0016）
+        for seed, label in ((vault.seed_calibre, "Calibre-Web"), (vault.seed_moviepilot, "MoviePilot")):
+            try:
+                seeded = await seed()
+                if seeded:
+                    log.info("vault: %s 已播种 %s", label, ",".join(seeded))
+            except Exception as exc:  # noqa: BLE001 - 播种失败不能挡住整站
+                log.warning("vault %s seed failed: %s", label, exc)
         try:
             if mcp_manager is None:
                 yield
@@ -326,6 +327,15 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 "}).then(function(){location.replace(then)}).catch(function(){location.replace('/login')})"
             )
             nav = ""
+        elif svc == "moviepilot":
+            # MoviePilot 把 JWT 放在 localStorage["auth"]（Pinia 的 auth store，
+            # persist 打开）。形状是照它自己的前端代码抄的：token/remember/originalPath
+            body_js = (
+                "try{localStorage.setItem('auth',JSON.stringify({token:"
+                + js(cred["token"])
+                + ",remember:true,originalPath:null}))}catch(e){}"
+            )
+            nav = "try{location.replace(then)}catch(e){location.replace('/#/dashboard')}"
         else:
             # servercredentials3 的形状来自 Emby 官方 apiclient credentials.js
             # （StorageKey="servercredentials3"，Servers[] 按 Id 站点逐条匹配）
@@ -381,6 +391,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         public = ""
         if svc == "calibre":
             public = settings.calibre_public or ""
+        elif svc == "moviepilot":
+            public = settings.mp_public or ""
         else:
             public = settings.emby_public or ""
         return public, urlparse(public).netloc
@@ -445,6 +457,10 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 from .adapters.calibre import authenticate as calibre_auth
 
                 info = await calibre_auth(settings, username, password)
+            elif svc == "moviepilot":
+                from .adapters.moviepilot import authenticate as mp_auth
+
+                info = await mp_auth(settings, username, password)
             else:
                 from .adapters.abs import authenticate as abs_auth
 

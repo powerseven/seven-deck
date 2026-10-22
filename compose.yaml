@@ -44,6 +44,7 @@ services:
     ports:
       - "8397:8397"
       - "8398:8398"
+      - "8399:8399"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- -T 5 http://127.0.0.1:8397/web/index.html >/dev/null"]
       interval: 30s

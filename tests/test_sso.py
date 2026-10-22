@@ -36,7 +36,7 @@ def no_env_tokens(monkeypatch):
 def test_vault_roundtrip_and_status():
     users.add_user("kiwi", "pass1234")
     uid = users.find_user("kiwi")["id"]
-    assert vault.status(uid) == {"emby": None, "abs": None, "calibre": None}
+    assert vault.status(uid) == {"emby": None, "abs": None, "calibre": None, "moviepilot": None}
 
     vault.set_credential(uid, "emby", "kiwi_emby", "pw-secret-123", "tok3-secret-456", "e111", "srv1")
     got = vault.get_credential(uid, "emby")
@@ -250,8 +250,8 @@ def bound_client(monkeypatch):
 
 def test_bind_lifecycle(bound_client):
     c = bound_client
-    assert c.get("/api/bind").json()["bind"] == {"emby": None, "abs": None, "calibre": None}
-    assert c.get("/api/me").json()["user"]["vault"] == {"emby": False, "abs": False, "calibre": False}
+    assert c.get("/api/bind").json()["bind"] == {"emby": None, "abs": None, "calibre": None, "moviepilot": None}
+    assert c.get("/api/me").json()["user"]["vault"] == {"emby": False, "abs": False, "calibre": False, "moviepilot": False}
 
     r = c.post("/api/bind/emby", json={"username": "kiwi", "password": "pw"})
     assert r.status_code == 200

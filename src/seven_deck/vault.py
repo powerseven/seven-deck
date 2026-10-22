@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 _VAULT_FILE = data_dir() / "vault.json"
 _KEY_FILE = data_dir() / "vault.key"
 
-SERVICES = ("emby", "abs", "calibre")
+SERVICES = ("emby", "abs", "calibre", "moviepilot")
 
 
 class VaultError(RuntimeError):
@@ -224,11 +224,28 @@ async def seed_calibre() -> list[str]:
     没配 `CALIBRE_USER` / `CALIBRE_PASSWORD` 就什么都不做——本人绑一次也一样，
     只是多点一下。返回播过的应用列表。
     """
-    from . import users as users_mod
-    from .adapters.calibre import authenticate as calibre_auth
+    return await _seed_with_password("calibre", settings.calibre_user, settings.calibre_pass)
 
-    if not (settings.calibre_user and settings.calibre_pass):
+
+async def seed_moviepilot() -> list[str]:
+    """MoviePilot 同样要现登一次（0016）。"""
+    return await _seed_with_password("moviepilot", settings.mp_user, settings.mp_pass)
+
+
+async def _seed_with_password(svc: str, username: str, password: str) -> list[str]:
+    """用 `.env` 里的账号密码给**管理员**播一次这个应用的绑定。
+
+    没配就不播——本人绑一次也一样，只是多点一下。
+    """
+    from . import users as users_mod
+
+    if not (username and password):
         return []
+    if svc == "moviepilot":
+        from .adapters.moviepilot import authenticate as svc_auth
+    else:
+        from .adapters.calibre import authenticate as svc_auth
+
     seeded: list[str] = []
     for user in users_mod._load()["users"]:
         if user.get("role") != "admin":
@@ -237,21 +254,21 @@ async def seed_calibre() -> list[str]:
         if not uid:
             continue
         rows = _load().get(uid) or {}
-        if "calibre" in rows:
+        if svc in rows:
             continue
         try:
-            info = await calibre_auth(settings, settings.calibre_user, settings.calibre_pass)
+            info = await svc_auth(settings, username, password)
         except Exception as exc:  # noqa: BLE001 - 播不上就等本人绑
-            log.warning("vault: Calibre-Web 播种失败：%s", exc)
+            log.warning("vault: %s 播种失败：%s", svc, exc)
             continue
         set_credential(
-            uid, "calibre",
-            username=settings.calibre_user,
-            password=settings.calibre_pass,
+            uid, svc,
+            username=username,
+            password=password,
             token=info["token"],
             token_user_id=info.get("user_id", ""),
         )
-        seeded.append("calibre")
+        seeded.append(svc)
     return seeded
 
 
@@ -285,6 +302,8 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
     from .adapters.emby import authenticate as emby_auth
     from .adapters.emby import check_token as emby_check
     from .adapters.emby import get_server_id as emby_server_id
+    from .adapters.moviepilot import authenticate as mp_auth
+    from .adapters.moviepilot import check_token as mp_check
 
     if svc == "emby":
         try:
@@ -315,6 +334,17 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
             raise VaultError(f"Calibre-Web 登录失败：{exc}；请重新绑定") from exc
         except Exception as exc:  # noqa: BLE001 - 网络抖动别拦死，交给浏览器试
             log.warning("vault: Calibre-Web 体检失败（交给浏览器再试）：%s", exc)
+    elif svc == "moviepilot":
+        # MoviePilot 的令牌是它自己签的 JWT，存在浏览器的 localStorage["auth"]
+        try:
+            ok = await mp_check(settings, cred["token"], cred["token_user_id"])
+        except Exception:  # noqa: BLE001 - 网络抖动别拦死
+            ok = True
+        if not ok:
+            if not cred["password"]:
+                raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
+            cred = await mp_auth(settings, cred["username"], cred["password"])
+            update_token(uid, "moviepilot", cred["token"], cred.get("user_id", ""))
     else:
         try:
             ok = await abs_check(settings, cred["token"])

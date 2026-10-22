@@ -24,8 +24,15 @@ THEN_PREFIX = {
     "abs": ("/audiobookshelf",),
     "emby": ("/web/",),
     "calibre": ("/book",),
+    # MoviePilot 是 hash 路由（页面在 /#/dashboard 这种），所以落点形如 "/#/xxx"
+    "moviepilot": ("/#",),
 }
-THEN_DEFAULT = {"abs": "/audiobookshelf/", "emby": "/web/index.html", "calibre": "/"}
+THEN_DEFAULT = {
+    "abs": "/audiobookshelf/",
+    "emby": "/web/index.html",
+    "calibre": "/",
+    "moviepilot": "/#/dashboard",
+}
 TTL = 30.0
 _MAX_THEN = 240
 
@@ -53,7 +60,10 @@ def check_then(svc: str, then: str) -> str:
     allowed = prefixes[0]
     p = allowed.rstrip("/")
     # "/" = 应用自己的根（点服务卡进来就是它）；其余只许落在白名单前缀下
+    # hash 路由的应用（MoviePilot）白名单是 "/#"，落点形如 "/#/dashboard"
     ok = then == "/" or then == p or then.startswith(p + "/") or then.startswith(p + "?")
+    if not ok and allowed.startswith("/#"):
+        ok = then.startswith(allowed)
     if not ok:
         raise ValueError("跳转目标不属于这个应用")
     return then
