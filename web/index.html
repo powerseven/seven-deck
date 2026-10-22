@@ -305,6 +305,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 <script>
 let DATA = null;
 let ME = null;
+let SSO_APPS = [];   // 支持免登录的应用清单（来自 /api/sso-apps）
 
 const fmtDur = s => {
   if (!s || s <= 0) return "";
@@ -700,7 +701,6 @@ async function openUsers(){
 function closeUsers(){ document.getElementById('uov').classList.remove('on'); }
 
 /* ── 应用绑定（decisions/0012：登录 deck 之后，点卡片不见应用的登录框） ── */
-let SSO_APPS = [];
 async function loadSSOApps(){
   if (SSO_APPS.length) return SSO_APPS;
   try{
