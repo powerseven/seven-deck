@@ -123,9 +123,9 @@ uv run pytest -q
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。
 
 栈里有两个容器：`seven-deck`（FastAPI，9100）与 `seven-deck-web-front`（nginx，
-8397/8398）——后者只做一件事：把 `<应用域>/deck-go` 交给 deck，其余原样转给应用
-（Lucky 只能按域名分流，同域按路径得自己分，见 `spec/decisions/0013`、`0014`）。
-Lucky 里 emby 那条规则指 `http://192.168.31.231:8397`，book 那条指 `8398`。
+8397/8398/8399）——后者只做一件事：把 `<应用域>/deck-go` 交给 deck，其余原样转给应用
+（Lucky 只能按域名分流，同域按路径得自己分，见 `spec/decisions/0013`、`0014`、`0016`）。
+Lucky 里 emby 那条规则指 `http://192.168.31.231:8397`，book 指 `8398`，mp 指 `8399`。
 
 ```bash
 # 推送到 NAS（必须比对 md5；不要用 base64 管道，会静默截断）

@@ -2,10 +2,10 @@
 
 日期：2026-10-22 状态：已实施
 
-> **后续**：0014 又给这台前置加了一段（Calibre-Web 的 book 域），服务与容器
-> 顺势改名为 `web-front`（原 `emby-front`），配置文件从 `infra/emby-front/`
-> 挪到 `infra/web-front/`。本记录描述的是它**怎么来的**与**为什么必须存在**，
-> 改动的部分以 0014 为准。
+> **后续**：0014 又给这台前置加了一段（Calibre-Web 的 book 域），0016 再加一段
+> （MoviePilot 的 mp 域），服务与容器顺势改名为 `web-front`（原 `emby-front`），
+> 配置文件从 `infra/emby-front/` 挪到 `infra/web-front/`。本记录描述的是它
+> **怎么来的**与**为什么必须存在**，后续的追加以 0014/0016 为准。
 
 ## 背景
 
