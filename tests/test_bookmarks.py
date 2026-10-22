@@ -197,6 +197,18 @@ def test_api_summary_returns_text(client, monkeypatch, public_dns):
     assert r.json()["summary"]["summary"] == "测试站"
 
 
+def test_api_summary_refuses_private_address(client, monkeypatch):
+    """内网地址要在发请求之前就被拒（400），不是抓失败。"""
+
+    def boom(*args, **kwargs):
+        raise AssertionError("不该发起抓取")
+
+    monkeypatch.setattr(summaries.httpx, "AsyncClient", boom)
+    r = client.post("/api/summary", json={"url": "http://192.168.31.231:8396/", "name": "内网"})
+    assert r.status_code == 400
+    assert "内网" in r.json()["hint"]
+
+
 def test_api_bookmarks_needs_login():
     c = TestClient(create_app(mcp_token=""))
     with c:

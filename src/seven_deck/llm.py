@@ -12,12 +12,16 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 from .config import ROOT, settings
+
+#: 同时最多几个模型请求在飞（首页一次可能要十几条摘要）
+_GATE = asyncio.Semaphore(3)
 
 
 class LLMError(RuntimeError):
@@ -59,18 +63,20 @@ async def chat(
         payload["tools"] = tools
     url = f"{settings.llm_base_url.rstrip('/')}/chat/completions"
 
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(url, headers=_headers(), json=payload)
-        if resp.status_code in (401, 403):
-            new_key = await refresh_key()
-            if new_key:
-                resp = await client.post(url, headers=_headers(), json=payload)
-            else:
-                raise LLMError(
-                    "LLM 凭证过期了（401）。去 console 换一枚 key，填进 .env 的 LLM_API_KEY 就能恢复。"
-                )
-        resp.raise_for_status()
-        return resp.json()
+    # 一次首页可能要十几条摘要（每条一次调用）——别把网关打爆，排着来
+    async with _GATE:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(url, headers=_headers(), json=payload)
+            if resp.status_code in (401, 403):
+                new_key = await refresh_key()
+                if new_key:
+                    resp = await client.post(url, headers=_headers(), json=payload)
+                else:
+                    raise LLMError(
+                        "LLM 凭证过期了（401）。去 console 换一枚 key，填进 .env 的 LLM_API_KEY 就能恢复。"
+                    )
+            resp.raise_for_status()
+            return resp.json()
 
 
 async def refresh_key() -> str | None:

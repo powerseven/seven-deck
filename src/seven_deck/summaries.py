@@ -109,12 +109,21 @@ async def _host_is_public(host: str) -> bool:
     return all(_is_public_ip(ip) for ip in ips)
 
 
-async def _check_url(url: str) -> None:
-    p = urlparse(url)
+async def check_public(url: str) -> None:
+    """这个网址准不准抓？准不准由「解析出来的 IP 是不是公网」说了算。
+
+    收藏夹里的地址由人来填，deck 本身在内网——不拦的话就成了
+    「让外人用 deck 读你内网」的洞。抛 ValueError 表示拒绝。
+    """
+    p = urlparse((url or "").strip())
     if p.scheme not in ("http", "https"):
         raise ValueError("只抓 http/https")
     if not await _host_is_public(p.hostname or ""):
         raise ValueError("这个地址在内网/保留段，不抓")
+
+
+async def _check_url(url: str) -> None:
+    await check_public(url)
 
 
 # ── 抓页面取事实 ────────────────────────────────────────────────────────

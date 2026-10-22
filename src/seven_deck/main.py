@@ -585,6 +585,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             bm.check_url(url)
         except bm.BookmarkError as exc:
             return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+        # 内网/保留段地址直接拒（别去连）
+        try:
+            await sums.check_public(url)
+        except ValueError as exc:
+            return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
         try:
             row = await sums.summarize(name, url, force=bool((body or {}).get("force")))
         except Exception as exc:  # noqa: BLE001 - 抓不到就如实说
