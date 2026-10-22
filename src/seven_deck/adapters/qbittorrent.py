@@ -7,6 +7,10 @@ from .base import Adapter, AuthError, WriteError, get_retry, make_client
 
 GB = 1024**3
 
+#: WebUI 登录端点与会话 cookie（recon：前端 scripts/login.js 就是这么登的）
+LOGIN_PATH = "/api/v2/auth/login"
+SESSION_COOKIE = "SID"
+
 
 def summarize(torrents: list[dict], transfer: dict, free_space: int | None) -> list[Signal]:
     """把种子列表压成几句人话。纯函数，便于单测。"""
