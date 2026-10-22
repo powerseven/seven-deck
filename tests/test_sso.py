@@ -124,6 +124,9 @@ def test_ticket_roundtrip_and_replay_and_expiry():
 
     t2 = handoff.issue("emby", uid, "", host="emby.tinyseven.cc:7777")
     assert handoff.consume(t2, host="emby.tinyseven.cc:7777")["svc"] == "emby"
+    # 反代转发的 Host 头可能带不带端口，带不带都认同一张票（0013）
+    t2b = handoff.issue("emby", uid, "", host="emby.tinyseven.cc")
+    assert handoff.consume(t2b, host="emby.tinyseven.cc:7777")["svc"] == "emby"
     with pytest.raises(ValueError):
         handoff.consume(t2, host="deck.tinyseven.cc:7777")  # 域名对不上
 

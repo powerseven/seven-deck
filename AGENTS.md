@@ -67,6 +67,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 页面接 LLM、兜底规则层 | `spec/decisions/0010-*.md` |
 | deck 多账号、按人出进度 | `spec/decisions/0011-*.md` |
 | 点卡片免登录进应用 | `spec/decisions/0012-*.md` |
+| Emby 前置分流（/deck-go） | `spec/decisions/0013-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

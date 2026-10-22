@@ -64,13 +64,19 @@ def issue(svc: str, uid: str, then: str, host: str = "") -> str:
         "svc": svc,
         "uid": uid,
         "then": then,
-        "host": (host or "").strip().lower(),
+        "host": _host_only(host),
         "exp": round(time.time() + TTL, 3),
         "jti": secrets.token_hex(8),
     }
     body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
     sig = hmac.new(_key(), body.encode("ascii"), hashlib.sha256).hexdigest()
     return f"{body}.{sig}"
+
+
+def _host_only(host: str | None) -> str:
+    """只比主机名，不比端口。反代（nginx/Lucky）转发时 Host 头可能带不带端口，
+    带不带都该认同一张票——票绑的是「哪个站」，不是「哪个端口」。"""
+    return (host or "").strip().lower().split(":")[0]
 
 
 def _prune() -> None:
@@ -96,7 +102,7 @@ def consume(ticket: str, svc: str | None = None, host: str | None = None) -> dic
         raise ValueError("票据负载不全")
     if svc is not None and payload["svc"] != svc:
         raise ValueError("票据是给别人用的")
-    if host is not None and str(payload.get("host", "")) != (host or "").strip().lower():
+    if host is not None and _host_only(str(payload.get("host", ""))) != _host_only(host):
         raise ValueError("这张票不属于这个域名")
     if float(payload["exp"]) < time.time():
         raise ValueError("票据过期了，回首页再点一次")
