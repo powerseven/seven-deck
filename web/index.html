@@ -225,7 +225,11 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
     <div>
       <div class="sh"><h2>服务</h2><span class="note" id="snote"></span></div>
       <div id="groups"></div>
-      <div class="sh" style="margin-top:24px"><h2>外网收藏</h2><span class="note">AI 摘要将在 Phase 3 接入</span></div>
+      <div class="sh" style="margin-top:24px">
+        <h2>外网收藏</h2>
+        <span class="note" id="extnote">每条会配一句「这站是干嘛的」</span>
+        <button class="btn ok" style="padding:4px 10px;font-size:11px;margin-left:8px" onclick="openBm()">+ 添加</button>
+      </div>
       <div class="svcgrid" id="ext"></div>
     </div>
     <div>
@@ -259,6 +263,26 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <input id="nuName" placeholder="姓名" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
       <input id="nuPass" type="password" placeholder="初始密码" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
       <button class="btn ok" onclick="addMember()">添加成员</button>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="bmov" onclick="if(event.target===this)closeBm()">
+  <div class="pal" style="width:min(520px,94vw)">
+    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
+      <strong style="font-weight:500" id="bmTitle">添加收藏</strong>
+      <div style="font-size:11px;color:var(--tx3);margin-top:5px">存的是你自己的一条外网收藏，只有你看得到。填完会自动配一句「这站是干嘛的」。</div>
+    </div>
+    <div style="padding:12px 16px 8px;display:grid;gap:8px;font-size:12px">
+      <input id="bmName" placeholder="名字（比如：少数派）" autocomplete="off" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+      <input id="bmUrl" placeholder="网址 https://…" autocomplete="off" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+      <input id="bmDesc" placeholder="备注（可不填）" autocomplete="off" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+      <input id="bmId" type="hidden">
+      <div id="bmMsg" style="color:var(--bad);font-size:11.5px"></div>
+    </div>
+    <div class="pal-foot" style="align-items:center;gap:8px">
+      <button class="btn no" style="padding:5px 12px" onclick="closeBm()">算了</button>
+      <button class="btn ok" style="padding:5px 12px;margin-left:auto" onclick="saveBm()">保存</button>
     </div>
   </div>
 </div>
@@ -413,7 +437,7 @@ function render(d){
       <div class="svcgrid">${items.map(card).join('')}</div>`;
   }).join('');
 
-  document.getElementById('ext').innerHTML = services.filter(s => s.group === '外网').map(card).join('');
+  loadBookmarks().then(renderBookmarks);   // 外网收藏单独渲染（自带摘要）
 
   const up = services.filter(s => s.up !== null && s.up !== undefined);
   const alive = up.filter(s => s.up).length;
@@ -439,6 +463,111 @@ function card(s){
     <div class="lg" style="background:${esc(s.color)}">${esc(s.mono)}</div>
     <div style="min-width:0"><div class="nm">${esc(s.name)}</div><div class="ds">${esc(s.desc)}</div></div>
     ${dot}</a>`;
+}
+
+/* ── 外网收藏（decisions/0015）：内置默认 + 每人自己的收藏，每条一句摘要 ── */
+let BM_LIST = [];
+
+async function loadBookmarks(){
+  try{
+    const d = await (await fetch('/api/bookmarks')).json();
+    return d.bookmarks || [];
+  }catch(e){ return []; }
+}
+
+function renderBookmarks(list){
+  BM_LIST = list || [];
+  const box = document.getElementById('ext');
+  if (!BM_LIST.length){
+    box.innerHTML = '<div style="color:var(--tx3);font-size:13px">还没有收藏，点右上角「+ 添加」加一个。</div>';
+    return;
+  }
+  box.innerHTML = BM_LIST.map(b => `
+    <div class="sc ext" style="position:relative">
+      <a href="${esc(b.url)}" target="_blank" rel="noopener" title="${esc(b.url)}"
+         style="display:flex;gap:10px;align-items:center;text-decoration:none;color:inherit;min-width:0;flex:1">
+        <div class="lg" style="background:${esc(b.color || '#64748b')}">${esc(b.mono || (b.name||'?').slice(0,2))}</div>
+        <div style="min-width:0;flex:1">
+          <div class="nm">${esc(b.name)}</div>
+          <div class="ds" id="sum-${esc(b.id)}">${esc(b.summary || b.desc || '…')}</div>
+        </div>
+      </a>
+      ${b.builtin ? '' : `<button class="iconbtn" style="position:absolute;top:6px;right:6px" title="编辑这条收藏" onclick="openBm('${esc(b.id)}')">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>
+      </button>
+      <button class="iconbtn" style="position:absolute;top:6px;right:34px" title="删掉这条收藏" onclick="delBm('${esc(b.id)}')">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
+      </button>`}
+    </div>`).join('');
+  // 摘要缺的那些，按需去要一句（后端有缓存，30 天内不重复抓）
+  for (const b of BM_LIST){
+    if (b.summary) continue;
+    ensureSummary(b);
+  }
+}
+
+async function ensureSummary(b){
+  const el = document.getElementById('sum-' + b.id);
+  try{
+    const r = await fetch('/api/summary', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({url: b.url, name: b.name})});
+    const d = await r.json();
+    if (r.ok && d.summary && el){
+      el.textContent = d.summary.summary || '';
+      el.title = d.summary.title || '';
+    } else if (el){
+      el.textContent = b.desc || '（拿不到摘要）';
+    }
+  }catch(e){
+    if (el) el.textContent = b.desc || '（拿不到摘要）';
+  }
+}
+
+function openBm(id){
+  const b = id ? BM_LIST.find(x => x.id === id) : null;
+  const ov = document.getElementById('bmov');
+  ov.classList.add('on');
+  document.getElementById('bmId').value = b ? b.id : '';
+  document.getElementById('bmName').value = b ? b.name : '';
+  document.getElementById('bmUrl').value = b ? b.url : '';
+  document.getElementById('bmDesc').value = b ? (b.desc || '') : '';
+  document.getElementById('bmTitle').textContent = b ? '编辑收藏' : '添加收藏';
+  document.getElementById('bmMsg').textContent = '';
+}
+
+function closeBm(){ document.getElementById('bmov').classList.remove('on'); }
+
+async function saveBm(){
+  const id = document.getElementById('bmId').value;
+  const body = {
+    name: document.getElementById('bmName').value.trim(),
+    url: document.getElementById('bmUrl').value.trim(),
+    desc: document.getElementById('bmDesc').value.trim(),
+  };
+  const msg = document.getElementById('bmMsg');
+  if (!body.name || !body.url){ msg.textContent = '名字和网址都要填'; return; }
+  let r;
+  try{
+    r = await fetch(id ? '/api/bookmarks/' + id : '/api/bookmarks', {
+      method: id ? 'PATCH' : 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(body),
+    });
+  }catch(e){ msg.textContent = '连不上服务端'; return; }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok){ msg.textContent = '没存上：' + (d.hint || d.error || '未知'); return; }
+  closeBm();
+  renderBookmarks(await loadBookmarks());
+}
+
+async function delBm(id){
+  const b = BM_LIST.find(x => x.id === id);
+  if (!b) return;
+  if (!confirm('删掉这条收藏「' + b.name + '」？')) return;
+  try{
+    await fetch('/api/bookmarks/' + id, {method:'DELETE'});
+  }catch(e){}
+  renderBookmarks(await loadBookmarks());
 }
 
 function toggleTheme(){
@@ -533,7 +662,7 @@ function palKey(e){
 }
 document.addEventListener('keydown', e => {
   if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); openPal(); }
-  if(e.key === 'Escape'){ closePal(); closeUsers(); closeBind(); }
+  if(e.key === 'Escape'){ closePal(); closeUsers(); closeBind(); closeBm(); }
 });
 
 (async function init(){

@@ -11,6 +11,9 @@ from .probe import probe_health
 from .registry import health_targets, load_services
 from .search import search_all
 from .snapshot import get_snapshot
+from . import bookmarks
+from . import summaries
+from . import users as users_mod
 from .writes import (
     mark_emby_favorite,
     mark_emby_watched,
@@ -179,6 +182,116 @@ async def tool_get_deck(force_refresh: bool = False, binding: Binding = None) ->
     return {"ok": True, **payload}
 
 
+# ── 外网收藏（decisions/0015）───────────────────────────────────────────
+
+async def tool_list_bookmarks(binding: Binding = None, actor: str = "") -> dict[str, Any]:
+    """列出外网收藏：内置默认 + 这个人的自建条目，每条带一句摘要。"""
+    try:
+        items = _bookmark_view(_actor_uid(actor))
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+    return {"ok": True, "count": len(items), "bookmarks": items}
+
+
+async def tool_add_bookmark(
+    name: str, url: str, desc: str = "", apply: bool = False, binding: Binding = None, actor: str = ""
+) -> dict[str, Any]:
+    """加一条外网收藏。默认只预览，确认后 apply=true 才真写。"""
+    try:
+        if not apply:
+            return {
+                "ok": True,
+                "preview": True,
+                "before": "没有这条收藏",
+                "after": {"name": name, "url": url, "desc": desc},
+                "hint": "确认无误后加 apply=true 才会真的加。",
+            }
+        item = bookmarks.add(_actor_uid(actor), name, url, desc)
+        record_write("bookmark.add", {"name": item["name"], "url": item["url"]}, {"ok": True}, actor)
+        return {"ok": True, "bookmark": item}
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_edit_bookmark(
+    bookmark_id: str, name: str = "", url: str = "", desc: str = "",
+    apply: bool = False, binding: Binding = None, actor: str = "",
+) -> dict[str, Any]:
+    """改一条收藏。默认只预览，确认后 apply=true 才真写。"""
+    try:
+        uid = _actor_uid(actor)
+        before = bookmarks.get(uid, bookmark_id)
+        if before is None:
+            return {"ok": False, "error": "not_found", "hint": "没有这条收藏"}
+        after = {
+            "name": name or before.get("name", ""),
+            "url": url or before.get("url", ""),
+            "desc": desc if desc else before.get("desc", ""),
+        }
+        if not apply:
+            return {
+                "ok": True,
+                "preview": True,
+                "before": {k: before.get(k) for k in ("name", "url", "desc")},
+                "after": after,
+                "hint": "确认无误后加 apply=true 才会真的改。",
+            }
+        item = bookmarks.update(uid, bookmark_id, name=after["name"], url=after["url"], desc=after["desc"])
+        record_write("bookmark.edit", {"id": bookmark_id, "name": item["name"], "url": item["url"]}, {"ok": True}, actor)
+        return {"ok": True, "bookmark": item}
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_delete_bookmark(
+    bookmark_id: str, apply: bool = False, binding: Binding = None, actor: str = ""
+) -> dict[str, Any]:
+    """删掉一条收藏（只删 deck 自己的收藏条目，不碰任何外部服务）。默认只预览。"""
+    try:
+        uid = _actor_uid(actor)
+        before = bookmarks.get(uid, bookmark_id)
+        if before is None:
+            return {"ok": False, "error": "not_found", "hint": "没有这条收藏"}
+        if not apply:
+            return {
+                "ok": True,
+                "preview": True,
+                "before": {k: before.get(k) for k in ("name", "url", "desc")},
+                "after": "这条收藏没有了",
+                "hint": "确认无误后加 apply=true 才会真的删。",
+            }
+        removed = bookmarks.delete(uid, bookmark_id)
+        record_write("bookmark.delete", {"id": bookmark_id, "name": before.get("name", "")}, {"ok": removed}, actor)
+        return {"ok": True, "removed": removed}
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+def _actor_uid(actor: str) -> str:
+    """MCP 入口没有页面会话，按管理员（第一个账号）处理（decisions/0011）。"""
+    if actor and actor in {u.get("id", "") for u in users_mod._load()["users"]}:
+        return actor
+    rows = users_mod._load()["users"]
+    return rows[0].get("id", "") if rows else ""
+
+
+def _bookmark_view(uid: str) -> list[dict[str, Any]]:
+    out = []
+    for item in bookmarks.list_for(uid):
+        row = dict(item)
+        hit = summaries.cached(item.get("url") or "")
+        row["summary"] = (hit or {}).get("summary") or ""
+        row["summary_source"] = (hit or {}).get("source") or ""
+        out.append(row)
+    return out
+
+
+def record_write(tool: str, params: dict[str, Any], result: dict[str, Any], actor: str = "") -> None:
+    from .audit import record
+
+    record(tool, params, result, user=actor)
+
+
 # ── MCP 包装：把模块层实现按 MCP 协议暴露出来：只在协议入口做转写，不重复实现。
 
 
@@ -325,6 +438,59 @@ def build_mcp_server() -> MCPServer:
     )
     async def recent_writes(limit: int = 20) -> dict[str, Any]:
         return await tool_recent_writes(limit=limit)
+
+    @server.tool(
+        name="list_bookmarks",
+        title="外网收藏",
+        description=(
+            "列出外网收藏：内置默认（全家共有）+ 这个人自己加的，每条带一句"
+            "「这站是干嘛的」摘要（缓存里现成的）。"
+        ),
+        annotations=READ_ONLY,
+    )
+    async def list_bookmarks() -> dict[str, Any]:
+        return await tool_list_bookmarks()
+
+    @server.tool(
+        name="add_bookmark",
+        title="加一条外网收藏",
+        description=(
+            "加一条外网收藏（名字、网址、可选备注）。**默认只预览**，"
+            "确认后加 apply=true 才会真的加；每次写入都会留痕。"
+        ),
+        annotations=WRITE,
+    )
+    async def add_bookmark(
+        name: str, url: str, desc: str = "", apply: bool = False
+    ) -> dict[str, Any]:
+        return await tool_add_bookmark(name=name, url=url, desc=desc, apply=apply)
+
+    @server.tool(
+        name="edit_bookmark",
+        title="改一条外网收藏",
+        description=(
+            "改一条收藏的名字/网址/备注。**默认只预览**，确认后加 apply=true 才真写。"
+        ),
+        annotations=WRITE,
+    )
+    async def edit_bookmark(
+        bookmark_id: str, name: str = "", url: str = "", desc: str = "", apply: bool = False
+    ) -> dict[str, Any]:
+        return await tool_edit_bookmark(
+            bookmark_id=bookmark_id, name=name, url=url, desc=desc, apply=apply
+        )
+
+    @server.tool(
+        name="delete_bookmark",
+        title="删一条外网收藏",
+        description=(
+            "删掉一条**自己加的**收藏（内置默认删不掉）。只动 deck 自己的收藏数据，"
+            "不碰任何外部服务。**默认只预览**，确认后加 apply=true 才真删。"
+        ),
+        annotations=WRITE,
+    )
+    async def delete_bookmark(bookmark_id: str, apply: bool = False) -> dict[str, Any]:
+        return await tool_delete_bookmark(bookmark_id=bookmark_id, apply=apply)
 
     @server.tool(
         name="get_deck",

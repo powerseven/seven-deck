@@ -77,12 +77,16 @@ READ_TOOLS = {
     "get_deck",
     "search_library",
     "recent_writes",
+    "list_bookmarks",
 }
 WRITE_TOOLS = {
     "set_emby_progress",
     "mark_emby_watched",
     "mark_emby_favorite",
     "set_torrent_paused",
+    "add_bookmark",
+    "edit_bookmark",
+    "delete_bookmark",
 }
 
 

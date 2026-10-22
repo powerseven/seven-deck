@@ -69,6 +69,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 点卡片免登录进应用 | `spec/decisions/0012-*.md` |
 | Emby 前置分流（/deck-go） | `spec/decisions/0013-*.md` |
 | Calibre-Web 免登录配方 | `spec/decisions/0014-*.md` |
+| 外网收藏 + AI 摘要 | `spec/decisions/0015-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

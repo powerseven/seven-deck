@@ -159,9 +159,21 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H11 | Calibre-Web 绑定一次后点书卡免登录：帮手页在 book 域写入签名 session cookie，随后访问 `/` 不再跳 `/login` | 端到端 | 换票 → 帮手页 → 带 cookie 访问 Calibre-Web |
 | H12 | Calibre-Web 的目的地校验：`/book…` 与应用根放行，`/admin` 等一律拒绝 | 安全 | `curl /api/handoff/calibre` 越界路径返回 400 |
 
+## 验收标准（第八版：外网收藏 + AI 摘要，decisions/0015）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H13 | 内置默认（services.yaml 的「外网」组）照旧出现在外网区，且**删不掉** | 契约 | 页面看一眼 + `DELETE /api/bookmarks/builtin:*` 返回 404 |
+| H14 | 每人能加/改/删自己的收藏；别人的收藏我看不到（按人隔离） | 契约 | 两个账号各加一条，互相 `/api/bookmarks` 比对 |
+| H15 | 每条收藏有一句摘要：来自网站自己的标题/描述，经模型改写；模型不可用时退回原文 | 契约 | 断掉模型后看卡片文字 |
+| H16 | 摘要只抓公网：填内网/回环/链路本地地址一律不抓，连接都不开 | 安全 | `POST /api/summary` 填 `http://192.168.31.231:8396/` → 502 且不发出请求 |
+| H17 | 写操作先预览：`add_bookmark`/`edit_bookmark`/`delete_bookmark` 不带 `apply=true` 时不落库；带了才写并留痕 | 语义 | 先预览再读，再 apply 再读 + 看 `.data/writes.log` |
+| H18 | 收藏与摘要的文件是 0600，且不进 git | 留痕 | `ls -l .data/` + `git status --porcelain` |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
 `decisions/0006`–`0014` 与实现一致；`uv run pytest -q` 全绿；
 公网 `/mcp` 与 `/api/ask` 在 NAS 上实测可用；页面上能用一个家用账号登录并看到自己的进度；
-免登录（0012/0013/0014）的 H1–H12 有直接证据（其中 H5/H6/H9/H10/H11 在 NAS 本机与公网取证）。
+免登录（0012/0013/0014）的 H1–H12 有直接证据（其中 H5/H6/H9/H10/H11 在 NAS 本机与公网取证）；
+外网收藏与摘要（0015）的 H13–H18 有直接证据。

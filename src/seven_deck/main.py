@@ -13,6 +13,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import proxy as abs_proxy
 from . import users, vault, handoff as sso
+from . import bookmarks as bm
+from . import summaries as sums
 from .adapters.abs import AbsAdapter
 from .adapters.emby import EmbyAdapter
 from .ask import ask, confirm
@@ -478,6 +480,118 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
         record("vault.unbind", {"svc": svc}, {"ok": removed}, user=user["name"])
         return JSONResponse({"ok": True, "removed": removed, "bind": vault.status(user["id"])})
+
+    # ── 外网收藏（decisions/0015）────────────────────────────────────────
+
+    def _bm_view(uid: str) -> list[dict]:
+        """收藏列表 + 每条的摘要（缓存里现成的；没有就空着，页面自己去要）。"""
+        out = []
+        for item in bm.list_for(uid):
+            row = dict(item)
+            hit = sums.cached(item.get("url") or "")
+            row["summary"] = (hit or {}).get("summary") or ""
+            row["summary_source"] = (hit or {}).get("source") or ""
+            out.append(row)
+        return out
+
+    @app.get("/api/bookmarks")
+    async def api_bookmarks_get(request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        return JSONResponse({"ok": True, "bookmarks": _bm_view(user["id"])})
+
+    @app.post("/api/bookmarks")
+    async def api_bookmarks_post(request: Request) -> JSONResponse:
+        """加一条自己的收藏。名字与网址必填，网址只收 http(s)。"""
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        try:
+            item = bm.add(
+                user["id"],
+                str((body or {}).get("name", "")),
+                str((body or {}).get("url", "")),
+                str((body or {}).get("desc", "")),
+            )
+        except bm.BookmarkError as exc:
+            return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+        from .audit import record
+
+        record("bookmark.add", {"name": item["name"], "url": item["url"]}, {"ok": True}, user=user["name"])
+        return JSONResponse({"ok": True, "bookmark": item})
+
+    @app.patch("/api/bookmarks/{bid}")
+    async def api_bookmarks_patch(bid: str, request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        body = body or {}
+        try:
+            item = bm.update(
+                user["id"], bid,
+                name=body.get("name") if "name" in body else None,
+                url=body.get("url") if "url" in body else None,
+                desc=body.get("desc") if "desc" in body else None,
+            )
+        except bm.BookmarkError as exc:
+            return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+        from .audit import record
+
+        record("bookmark.edit", {"id": bid, "name": item["name"], "url": item["url"]}, {"ok": True}, user=user["name"])
+        return JSONResponse({"ok": True, "bookmark": item})
+
+    @app.delete("/api/bookmarks/{bid}")
+    async def api_bookmarks_delete(bid: str, request: Request) -> JSONResponse:
+        """删掉自己的一条收藏（内置默认删不掉）。"""
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        removed = bm.delete(user["id"], bid)
+        if not removed:
+            return JSONResponse({"error": "not_found", "hint": "没有这条收藏"}, status_code=404)
+        from .audit import record
+
+        record("bookmark.delete", {"id": bid}, {"ok": True}, user=user["name"])
+        return JSONResponse({"ok": True})
+
+    @app.post("/api/summary")
+    async def api_summary(request: Request) -> JSONResponse:
+        """给一条收藏配摘要（页面在卡片上按需调用）。
+
+        抓的是那个网站自己的标题与描述，再让模型改写成一句中文；
+        模型没配就退回原文。缓存在 `.data/summaries.json`，30 天内不重复抓。
+        """
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        url = str((body or {}).get("url", "")).strip()
+        name = str((body or {}).get("name", "")).strip()
+        if not url:
+            return JSONResponse({"error": "bad_request", "hint": "缺网址"}, status_code=400)
+        try:
+            bm.check_url(url)
+        except bm.BookmarkError as exc:
+            return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+        try:
+            row = await sums.summarize(name, url, force=bool((body or {}).get("force")))
+        except Exception as exc:  # noqa: BLE001 - 抓不到就如实说
+            return JSONResponse(
+                {"error": "summary_failed", "hint": f"{type(exc).__name__}: {exc}"}, status_code=502
+            )
+        return JSONResponse({"ok": True, "summary": row})
 
     # ── 首页数据：按登录的人出他的进度 ──────────────────────────────────
 
