@@ -289,68 +289,42 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         )
 
     def _helper_html(svc: str, then: str, cred: dict) -> str:
-        """把「这个人」的会话写进这个域名的 localStorage，然后跳进应用。
+        """把「这个人」的会话写进这个域，然后跳进应用。
 
-        页面本身跑在应用域名上（deck 域原住 ABS；Emby 走 Lucky 的 /deck-go
-        转发），所以脚本能直接写那个域的存储。token 只出现在这一跳的
-        HTML 里（TLS 之下），票据一次一用。会话不到位时应用自己会弹出
-        登录页——本页绝不挡道。
+        页面本身跑在应用域名上（deck 域原住 ABS；其余走 Lucky/前置转发），
+        所以脚本能直接写那个域的存储。**怎么写由 sso.py 那张表说了算**：
+        localstorage 型写令牌、cookie 型写 cookie、browser_login 型让浏览器
+        自己在本域登一次（那种应用的会话绑客户端 IP/UA，服务端换的用不了）。
+        令牌只出现在这一跳的 HTML 里（TLS 之下），票据一次一用。
         """
+        from . import sso
+
         js = json.dumps
-        if svc == "abs":
-            body_js = (
-                "try{localStorage.setItem('token'," + js(cred["token"]) + ")}catch(e){}"
-            )
-            nav = "try{location.replace(then)}catch(e){location.replace('/')}"
-        elif svc == "calibre":
-            # Calibre-Web 的会话绑在「登录时那个客户端」的 IP+UA 上，服务端换好的
-            # cookie 交给浏览器用不了（实测：换 UA 或代理改写 X-Forwarded-For 都掉登录）。
-            # 所以让浏览器自己在 book 域上登一次：先取 csrf，再 POST /login。
-            # 账号密码只在这一跳的页面里出现一次（TLS 之下、一次性票据、单次用）。
-            cred_js = js(
-                {
-                    "username": cred.get("username") or "",
-                    "password": cred.get("password") or "",
-                }
-            )
-            body_js = (
-                "var c=" + cred_js + ";"
-                "fetch('/login',{credentials:'same-origin'}).then(function(r){return r.text()})"
-                ".then(function(h){"
-                "var m=h.match(/name=\\\"csrf_token\\\"[^>]*value=\\\"([^\\\"]+)\\\"/)"
-                "||h.match(/value=\\\"([^\\\"]+)\\\"[^>]*name=\\\"csrf_token\\\"/);"
-                "var t=m?m[1]:'';"
-                "return fetch('/login',{method:'POST',credentials:'same-origin',"
-                "headers:{'Content-Type':'application/x-www-form-urlencoded'},"
-                "body:'username='+encodeURIComponent(c.username)+'&password='+encodeURIComponent(c.password)"
-                "+'&csrf_token='+encodeURIComponent(t)+'&next='+encodeURIComponent(then)});"
-                "}).then(function(){location.replace(then)}).catch(function(){location.replace('/login')})"
-            )
+        spec = sso.get(svc)
+        if spec is None:
+            return "<!doctype html><meta charset=utf-8><body>不认识这个应用。</body>"
+        if spec.kind == "browser_login":
+            # 账号密码只在这一跳里出现一次（一次性票据、30 秒、单次用）
+            body_js = sso.render(spec.login_js, {
+                "username": js(cred.get("username") or ""),
+                "password": js(cred.get("password") or ""),
+                "then": js(then),
+                "session": js("FileStation"),
+            })
             nav = ""
-        elif svc == "moviepilot":
-            # MoviePilot 把 JWT 放在 localStorage["auth"]（Pinia 的 auth store，
-            # persist 打开）。形状是照它自己的前端代码抄的：token/remember/originalPath
-            body_js = (
-                "try{localStorage.setItem('auth',JSON.stringify({token:"
-                + js(cred["token"])
-                + ",remember:true,originalPath:null}))}catch(e){}"
-            )
-            nav = "try{location.replace(then)}catch(e){location.replace('/#/dashboard')}"
         else:
-            # servercredentials3 的形状来自 Emby 官方 apiclient credentials.js
-            # （StorageKey="servercredentials3"，Servers[] 按 Id 站点逐条匹配）
-            body_js = (
-                "(function(){var k='servercredentials3',sid=" + js(cred.get("server_id") or "")
-                + ";var c={};try{c=JSON.parse(localStorage.getItem(k)||'{}')}catch(e){}"
-                + "c.Servers=Array.isArray(c.Servers)?c.Servers:[];var e=null;"
-                + "for(var i=0;i<c.Servers.length;i++){if(String(c.Servers[i].Id||'').toLowerCase()"
-                + "===String(sid).toLowerCase()){e=c.Servers[i];break}}"
-                + "var now=Date.now();if(!e){e={Id:sid,DateLastAccessed:now};c.Servers.push(e)}"
-                + "e.Id=sid;e.UserId=" + js(cred.get("token_user_id") or "")
-                + ";e.AccessToken=" + js(cred["token"])
-                + ";e.DateLastAccessed=now;e.ManualAddress=location.origin;e.ConnectionMode=1;"
-                + "try{localStorage.setItem(k,JSON.stringify(c))}catch(e){}})()"
-            )
+            values = {
+                "token": js(cred.get("token") or ""),
+                "username": js(cred.get("username") or ""),
+                "password": js(cred.get("password") or ""),
+                "server_id": js(cred.get("server_id") or ""),
+                "user_id": js(cred.get("token_user_id") or ""),
+                "avatar": js(cred.get("avatar") or ""),
+                "level": js(cred.get("level") or 2),
+                "super_user": js(bool(cred.get("super_user"))),
+                "permissions": js(cred.get("permissions") or {}),
+            }
+            body_js = sso.render(spec.inject, values)
             nav = "try{location.replace(then)}catch(e){location.replace('/')}"
         return (
             '<!doctype html><meta charset="utf-8"><title>跳转中…</title>'
@@ -384,17 +358,14 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
     def _handoff_url_base(svc: str, request: Request) -> tuple[str, str]:
         """票据要落到哪个域名。（deck 域 = 本请求的 Host；Emby/Calibre 域 = 公网地址）"""
+        from . import sso
+
+        spec = sso.get(svc)
+        public = (spec.public_url if spec else "") or ""
         if svc == "abs":
             host = request.headers.get("host", "")
             proto = request.headers.get("x-forwarded-proto", "https").split(",")[0].strip()
             return f"{proto}://{host}", host
-        public = ""
-        if svc == "calibre":
-            public = settings.calibre_public or ""
-        elif svc == "moviepilot":
-            public = settings.mp_public or ""
-        else:
-            public = settings.emby_public or ""
         return public, urlparse(public).netloc
 
     @app.post("/api/handoff/{svc}")
@@ -449,22 +420,13 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 {"error": "bad_request", "hint": "账号和密码都要填"}, status_code=400
             )
         try:
-            if svc == "emby":
-                from .adapters.emby import authenticate as emby_auth
+            from . import sso
+            from .adapters.base import WriteError
 
-                info = await emby_auth(settings, username, password)
-            elif svc == "calibre":
-                from .adapters.calibre import authenticate as calibre_auth
-
-                info = await calibre_auth(settings, username, password)
-            elif svc == "moviepilot":
-                from .adapters.moviepilot import authenticate as mp_auth
-
-                info = await mp_auth(settings, username, password)
-            else:
-                from .adapters.abs import authenticate as abs_auth
-
-                info = await abs_auth(settings, username, password)
+            spec = sso.get(svc)
+            if spec is None or not spec.auth:
+                raise WriteError("这个应用暂时不能在这里绑定")
+            info = await sso.resolve(spec.auth)(settings, username, password)
         except Exception as exc:  # noqa: BLE001
             from .adapters.base import AuthError, WriteError
 
@@ -519,6 +481,26 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             row["summary_source"] = (hit or {}).get("source") or ""
             out.append(row)
         return out
+
+    @app.get("/api/sso-apps")
+    async def api_sso_apps() -> JSONResponse:
+        """支持免登录的应用清单：页面据此渲染绑定行、识别卡片。
+
+        加一个新应用 = 在 `sso.py` 的表里加一条 + 写个适配器，页面不用改。
+        """
+        from . import sso
+
+        apps = []
+        for a in sso.APPS:
+            apps.append({
+                "key": a.key,
+                "label": a.label,
+                "host": a.host,
+                "kind": a.kind,
+                "prefix": a.then_prefix,
+                "default_then": a.default_then,
+            })
+        return JSONResponse({"ok": True, "apps": apps})
 
     @app.get("/api/bookmarks")
     async def api_bookmarks_get(request: Request) -> JSONResponse:

@@ -297,64 +297,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       </div>
       <div style="font-size:11px;color:var(--tx3);margin-top:6px">填的是你在这个应用里的账号。密码会加密存放在 NAS 上，只用于替你保持登录。同一套账号密码的两个应用就填一样的。</div>
     </div>
-    <div style="padding:12px 16px 6px">
-      <div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
-        <div style="display:flex;align-items:center;gap:8px">
-          <strong style="font-weight:500">Emby</strong>
-          <span id="bv-emby" style="font-size:11px;color:var(--tx3);margin-left:auto">…</span>
-        </div>
-        <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
-          <input id="bu-emby" placeholder="Emby 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-          <input id="bp-emby" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-          <button class="btn ok" style="padding:6px 11px" onclick="saveBind('emby')">绑定</button>
-        </div>
-        <div style="margin-top:7px;display:flex;justify-content:flex-end">
-          <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('emby')">取消绑定</button>
-        </div>
-      </div>
-      <div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
-        <div style="display:flex;align-items:center;gap:8px">
-          <strong style="font-weight:500">Audiobookshelf</strong>
-          <span id="bv-abs" style="font-size:11px;color:var(--tx3);margin-left:auto">…</span>
-        </div>
-        <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
-          <input id="bu-abs" placeholder="Audiobookshelf 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-          <input id="bp-abs" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-          <button class="btn ok" style="padding:6px 11px" onclick="saveBind('abs')">绑定</button>
-        </div>
-        <div style="margin-top:7px;display:flex;justify-content:flex-end">
-          <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('abs')">取消绑定</button>
-        </div>
-      </div>
-      <div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
-        <div style="display:flex;align-items:center;gap:8px">
-          <strong style="font-weight:500">Calibre-Web</strong>
-          <span id="bv-calibre" style="font-size:11px;color:var(--tx3);margin-left:auto">…</span>
-        </div>
-        <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
-          <input id="bu-calibre" placeholder="Calibre-Web 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-          <input id="bp-calibre" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-          <button class="btn ok" style="padding:6px 11px" onclick="saveBind('calibre')">绑定</button>
-        </div>
-        <div style="margin-top:7px;display:flex;justify-content:flex-end">
-          <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('calibre')">取消绑定</button>
-        </div>
-      </div>
-      <div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
-        <div style="display:flex;align-items:center;gap:8px">
-          <strong style="font-weight:500">MoviePilot</strong>
-          <span id="bv-moviepilot" style="font-size:11px;color:var(--tx3);margin-left:auto">…</span>
-        </div>
-        <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
-          <input id="bu-moviepilot" placeholder="MoviePilot 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-          <input id="bp-moviepilot" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-          <button class="btn ok" style="padding:6px 11px" onclick="saveBind('moviepilot')">绑定</button>
-        </div>
-        <div style="margin-top:7px;display:flex;justify-content:flex-end">
-          <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('moviepilot')">取消绑定</button>
-        </div>
-      </div>
-    </div>
+    <div style="padding:12px 16px 6px" id="bindList"></div>
     <div class="pal-foot"><span>密码不发给除本应用外的任何人</span><span>esc 关闭</span></div>
   </div>
 </div>
@@ -678,19 +621,25 @@ function appOf(url){
   try{ u = new URL(url); }catch(e){ return null; }
   const host = u.hostname || '';
   const path = u.pathname + (u.search || '');
-  if (host.indexOf('audiobook') !== -1 || path.indexOf('/audiobookshelf') !== -1) return 'abs';
-  if (host.indexOf('emby') !== -1 || path.indexOf('/web/') !== -1) return 'emby';
-  if (host.indexOf('book') !== -1 || path.indexOf('/book/') !== -1) return 'calibre';
-  if (host.indexOf('mp.') === 0 || host.indexOf('moviepilot') !== -1) return 'moviepilot';
+  // 先按表里的主机名片段认（sso-apps 给的）；认不出再按路径特征
+  for (const a of SSO_APPS){
+    if (a.host && host.indexOf(a.host) !== -1) return a.key;
+  }
+  if (path.indexOf('/audiobookshelf') !== -1) return 'abs';
+  if (path.indexOf('/web/') !== -1) return 'emby';
+  if (path.indexOf('/book/') !== -1) return 'calibre';
   return null;
 }
 
 /* 落点：每家都落在「token 所在的那个域」的对应路径 */
 function landingOf(svc, u){
   const path = u.pathname + (u.search || '');
-  if (svc === 'abs') return path.indexOf('/audiobookshelf') === 0 ? path : '/audiobookshelf/';
-  if (svc === 'emby') return path.indexOf('/web') === 0 ? path : '/web/index.html' + (u.search || '');
-  if (svc === 'calibre') return path.indexOf('/book') === 0 ? path : '/';
+  const spec = (SSO_APPS || []).find(a => a.key === svc);
+  const prefix = spec ? spec.prefix : '';
+  if (prefix && path.indexOf(prefix) === 0) return path;
+  if (svc === 'abs') return '/audiobookshelf/';
+  if (svc === 'emby') return '/web/index.html' + (u.search || '');
+  if (svc === 'calibre') return '/';
   if (svc === 'moviepilot'){
     // MoviePilot 是 hash 路由：/#/dashboard、/#/subscribe…
     const h = u.hash || '';
@@ -734,6 +683,7 @@ document.addEventListener('keydown', e => {
     const t = localStorage.getItem('deck-theme');
     if(t) document.documentElement.dataset.theme = t;
   }catch(e){}
+  await loadSSOApps();
   if (await whoami()) load(false);
 })();
 
@@ -750,19 +700,46 @@ async function openUsers(){
 function closeUsers(){ document.getElementById('uov').classList.remove('on'); }
 
 /* ── 应用绑定（decisions/0012：登录 deck 之后，点卡片不见应用的登录框） ── */
+let SSO_APPS = [];
+async function loadSSOApps(){
+  if (SSO_APPS.length) return SSO_APPS;
+  try{
+    const d = await (await fetch('/api/sso-apps')).json();
+    SSO_APPS = d.apps || [];
+  }catch(e){ SSO_APPS = []; }
+  return SSO_APPS;
+}
+
+function renderBindRows(bind){
+  const list = document.getElementById('bindList');
+  const apps = SSO_APPS;
+  if (!apps.length){ list.innerHTML = '<div style="color:var(--tx3);font-size:12.5px">没有可绑定的应用</div>'; return; }
+  list.innerHTML = apps.map(a => {
+    const u = (bind || {})[a.key];
+    return `<div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
+      <div style="display:flex;align-items:center;gap:8px">
+        <strong style="font-weight:500">${esc(a.label)}</strong>
+        <span id="bv-${esc(a.key)}" style="font-size:11px;color:var(--tx3);margin-left:auto">${u && u.username ? ('已绑定：' + esc(u.username)) : '未绑定'}</span>
+      </div>
+      <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
+        <input id="bu-${esc(a.key)}" placeholder="${esc(a.label)} 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
+        <input id="bp-${esc(a.key)}" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
+        <button class="btn ok" style="padding:6px 11px" onclick="saveBind('${esc(a.key)}')">绑定</button>
+      </div>
+      <div style="margin-top:7px;display:flex;justify-content:flex-end">
+        <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('${esc(a.key)}')">取消绑定</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
 async function openBind(){
   document.getElementById('bov').classList.add('on');
+  await loadSSOApps();
   let d = { bind: {} };
   try{ d = await (await fetch('/api/bind')).json(); }catch(e){}
-  const b = d.bind || {};
   if (ME) document.getElementById('bmWho').textContent = '当前身份：' + ME.name;
-  for (const svc of ['emby','abs','calibre','moviepilot']){
-    const u = b[svc];
-    document.getElementById('bv-' + svc).textContent =
-      u && u.username ? ('已绑定：' + u.username) : '未绑定';
-    document.getElementById('bu-' + svc).value = '';
-    document.getElementById('bp-' + svc).value = '';
-  }
+  renderBindRows(d.bind || {});
 }
 function closeBind(){ document.getElementById('bov').classList.remove('on'); }
 async function saveBind(svc){

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from typing import Any
+
 from ..models import AdapterResult, SearchHit, Signal
-from .base import Adapter, WriteError, get_retry, make_client
+from .base import Adapter, AuthError, WriteError, get_retry, make_client
 
 GB = 1024**3
 
@@ -191,3 +193,46 @@ class QBittorrentAdapter(Adapter):
         except Exception as exc:  # noqa: BLE001
             raise WriteError(f"{action} 失败：{type(exc).__name__}: {exc}") from exc
         return action
+
+
+async def authenticate(st: object, username: str, password: str) -> dict[str, Any]:
+    """代登录 qBittorrent，返回它的 SID 会话值。"""
+    url = getattr(st, "qb_url", "")
+    if not url:
+        raise WriteError("未配置 QB_URL")
+    try:
+        async with make_client(st) as client:
+            resp = await client.post(
+                f"{url}{LOGIN_PATH}",
+                data={"username": username, "password": password},
+                headers={"Referer": f"{url}/"},
+            )
+    except Exception as exc:  # noqa: BLE001
+        raise WriteError(f"连不上 qBittorrent：{type(exc).__name__}: {exc}") from exc
+    if resp.status_code == 403:
+        raise AuthError("qBittorrent 拒绝了这次登录（可能同 IP 登录次数过多）")
+    if resp.status_code != 200:
+        raise WriteError(f"qBittorrent 登录返回 HTTP {resp.status_code}")
+    sid = ""
+    for raw in resp.headers.get_list("set-cookie"):
+        if raw.startswith(SESSION_COOKIE + "="):
+            sid = raw.split(";", 1)[0].split("=", 1)[1]
+    if not sid:
+        # 老版本把 sid 放在响应头 X-SID
+        sid = resp.headers.get("X-SID", "")
+    if not sid:
+        raise WriteError("qBittorrent 登录后没拿到 SID 会话")
+    return {"token": sid, "user_id": username, "server_id": ""}
+
+
+async def check_session(st: object, token: str, user_id: str = "") -> bool:
+    """这份 SID 还认不认：带它读一次版本信息，200 即有效。"""
+    url = getattr(st, "qb_url", "")
+    if not (url and token):
+        return False
+    async with make_client(st) as client:
+        resp = await client.get(
+            f"{url}/api/v2/app/version",
+            headers={"Cookie": f"{SESSION_COOKIE}={token}"},
+        )
+    return resp.status_code == 200

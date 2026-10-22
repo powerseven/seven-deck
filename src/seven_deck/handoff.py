@@ -20,19 +20,19 @@ from typing import Any
 
 # 票据里的 then 只允许落回它自己的应用，防「签出去的链接被改去别处」
 # "/" 是各家应用的根（点服务卡进来的就是这个），允许。
-THEN_PREFIX = {
-    "abs": ("/audiobookshelf",),
-    "emby": ("/web/",),
-    "calibre": ("/book",),
-    # MoviePilot 是 hash 路由（页面在 /#/dashboard 这种），所以落点形如 "/#/xxx"
-    "moviepilot": ("/#",),
-}
-THEN_DEFAULT = {
-    "abs": "/audiobookshelf/",
-    "emby": "/web/index.html",
-    "calibre": "/",
-    "moviepilot": "/#/dashboard",
-}
+#: 落点白名单按表走（sso.py）：加应用时只改那张表
+def _prefixes() -> dict[str, tuple[str, ...]]:
+    from . import sso
+
+    return {a.key: (a.then_prefix,) for a in sso.APPS}
+
+
+def _defaults() -> dict[str, str]:
+    from . import sso
+
+    return {a.key: a.default_then for a in sso.APPS}
+
+
 TTL = 30.0
 _MAX_THEN = 240
 
@@ -50,13 +50,16 @@ def _key() -> bytes:
 def check_then(svc: str, then: str) -> str:
     """校验并规范化跳转目标：只许回到本应用，长度封顶。"""
     then = (then or "").strip()
-    prefixes = THEN_PREFIX.get(svc)
+    prefixes = _prefixes().get(svc)
     if prefixes is None:
         raise ValueError(f"不认识的应用：{svc}")
     if not then:
-        return THEN_DEFAULT[svc]
+        return _defaults()[svc]
     if len(then) > _MAX_THEN or "://" in then or "\n" in then or "\r" in then:
         raise ValueError("跳转目标不对")
+    from . import sso
+
+    spec = sso.get(svc)
     allowed = prefixes[0]
     p = allowed.rstrip("/")
     # "/" = 应用自己的根（点服务卡进来就是它）；其余只许落在白名单前缀下
@@ -64,6 +67,8 @@ def check_then(svc: str, then: str) -> str:
     ok = then == "/" or then == p or then.startswith(p + "/") or then.startswith(p + "?")
     if not ok and allowed.startswith("/#"):
         ok = then.startswith(allowed)
+    if not ok and not (spec and spec.allow_root):
+        raise ValueError("跳转目标不属于这个应用")
     if not ok:
         raise ValueError("跳转目标不属于这个应用")
     return then

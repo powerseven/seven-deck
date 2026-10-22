@@ -36,7 +36,7 @@ def no_env_tokens(monkeypatch):
 def test_vault_roundtrip_and_status():
     users.add_user("kiwi", "pass1234")
     uid = users.find_user("kiwi")["id"]
-    assert vault.status(uid) == {"emby": None, "abs": None, "calibre": None, "moviepilot": None}
+    assert vault.status(uid) == {svc: None for svc in vault.SERVICES}
 
     vault.set_credential(uid, "emby", "kiwi_emby", "pw-secret-123", "tok3-secret-456", "e111", "srv1")
     got = vault.get_credential(uid, "emby")
@@ -250,8 +250,8 @@ def bound_client(monkeypatch):
 
 def test_bind_lifecycle(bound_client):
     c = bound_client
-    assert c.get("/api/bind").json()["bind"] == {"emby": None, "abs": None, "calibre": None, "moviepilot": None}
-    assert c.get("/api/me").json()["user"]["vault"] == {"emby": False, "abs": False, "calibre": False, "moviepilot": False}
+    assert c.get("/api/bind").json()["bind"] == {svc: None for svc in vault.SERVICES}
+    assert c.get("/api/me").json()["user"]["vault"] == {svc: False for svc in vault.SERVICES}
 
     r = c.post("/api/bind/emby", json={"username": "kiwi", "password": "pw"})
     assert r.status_code == 200
@@ -297,7 +297,7 @@ def test_bind_calibre_and_handoff(bound_client, monkeypatch):
     body = page.text
     # Calibre-Web 的会话绑 IP+UA → 必须让浏览器自己登一次（页面带账号密码）
     assert "fetch('/login'" in body
-    assert '"username": "kiwi"' in body and '"password": "pw"' in body
+    assert 'username:"kiwi"' in body and 'password:"pw"' in body
     assert 'var then="/book/44"' in body
 
     # 目的地校验：只许 /book…（和应用根）

@@ -68,6 +68,11 @@ class Settings:
         self.mp_user = os.getenv("MP_USER", "")
         self.mp_pass = os.getenv("MP_PASSWORD", "")
 
+        # 一站式登录用到的其余应用（decisions/0017）
+        self.pdf_url = _url("PDF_URL")               # Stirling PDF
+        self.lucky_url = _url("LUCKY_URL")           # Lucky 自己
+        self.dsm_url = _url("DSM_URL")               # DSM 系应用（File Station 等）
+
         self.calibre_metadata_db = os.getenv("CALIBRE_METADATA_DB", "/data/calibre/metadata.db")
         self.calibre_app_db = os.getenv("CALIBRE_APP_DB", "/data/calibre/app.db")
         # Calibre-Web 的网页端（免登录用，decisions/0014）：取数走内网，链接走公网

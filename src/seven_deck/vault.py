@@ -37,7 +37,7 @@ log = logging.getLogger(__name__)
 _VAULT_FILE = data_dir() / "vault.json"
 _KEY_FILE = data_dir() / "vault.key"
 
-SERVICES = ("emby", "abs", "calibre", "moviepilot")
+SERVICES = ("emby", "abs", "calibre", "moviepilot", "qbittorrent", "stirling", "lucky", "filestation", "dockge")
 
 
 class VaultError(RuntimeError):
@@ -280,81 +280,53 @@ SEED_NAME = "tinyseven"
 async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
     """把这个成员在这个应用的 token 保证是能用的，返回凭据。
 
-    检查规则：Emby 用「用户 token 读自己」（实测 200/401 分明）；
-    ABS 用 `GET /api/me` 带 Bearer。检查挂了（401）就用存的密码重登一次；
-    重登也失败 = VaultError，交给绑定界面解决。
-    卫生：为避免每张卡点一下都打服务一次，Emby 的检查便宜；ABS 的也便宜，
-    这里不做缓存——deck-go 本身是低频动作（票据 30 秒一次性）。
+    **按表走**（sso.py）：每个应用自己说怎么验、怎么重登。新增应用不用改这里。
+    检查挂了（401/失效）就用存的密码重登一次；重登也失败 = VaultError，
+    交给绑定界面解决。
+    卫生：deck-go 本身是低频动作（票据 30 秒一次性），不做缓存。
     """
+    from . import sso
+    from .adapters.base import AuthError
+
     svc = svc.lower()
-    if svc not in SERVICES:
+    spec = sso.get(svc)
+    if spec is None:
         raise VaultError(f"不认识的应用：{svc}")
     cred = get_credential(uid, svc)
     if cred is None:
         raise VaultError("这个成员还没绑定应用的账号")
 
-    # 导入放函数内：adapters 引 config 很重，且避免循环
-    from .adapters.abs import authenticate as abs_auth
-    from .adapters.abs import check_token as abs_check
-    from .adapters.base import AuthError
-    from .adapters.calibre import authenticate as calibre_auth
-    from .adapters.calibre import check_session as calibre_check
-    from .adapters.emby import authenticate as emby_auth
-    from .adapters.emby import check_token as emby_check
-    from .adapters.emby import get_server_id as emby_server_id
-    from .adapters.moviepilot import authenticate as mp_auth
-    from .adapters.moviepilot import check_token as mp_check
-
-    if svc == "emby":
-        try:
-            ok = await emby_check(settings, cred["token"], cred["token_user_id"])
-        except Exception:  # noqa: BLE001 - 服务抖动按「未知」处理，别把人拦死
-            ok = True
-        if not ok:
-            if not cred["password"]:
-                raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
-            cred = await emby_auth(settings, cred["username"], cred["password"])
-            update_token(uid, "emby", cred["token"], cred.get("user_id", ""), cred.get("server_id", ""))
-        if not cred.get("server_id"):
-            sid = await emby_server_id(settings)
-            if sid:
-                update_token(uid, "emby", cred["token"], cred["token_user_id"] or cred.get("user_id", ""), sid)
-                cred["server_id"] = sid
-    elif svc == "calibre":
-        # Calibre-Web 把会话绑在「登录时那个客户端」的 IP+UA 上（Flask-Login 的
-        # 会话保护，实测：换个 UA 或让代理改写 X-Forwarded-For 都会掉登录）。
-        # 所以服务端换好的 cookie 交给浏览器是用不了的——只能让浏览器自己在
-        # book 域上登一次。这里拿服务端登录做一次「密码还有效吗」的体检，
-        # 体检过了才把账号密码交给页面（密码只在这一跳里出现一次）。
+    # 只做「浏览器侧登录」的应用（会话绑客户端 IP/UA）：用服务端登录做一次体检，
+    # 体检过了才把账号密码交给页面（密码只在这一跳里出现一次）
+    if spec.kind == "browser_login":
         if not cred["password"]:
-            raise VaultError("没存 Calibre-Web 密码，请到「应用绑定」重新绑定")
+            raise VaultError(f"没存 {spec.label} 密码，请到「应用绑定」重新绑定")
         try:
-            await calibre_auth(settings, cred["username"], cred["password"])
+            await sso.resolve(spec.auth)(settings, cred["username"], cred["password"])
         except AuthError as exc:
-            raise VaultError(f"Calibre-Web 登录失败：{exc}；请重新绑定") from exc
+            raise VaultError(f"{spec.label} 登录失败：{exc}；请重新绑定") from exc
         except Exception as exc:  # noqa: BLE001 - 网络抖动别拦死，交给浏览器试
-            log.warning("vault: Calibre-Web 体检失败（交给浏览器再试）：%s", exc)
-    elif svc == "moviepilot":
-        # MoviePilot 的令牌是它自己签的 JWT，存在浏览器的 localStorage["auth"]
-        try:
-            ok = await mp_check(settings, cred["token"], cred["token_user_id"])
-        except Exception:  # noqa: BLE001 - 网络抖动别拦死
-            ok = True
-        if not ok:
-            if not cred["password"]:
-                raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
-            cred = await mp_auth(settings, cred["username"], cred["password"])
-            update_token(uid, "moviepilot", cred["token"], cred.get("user_id", ""))
-    else:
-        try:
-            ok = await abs_check(settings, cred["token"])
-        except Exception:  # noqa: BLE001
-            ok = True
-        if not ok:
-            if not cred["password"]:
-                raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
-            cred = await abs_auth(settings, cred["username"], cred["password"])
-            update_token(uid, "abs", cred["token"], cred.get("user_id", ""))
+            log.warning("vault: %s 体检失败（交给浏览器再试）：%s", svc, exc)
+        return cred
+
+    check = sso.resolve(spec.check)
+    auth = sso.resolve(spec.auth)
+    try:
+        ok = await sso.call_check(check, settings, cred["token"], cred["token_user_id"])
+    except Exception:  # noqa: BLE001 - 服务抖动按「未知」处理，别把人拦死
+        ok = True
+    if not ok:
+        if not cred["password"]:
+            raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
+        cred = await auth(settings, cred["username"], cred["password"])
+        update_token(uid, svc, cred["token"], cred.get("user_id", ""), cred.get("server_id", ""))
+    if svc == "emby" and not cred.get("server_id"):
+        from .adapters.emby import get_server_id as emby_server_id
+
+        sid = await emby_server_id(settings)
+        if sid:
+            update_token(uid, "emby", cred["token"], cred["token_user_id"] or cred.get("user_id", ""), sid)
+            cred["server_id"] = sid
     if not cred.get("token"):
         raise VaultError("拿不到有效的应用令牌，请重新绑定")
     return cred
