@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from seven_deck import handoff, users, vault
 from seven_deck.main import create_app
 from seven_deck.adapters import abs as abs_mod
+from seven_deck.adapters import calibre as calibre_mod
 from seven_deck.adapters import emby as emby_mod
 
 
@@ -35,7 +36,7 @@ def no_env_tokens(monkeypatch):
 def test_vault_roundtrip_and_status():
     users.add_user("kiwi", "pass1234")
     uid = users.find_user("kiwi")["id"]
-    assert vault.status(uid) == {"emby": None, "abs": None}
+    assert vault.status(uid) == {"emby": None, "abs": None, "calibre": None}
 
     vault.set_credential(uid, "emby", "kiwi_emby", "pw", "tok3", "e111", "srv1")
     got = vault.get_credential(uid, "emby")
@@ -70,7 +71,7 @@ def test_vault_bad_or_tampered_blob_returns_none():
     vault.clear(uid, "abs")
     assert vault.get_credential(uid, "abs") is None
     with pytest.raises(ValueError):
-        vault.set_credential(uid, "calibre", "u", "p", "t")  # 不认识的应用
+        vault.set_credential(uid, "plex", "u", "p", "t")  # 不认识的应用
 
 
 def test_seed_from_env_gives_admin_only():
@@ -223,12 +224,23 @@ async def fake_abs_auth(st, username, password):
     return {"token": "atok", "user_id": "a222"}
 
 
+async def fake_calibre_auth(st, username, password):
+    if password != "pw":
+        from seven_deck.adapters.base import AuthError
+
+        raise AuthError("Calibre-Web 用户名或密码不对")
+    # Calibre-Web 的「令牌」是一份签名 session cookie
+    return {"token": "session=eyJjb29raWUi.sig-value", "user_id": username, "server_id": ""}
+
+
 @pytest.fixture()
 def bound_client(monkeypatch):
     """登录好的客户端 + 静音掉真网的代登录；EMBY 公网域固定，方便 domian 断言。"""
     monkeypatch.setattr(emby_mod, "authenticate", fake_emby_auth)
     monkeypatch.setattr(abs_mod, "authenticate", lambda *a, **k: fake_abs_auth(*a, **k))
+    monkeypatch.setattr(calibre_mod, "authenticate", lambda *a, **k: fake_calibre_auth(*a, **k))
     monkeypatch.setattr(vault.settings, "emby_public", "https://emby.tinyseven.cc:7777", raising=False)
+    monkeypatch.setattr(vault.settings, "calibre_public", "https://book.tinyseven.cc:7777", raising=False)
     users.add_user("kiwi", "pass1234")  # 第一个账号=管理员
     client = TestClient(create_app(mcp_token=""))
     with client:
@@ -238,8 +250,8 @@ def bound_client(monkeypatch):
 
 def test_bind_lifecycle(bound_client):
     c = bound_client
-    assert c.get("/api/bind").json()["bind"] == {"emby": None, "abs": None}
-    assert c.get("/api/me").json()["user"]["vault"] == {"emby": False, "abs": False}
+    assert c.get("/api/bind").json()["bind"] == {"emby": None, "abs": None, "calibre": None}
+    assert c.get("/api/me").json()["user"]["vault"] == {"emby": False, "abs": False, "calibre": False}
 
     r = c.post("/api/bind/emby", json={"username": "kiwi", "password": "pw"})
     assert r.status_code == 200
@@ -252,7 +264,44 @@ def test_bind_lifecycle(bound_client):
 
     assert c.delete("/api/bind/emby").json()["bind"]["emby"] is None
     assert c.post("/api/bind/emby", json={"username": "", "password": "p"}).status_code == 400
-    assert c.post("/api/bind/calibre", json={"username": "x", "password": "p"}).status_code == 404
+    assert c.post("/api/bind/plex", json={"username": "x", "password": "p"}).status_code == 404
+
+
+def test_bind_calibre_and_handoff(bound_client, monkeypatch):
+    """Calibre-Web：绑一次 → 换票 → 帮手页把 session cookie 写进本域。"""
+    c = bound_client
+    uid = users.find_user("kiwi")["id"]
+
+    r = c.post("/api/bind/calibre", json={"username": "kiwi", "password": "pw"})
+    assert r.status_code == 200
+    assert r.json()["bind"]["calibre"] == {"username": "kiwi"}
+    assert c.get("/api/me").json()["user"]["vault"]["calibre"] is True
+
+    async def ensured(svc, user_id):
+        assert svc == "calibre" and user_id == uid
+        return {"username": "kiwi", "password": "pw", "token": "sess-value", "token_user_id": "kiwi", "server_id": ""}
+
+    monkeypatch.setattr(vault, "ensure_token", ensured)
+
+    # 目的地：书页 /book/44；越界的路径要拒
+    r2 = c.post("/api/handoff/calibre", json={"then": "/book/44"})
+    assert r2.status_code == 200
+    url = r2.json()["url"]
+    assert url.startswith("https://book.tinyseven.cc:7777/deck-go?ticket=")
+
+    page = c.get("/deck-go?ticket=" + url.split("ticket=")[1], headers={"Host": "book.tinyseven.cc:7777"})
+    assert page.status_code == 200
+    body = page.text
+    assert "document.cookie='session=" in body and "sess-value" in body
+    assert 'var then="/book/44"' in body
+
+    # 目的地校验：只许 /book…（和应用根）
+    assert handoff.check_then("calibre", "/book/44") == "/book/44"
+    assert handoff.check_then("calibre", "/") == "/"
+    with pytest.raises(ValueError):
+        handoff.check_then("calibre", "/admin")
+    bad = c.post("/api/handoff/calibre", json={"then": "/admin"})
+    assert bad.status_code == 400
 
 
 def test_handoff_ticket_flow(bound_client, monkeypatch):

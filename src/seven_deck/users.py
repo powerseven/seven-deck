@@ -102,7 +102,7 @@ def public_view(user: dict[str, Any]) -> dict[str, Any]:
         "role": user.get("role") or "member",
         "bindings": dict(user.get("bindings") or {}),
         # 免登录绑定状态只给「绑没绑」布尔；账号名走 /api/bind 给本人看
-        "vault": {svc: vault.has(uid, svc) for svc in ("emby", "abs")},
+        "vault": {svc: vault.has(uid, svc) for svc in vault.SERVICES},
         "created": user.get("created") or "",
     }
 

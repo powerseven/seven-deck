@@ -32,16 +32,18 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Emby 前置分流：/deck-go → deck，其余 → Emby（decisions/0013）
-  # Lucky 只能按域名分流，免登录帮手页必须待在 emby 自己的域名下。
-  emby-front:
+  # 网页端前置分流：/deck-go → deck，其余 → 应用（decisions/0013、0014）
+  # Lucky 只能按域名分流，免登录帮手页必须待在应用自己的域名下。
+  # emby 走 8397，Calibre-Web 走 8398。
+  web-front:
     image: nginx:alpine
-    container_name: seven-deck-emby-front
+    container_name: seven-deck-web-front
     restart: unless-stopped
     volumes:
-      - /volume5/docker/dockge/stacks/seven-deck/infra/emby-front/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - /volume5/docker/dockge/stacks/seven-deck/infra/web-front/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "8397:8397"
+      - "8398:8398"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- -T 5 http://127.0.0.1:8397/web/index.html >/dev/null"]
       interval: 30s

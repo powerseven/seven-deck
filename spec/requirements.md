@@ -156,10 +156,12 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H8 | 解绑只清 deck 侧记录，不动应用；`writes.log` 有 `vault.bind` / `vault.unbind` 两类行且无秘密 | 审计 | 绑定→解绑→读日志 |
 | H9 | Emby 域名经前置分流：`/deck-go` 到 deck、其余到 Emby；`Range` 请求回 206、Emby 主页与 API 不受影响 | 契约 | `curl -H "Range: bytes=0-99"` 看 206 + 比对改前 |
 | H10 | 免登录全链路在公网成立：换票 → 应用域帮手页 → 注入的 token 能过应用的身份校验；票据重放被拒 | 端到端 | 容器内跑 E2E（cookie/token 不出机器） |
+| H11 | Calibre-Web 绑定一次后点书卡免登录：帮手页在 book 域写入签名 session cookie，随后访问 `/` 不再跳 `/login` | 端到端 | 换票 → 帮手页 → 带 cookie 访问 Calibre-Web |
+| H12 | Calibre-Web 的目的地校验：`/book…` 与应用根放行，`/admin` 等一律拒绝 | 安全 | `curl /api/handoff/calibre` 越界路径返回 400 |
 
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
-`decisions/0006`–`0013` 与实现一致；`uv run pytest -q` 全绿；
+`decisions/0006`–`0014` 与实现一致；`uv run pytest -q` 全绿；
 公网 `/mcp` 与 `/api/ask` 在 NAS 上实测可用；页面上能用一个家用账号登录并看到自己的进度；
-免登录（0012/0013）的 H1–H10 有直接证据（其中 H5/H6/H9/H10 在 NAS 本机与公网取证）。
+免登录（0012/0013/0014）的 H1–H12 有直接证据（其中 H5/H6/H9/H10/H11 在 NAS 本机与公网取证）。

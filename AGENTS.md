@@ -68,6 +68,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | deck 多账号、按人出进度 | `spec/decisions/0011-*.md` |
 | 点卡片免登录进应用 | `spec/decisions/0012-*.md` |
 | Emby 前置分流（/deck-go） | `spec/decisions/0013-*.md` |
+| Calibre-Web 免登录配方 | `spec/decisions/0014-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
@@ -119,10 +120,10 @@ uv run pytest -q
 
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。
 
-栈里有两个容器：`seven-deck`（FastAPI，9100）与 `seven-deck-emby-front`（nginx，
-8397）——后者只做一件事：把 `emby.tinyseven.cc/deck-go` 交给 deck，其余原样转给
-Emby（Lucky 只能按域名分流，同域按路径得自己分，见 `spec/decisions/0013`）。
-Lucky 里 emby 那条规则的上游指向 `http://192.168.31.231:8397`。
+栈里有两个容器：`seven-deck`（FastAPI，9100）与 `seven-deck-web-front`（nginx，
+8397/8398）——后者只做一件事：把 `<应用域>/deck-go` 交给 deck，其余原样转给应用
+（Lucky 只能按域名分流，同域按路径得自己分，见 `spec/decisions/0013`、`0014`）。
+Lucky 里 emby 那条规则指 `http://192.168.31.231:8397`，book 那条指 `8398`。
 
 ```bash
 # 推送到 NAS（必须比对 md5；不要用 base64 管道，会静默截断）

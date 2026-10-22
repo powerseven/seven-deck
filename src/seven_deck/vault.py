@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from typing import Any
@@ -31,10 +32,12 @@ from cryptography.fernet import Fernet, InvalidToken
 from .audit import data_dir
 from .config import settings
 
+log = logging.getLogger(__name__)
+
 _VAULT_FILE = data_dir() / "vault.json"
 _KEY_FILE = data_dir() / "vault.key"
 
-SERVICES = ("emby", "abs")
+SERVICES = ("emby", "abs", "calibre")
 
 
 class VaultError(RuntimeError):
@@ -181,6 +184,8 @@ def seed_from_env() -> list[str]:
     在用。把它们播到**管理员** deck 账号名下，管理员的免登录开箱即用；
     家人之间不受影响（各绑各的）。只播没绑过的应用，重复执行无害：
     管理员在应用里有没有这个号无所谓——token 本身就是身份。
+    Calibre-Web 没有长期密钥，只能拿账号密码现登一次（0014）：配了
+    `CALIBRE_USER` / `CALIBRE_PASSWORD` 才播；没配就等本人绑一次。
     返回播过的应用列表。
     """
     from . import users as users_mod
@@ -213,6 +218,43 @@ def seed_from_env() -> list[str]:
     return seeded
 
 
+async def seed_calibre() -> list[str]:
+    """Calibre-Web 没有长期令牌，只能拿 `.env` 里的账号密码现登一次（0014）。
+
+    没配 `CALIBRE_USER` / `CALIBRE_PASSWORD` 就什么都不做——本人绑一次也一样，
+    只是多点一下。返回播过的应用列表。
+    """
+    from . import users as users_mod
+    from .adapters.calibre import authenticate as calibre_auth
+
+    if not (settings.calibre_user and settings.calibre_pass):
+        return []
+    seeded: list[str] = []
+    for user in users_mod._load()["users"]:
+        if user.get("role") != "admin":
+            continue
+        uid = user.get("id") or ""
+        if not uid:
+            continue
+        rows = _load().get(uid) or {}
+        if "calibre" in rows:
+            continue
+        try:
+            info = await calibre_auth(settings, settings.calibre_user, settings.calibre_pass)
+        except Exception as exc:  # noqa: BLE001 - 播不上就等本人绑
+            log.warning("vault: Calibre-Web 播种失败：%s", exc)
+            continue
+        set_credential(
+            uid, "calibre",
+            username=settings.calibre_user,
+            password=settings.calibre_pass,
+            token=info["token"],
+            token_user_id=info.get("user_id", ""),
+        )
+        seeded.append("calibre")
+    return seeded
+
+
 # 播种时只用于展示的应用账号名：这就是 .env 密钥的主人（recon/emby.md、
 # recon/audiobookshelf.md 的管理员账号）。换人时清 vault 重播即可。
 SEED_NAME = "tinyseven"
@@ -237,6 +279,8 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
     # 导入放函数内：adapters 引 config 很重，且避免循环
     from .adapters.abs import authenticate as abs_auth
     from .adapters.abs import check_token as abs_check
+    from .adapters.calibre import authenticate as calibre_auth
+    from .adapters.calibre import check_session as calibre_check
     from .adapters.emby import authenticate as emby_auth
     from .adapters.emby import check_token as emby_check
     from .adapters.emby import get_server_id as emby_server_id
@@ -256,6 +300,17 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
             if sid:
                 update_token(uid, "emby", cred["token"], cred["token_user_id"] or cred.get("user_id", ""), sid)
                 cred["server_id"] = sid
+    elif svc == "calibre":
+        # Calibre-Web 的「令牌」是一份签名 session cookie：带它访问 / 是 200 就有效
+        try:
+            ok = await calibre_check(settings, cred["token"])
+        except Exception:  # noqa: BLE001
+            ok = True
+        if not ok:
+            if not cred["password"]:
+                raise VaultError("会话已失效且没存密码，请到「应用绑定」重新绑定")
+            cred = await calibre_auth(settings, cred["username"], cred["password"])
+            update_token(uid, "calibre", cred["token"], cred.get("user_id", ""))
     else:
         try:
             ok = await abs_check(settings, cred["token"])

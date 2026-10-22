@@ -63,6 +63,12 @@ class Settings:
 
         self.calibre_metadata_db = os.getenv("CALIBRE_METADATA_DB", "/data/calibre/metadata.db")
         self.calibre_app_db = os.getenv("CALIBRE_APP_DB", "/data/calibre/app.db")
+        # Calibre-Web 的网页端（免登录用，decisions/0014）：取数走内网，链接走公网
+        self.calibre_url = _url("CALIBRE_URL")
+        self.calibre_public = _url("CALIBRE_PUBLIC_URL") or self.calibre_url
+        # 可选：有这两个就用它们给管理员播种（否则管理员自己绑一次）
+        self.calibre_user = os.getenv("CALIBRE_USER", "")
+        self.calibre_pass = os.getenv("CALIBRE_PASSWORD", "")
 
         # 空 = 不启用 MCP HTTP。绝不提供「未配置即公开」的默认值（decisions/0006）。
         self.mcp_token = os.getenv("MCP_TOKEN", "")

@@ -19,11 +19,13 @@ import time
 from typing import Any
 
 # 票据里的 then 只允许落回它自己的应用，防「签出去的链接被改去别处」
+# "/" 是各家应用的根（点服务卡进来的就是这个），允许。
 THEN_PREFIX = {
     "abs": ("/audiobookshelf",),
     "emby": ("/web/",),
+    "calibre": ("/book",),
 }
-THEN_DEFAULT = {"abs": "/audiobookshelf/", "emby": "/web/index.html"}
+THEN_DEFAULT = {"abs": "/audiobookshelf/", "emby": "/web/index.html", "calibre": "/"}
 TTL = 30.0
 _MAX_THEN = 240
 
@@ -50,7 +52,8 @@ def check_then(svc: str, then: str) -> str:
         raise ValueError("跳转目标不对")
     allowed = prefixes[0]
     p = allowed.rstrip("/")
-    ok = then == p or then.startswith(p + "/") or then.startswith(p + "?")
+    # "/" = 应用自己的根（点服务卡进来就是它）；其余只许落在白名单前缀下
+    ok = then == "/" or then == p or then.startswith(p + "/") or then.startswith(p + "?")
     if not ok:
         raise ValueError("跳转目标不属于这个应用")
     return then

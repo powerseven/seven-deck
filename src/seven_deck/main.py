@@ -42,6 +42,13 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        # Calibre-Web 没有长期令牌，只能现登一次播种（decisions/0014）
+        try:
+            seeded = await vault.seed_calibre()
+            if seeded:
+                log.info("vault: Calibre-Web 已播种 %s", ",".join(seeded))
+        except Exception as exc:  # noqa: BLE001 - 播种失败不能挡住整站
+            log.warning("vault calibre seed failed: %s", exc)
         try:
             if mcp_manager is None:
                 yield
@@ -281,6 +288,13 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             inject = (
                 "try{localStorage.setItem('token'," + js(cred["token"]) + ")}catch(e){}"
             )
+        elif svc == "calibre":
+            # Calibre-Web 的登录态是一份签名的 session cookie（Flask 自足签名）。
+            # 服务端不能替另一个域种 cookie，所以把值交给页面，由页面写本域。
+            inject = (
+                "try{document.cookie='session='+" + js(cred["token"])
+                + "+'; path=/; SameSite=Lax'}catch(e){}"
+            )
         else:
             # servercredentials3 的形状来自 Emby 官方 apiclient credentials.js
             # （StorageKey="servercredentials3"，Servers[] 按 Id 站点逐条匹配）
@@ -326,12 +340,16 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         )
 
     def _handoff_url_base(svc: str, request: Request) -> tuple[str, str]:
-        """票据要落到哪个域名。（deck 域 = 本请求的 Host；Emby 域 = 公网地址）"""
+        """票据要落到哪个域名。（deck 域 = 本请求的 Host；Emby/Calibre 域 = 公网地址）"""
         if svc == "abs":
             host = request.headers.get("host", "")
             proto = request.headers.get("x-forwarded-proto", "https").split(",")[0].strip()
             return f"{proto}://{host}", host
-        public = settings.emby_public or ""
+        public = ""
+        if svc == "calibre":
+            public = settings.calibre_public or ""
+        else:
+            public = settings.emby_public or ""
         return public, urlparse(public).netloc
 
     @app.post("/api/handoff/{svc}")
@@ -390,6 +408,10 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 from .adapters.emby import authenticate as emby_auth
 
                 info = await emby_auth(settings, username, password)
+            elif svc == "calibre":
+                from .adapters.calibre import authenticate as calibre_auth
+
+                info = await calibre_auth(settings, username, password)
             else:
                 from .adapters.abs import authenticate as abs_auth
 

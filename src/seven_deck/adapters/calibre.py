@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 
 from ..models import AdapterResult, SearchHit, Signal
 from ..registry import service_url
-from .base import Adapter, SearchError
+from .base import Adapter, AuthError, SearchError, WriteError, make_client
+
+
+# Calibre-Web 的登录表单（实测）：用户名 + 密码 + csrf_token + next
+_CSRF_RE = re.compile(r'name="csrf_token"[^>]*value="([^"]+)"')
+_CSRF_RE_ALT = re.compile(r'value="([^"]+)"[^>]*name="csrf_token"')
+SESSION_COOKIE = "session"
 
 
 def _query(db_path: str, sql: str, args: tuple = ()) -> list[tuple] | None:
@@ -29,6 +36,69 @@ def _resolve(configured: str, *fallbacks: str) -> str | None:
         if candidate and Path(candidate).exists():
             return candidate
     return None
+
+
+def _csrf(html: str) -> str:
+    m = _CSRF_RE.search(html) or _CSRF_RE_ALT.search(html)
+    return m.group(1) if m else ""
+
+
+def _session_cookie(resp) -> str:
+    """从 Set-Cookie 里取出 session 的值（Flask 签名 cookie，整段带走）。"""
+    for raw in resp.headers.get_list("set-cookie"):
+        if raw.startswith(SESSION_COOKIE + "="):
+            return raw.split(";", 1)[0].split("=", 1)[1]
+    return ""
+
+
+async def authenticate(st: object, username: str, password: str) -> dict:
+    """替成员登录 Calibre-Web，返回一份可直接带走的会话 cookie。
+
+    实测流程：GET /login 拿到 csrf_token 与匿名 session → POST /login
+    （用户名/密码/csrf）→ 302 到 / 并换上带身份的 session cookie。
+    那份 cookie 是 Flask 签名的（客户端自足），所以浏览器拿着它就是登录态。
+    """
+    url = getattr(st, "calibre_url", "")
+    if not url:
+        raise WriteError("未配置 CALIBRE_URL")
+    try:
+        async with make_client(st) as client:
+            page = await client.get(f"{url}/login")
+            csrf = _csrf(page.text)
+            if not csrf:
+                raise WriteError("Calibre-Web 登录页没拿到 csrf_token")
+            resp = await client.post(
+                f"{url}/login",
+                data={
+                    "username": username,
+                    "password": password,
+                    "csrf_token": csrf,
+                    "next": "/",
+                },
+                headers={"Referer": f"{url}/login"},
+            )
+    except (AuthError, WriteError):
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise WriteError(f"连不上 Calibre-Web：{type(exc).__name__}: {exc}") from exc
+    if resp.status_code in (401, 403):
+        raise AuthError("Calibre-Web 用户名或密码不对")
+    if resp.status_code not in (200, 302):
+        raise WriteError(f"Calibre-Web 登录返回 HTTP {resp.status_code}")
+    cookie = _session_cookie(resp)
+    if not cookie:
+        raise WriteError("Calibre-Web 登录后没有拿到会话 cookie")
+    return {"token": cookie, "user_id": username, "server_id": ""}
+
+
+async def check_session(st: object, token: str) -> bool:
+    """这份会话 cookie 还认不认：带它 GET /，200 就是登录态（重定向到 /login 就是过期）。"""
+    url = getattr(st, "calibre_url", "")
+    if not (url and token):
+        return False
+    async with make_client(st) as client:
+        resp = await client.get(f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={token}"})
+    return resp.status_code == 200
 
 
 class CalibreAdapter(Adapter):

@@ -301,6 +301,20 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
           <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('abs')">取消绑定</button>
         </div>
       </div>
+      <div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
+        <div style="display:flex;align-items:center;gap:8px">
+          <strong style="font-weight:500">Calibre-Web</strong>
+          <span id="bv-calibre" style="font-size:11px;color:var(--tx3);margin-left:auto">…</span>
+        </div>
+        <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
+          <input id="bu-calibre" placeholder="Calibre-Web 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
+          <input id="bp-calibre" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
+          <button class="btn ok" style="padding:6px 11px" onclick="saveBind('calibre')">绑定</button>
+        </div>
+        <div style="margin-top:7px;display:flex;justify-content:flex-end">
+          <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('calibre')">取消绑定</button>
+        </div>
+      </div>
     </div>
     <div class="pal-foot"><span>密码不发给除本应用外的任何人</span><span>esc 关闭</span></div>
   </div>
@@ -548,7 +562,7 @@ async function openBind(){
   let d = { bind: {} };
   try{ d = await (await fetch('/api/bind')).json(); }catch(e){}
   const b = d.bind || {};
-  for (const svc of ['emby','abs']){
+  for (const svc of ['emby','abs','calibre']){
     const u = b[svc];
     document.getElementById('bv-' + svc).textContent =
       u && u.username ? ('已绑定：' + u.username) : '未绑定';
@@ -583,9 +597,10 @@ document.addEventListener('click', async (e) => {
   let svc = '';
   if (href.indexOf('/audiobookshelf') !== -1) svc = 'abs';
   else if (href.indexOf('/web/') !== -1) svc = 'emby';
+  else if (href.indexOf('/book') !== -1 || href.indexOf('book.tinyseven.cc') !== -1) svc = 'calibre';
   if (!svc) return;
   const V = (ME && ME.vault) || {};
-  if ((svc === 'abs' && !V.abs) || (svc === 'emby' && !V.emby)) return;
+  if (!V[svc]) return;
   // ABS 已经在这个域下了：浏览器里已有它的会话就照旧直开，免一步
   if (svc === 'abs'){
     try{ if (localStorage.getItem('token')) return; }catch(err){}
