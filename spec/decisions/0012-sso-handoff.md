@@ -1,0 +1,104 @@
+# 0012 · 跨应用免登录：点卡片直接进应用，不再见登录框
+
+日期：2026-10-22 状态：已实施
+
+## 背景
+
+0011 落了「家人各自看各自的进度」，但点卡片进 Emby / Audiobookshelf（下称 ABS）时，
+如果这台设备从没登录过那个应用，还是要见一次登录框。应用的会话存在**它自己域名**的
+localStorage 里，deck 在别的域上无法注入。
+
+缺口在本轮补上，前提是两个实测事实（round 内在真机验证过）：
+
+- ABS 的 web 与 API 本来就住在子路径 `/audiobookshelf/` 下（`routerBasePath`，
+  `recon/audiobookshelf.md`），把同路径接到 deck 域名下就**无需改写**；
+- Emby 的 web 客户端认 `localStorage["servercredentials3"]`
+  （官方 apiclient `credentials.js` 的 StorageKey），启动时读它恢复登录态。
+
+另外页面上没有全局敢存密码——`tinyseven`（管理员）在两家应用的长期密钥本来就在
+`.env` 里（`EMBY_API_KEY` / `ABS_API_KEY`），读进度一直在用，没必要让它再登一次。
+
+## 决定
+
+1. **ABS 与 deck 同域同居**（decisions/0005 的「取数地址和输出地址分开」不受影响，
+   代理目标是内网 `ABS_URL`，页面给的链接是本域）：
+   - `proxy.py` 把 `/audiobookshelf/{path}` 按方法无差别转发到内网 ABS 同路径，
+     HTTP 边收边给（音频 `Range` 照搬），socket.io 的 WebSocket 双向转发
+     （`/socket.io/*` 与 `/audiobookshelf/socket.io/*` 两个根都接，老版本两个都在用）；
+   - **代理是哑管道**：不做鉴权、不改写路径、不注入东西。身份由 ABS 自己用
+     Bearer/JWT 判断；
+   - **封面留在 `audiobook.tinyseven.cc`** 不搬家：封面图不需要登录态，搬过来
+     反而把 `/api/*` 命名空间搞混（deck 自己的 API 占着）；
+   - ABS 挂了返回 502 文本，不拖垮整页（沿用硬规则 3）。
+2. **Emby 走一次性票据 + 帮手页 `/deck-go`**：
+   - 首页拦截「Emby 应用卡」的点击（`href` 含 `/web/`），先 `POST /api/handoff/emby`
+     换一张票据，再打开 `https://emby.../deck-go?ticket=…`；
+   - `/deck-go` 要求 Lucky 在 **emby 那条反代规则**上加一个 location：`/deck-go → 9100`
+     （deck 端口）。ABS 的票据落在 deck 域自己，不需要这条；
+   - 帮手页只做一件事：把「这个人」的 `servercredentials3`（读-改-写，保留别的站点条目，
+     `ManualAddress=location.origin`、`ConnectionMode=1`）写进本域 localStorage，
+     然后 `location.replace(then)` 进应用；会话不牢靠时应用的登录框自己会出现，
+     本页绝不挡道。
+3. **票据**（`handoff.py`）：HMAC-SHA256 签名（密钥 `.data/handoff.key`，首次生成），
+   负载 `{svc, uid, then, host, exp, jti}`；**TTL 30 秒、单次使用**（内存 jti 表，自动剪枝）、
+   绑定应用与域名（deck 域 / emby 域，防拿票去别的站重放）；`then` 有白名单
+   （abs：`/audiobookshelf…`；emby：`/web…`），长度封顶，拒绝 `://`。
+   票据 30 秒有效但单次，所以即使被截获也几乎立即作废——它只值一次 30 秒内的跳转。
+4. **凭据库**（`vault.py`）：`.data/vault.json`，按「deck 用户 × 应用」一行：
+   `{username, password, token, token_user_id, server_id}`，整段 JSON 用 Fernet 加密落盘
+   （`.data/vault.key`，首次生成，权限仅本用户）。Token 过期时若有密码则**静默重登**，
+   没密码则报「请到应用绑定重新绑定」。
+5. **管理员零密码播种**：`seed_from_env()` 在启动时把 `EMBY_API_KEY` / `ABS_API_KEY`
+   （本来就是 tinyseven 本人的长期令牌）播到**管理员** deck 账号名下，`password=""`。
+   管理员的免登录开箱即用；家人不受影响（各绑各的）。重复执行无害（只播没绑过的）。
+   Emby 的 `server_id` 不硬编码，未带时在发牌前现取（`GET /System/Info`）。
+6. **家人自绑**：首页「应用绑定」面板（钥匙图标）填**自己在该应用里的**账号+密码，
+   服务端真登录一次验明正身（Emby `AuthenticateByName` 带 `X-Emby-Authorization` 头；
+   ABS 老版本是 `POST /login`），成功才落库。应用密码只经过本人与 deck，不经过别人。
+   绑定/解绑在 `.data/writes.log` 记一行（不含任何秘密）。**不做删除类操作**（沿用 0008，
+   解绑只清 deck 侧记录，不动应用本身）。
+7. **页面行为**：`/api/me` 返回 `vault: {emby: bool, abs: bool}`；绑定过的人点卡走票，
+   没绑定的照旧直开（该见登录框见登录框）。ABS 卡在浏览器已持有 token 时直接开，
+   免一步。
+
+## 备选方案与落选原因
+
+- **Emby 也做同域同居代理**：Emby 前端写死大量绝对路径（`/web/…`、socket 根在域名
+  根上），改写面大且它升级容易踩碎；且 deck 域的 `/api/*` 命名空间已被自家 API 占用。
+  ABS 能同居纯因为它官方支持 `routerBasePath`——EMBY 没有等价物。落选。
+- **不存密码、只播管理员密钥，家人 reload 时再登**：家人会最快地发现「用起来还要登」，
+  这轮就被打回。落选——见后果里的让渡说明。
+- **Authelia/Authentik 之类的真 SSO**：0011 已论证（NAS 上没装、Emby/ABS 的
+  「反代头即认证」面更广）。落选。
+- **自己写 AES-GCM 以免引 cryptography**：标准库没有带认证的对称加密；自己拼
+  AES-CMAC/HMAC-then-encrypt 属于「不该手写的密码学」。Fernet 即「认证加密 + 时间戳
+  + 版本化」。**新依赖 `cryptography>=42,<46`**（uv 管理），只被 `vault.py` 引用，
+  无第二个使用点。
+- **票据放 cookie / 长效 link**：长效票据被转发/收藏后就变成第二把永不过期的钥匙。
+  30 秒+单次才配得上「替别人开门」的说法。落选。
+
+## 数据与接口
+
+- 存盘：`.data/vault.json` + `.data/vault.key`（Fernet 密钥）、`.data/handoff.key`
+  （票据签名密钥）。三者都不进 git。
+- 新模块：`vault.py`（凭据库+播种+静默重登）、`handoff.py`（票据）、`proxy.py`（ABS 代管）。
+- 新接口：`GET /api/bind`（本人绑定状态+账号名）、`POST /api/bind/{svc}`（本人绑定，
+  真登录验证）、`DELETE /api/bind/{svc}`（解绑）、`POST /api/handoff/{svc}`（换票，
+  400=没绑定）、`GET /deck-go`（帮手页，应用域）。
+- 代理路由：`/audiobookshelf/{path}`（GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS）、
+  WebSocket `/socket.io/*` 与 `/audiobookshelf/socket.io/*`。
+- 页面：应用绑定覆盖层（Esc 关）、点击拦截、`/api/me` 的 `vault` 布尔位。
+- 测试：`tests/test_sso.py` 16 个（凭据库加解密/篡改/播种、票据全矩阵、绑定全生命周期、
+  两家 helper 输出形状、代理 MockTransport 转发），不打真网。
+
+## 后果
+
+- 换来：管理员点卡即进（EMBY_API_KEY / ABS_API_KEY 的令牌直接用）；家人绑定一次后
+  该设备永久「点卡即进」；ABS 顺带获得了 deck 域下的原生访问路径。
+- 让渡（说明白并存疑的）：**给家人存的应用密码**部分回退了 0011「不存家人密码」的
+  承诺。缓解：Fernet 加密落盘、密钥只在本机、不做删除类操作、审计不留密码；但
+  deck 主机被完整攻破时这层加密挡不住同主机的攻击者（`.data/vault.key` 就躺在旁边）。
+  管理员例外：播种的密钥**无密码、不重登**，失效只会提示重新绑定，而不是拿什么去重试。
+- 风险：应用改版（Emby 换 StorageKey、ABS 换 token 形状）时 helper 要跟着改——已经
+  在 recon 记下了出处（credentials.js / ABS web 的 localStorage），不是猜的。
+- ABS 代理把一个服务的稳定性接到首页域下；它挂了是 502 文本，不影响 deck 其余功能。

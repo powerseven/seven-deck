@@ -254,3 +254,53 @@ class AbsAdapter(Adapter):
         if not hits and failures and len(failures) == len(resps):
             raise SearchError(f"ABS 搜索失败：{failures[0]}")
         return hits[:limit]
+
+
+# ── 代登录（decisions/0012）──
+# 实测事实（recon 2026-10-22）：
+# - 登录端点：这台 NAS 装的是**老版**，挂在根路径 `POST /login`
+#   （新版迁到 /auth/login），body {"username","password"} → {user:{id}, token}。
+#   注意 `/api/login` 不存在——会被 auth 中间件拦成 401，别踩。
+# - 老 /api/users 里没有 token 生效；token 属于这枚 JWT 持有人。
+# - 验 token：GET /api/me 带 Bearer → 200=活着。
+# - root 管理员 key 也换不出别的用户的 token，必须本人密码。
+
+async def authenticate(st: object, username: str, password: str) -> dict:
+    """替成员登录。先打老版根路径，404/405 时退到新版的 /auth/login。"""
+    url = getattr(st, "abs_url", "")
+    if not url:
+        raise WriteError("未配置 ABS_URL")
+    body = {"username": username, "password": password}
+    try:
+        async with make_client(st) as client:
+            resp = await client.post(f"{url}/login", json=body)
+            if resp.status_code in (404, 405):
+                resp = await client.post(f"{url}/auth/login", json=body)
+    except Exception as exc:  # noqa: BLE001
+        raise WriteError(f"连不上 Audiobookshelf：{type(exc).__name__}: {exc}") from exc
+    if resp.status_code == 401:
+        raise AuthError("Audiobookshelf 用户名或密码不对")
+    if resp.status_code != 200:
+        raise WriteError(f"Audiobookshelf 登录返回 HTTP {resp.status_code}")
+    try:
+        data = resp.json()
+    except Exception as exc:  # noqa: BLE001
+        raise WriteError("Audiobookshelf 登录响应不是 JSON") from exc
+    token = data.get("token") or data.get("accessToken") or ""
+    user = data.get("user") or {}
+    if not token or not user.get("id"):
+        raise WriteError("Audiobookshelf 登录响应里没有令牌")
+    return {"token": token, "user_id": str(user["id"]), "server_id": ""}
+
+
+async def check_token(st: object, token: str, user_id: str = "") -> bool:
+    """token 活着吗：GET /api/me 带 Bearer，200 即有效。网络异常上抛。"""
+    url = getattr(st, "abs_url", "")
+    if not (url and token):
+        return False
+    async with make_client(st) as client:
+        resp = await client.get(
+            f"{url}/api/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    return resp.status_code == 200

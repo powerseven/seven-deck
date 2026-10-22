@@ -54,7 +54,7 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 - 写工具：改播放进度、删种子、刷新元数据、触发扫描（需要确认、重复执行结果一样、留痕审计，另开记录）
 - 意图条的自然语言执行、任务流（依赖写工具）
 - 跨库按意思搜、向量化（Phase 3，依赖 WeKnora）
-- OAuth / 多用户授权（单用户场景，静态 token 足够）
+- OAuth / 对外第三方授权（家里人自绑应用账号见 decisions/0012，不涉及对外 IDP）
 - 音乐秒级续播（**服务端不支持**，Emby 音频 `PlaybackPositionTicks` 恒 0，见 `recon/emby.md` 坑 5）
 - Calibre 阅读百分比（**服务端无数据**，`book_read_link` 只有已读/未读，见 `recon/calibre.md`）
 
@@ -136,15 +136,28 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 | G6 | 写操作留痕带 `user` 字段（页面上是谁发起的）；MCP 路径留痕不变 | 契约 | 真写一次读 `.data/writes.log` |
 | G7 | MCP 工具行为与实施前一致（管理员缺省视角，binding 不外泄到协议） | 语义 | tests/test_mcp.py 全绿 |
 
-## 下一轮候补：跨应用免登录
+## 下一轮候补：跨应用免登录（已兑现为 decisions/0012）
 
-Emby / ABS 的登录态存在它们各自域名的 localStorage 里，deck 无法跨站注入。
-可行方向：把应用挂到 deck 同一域名下做同居代理（需验证 Emby 前端的绝对路径与
-WebSocket）；或维持现状——每台设备对每个应用登一次，浏览器长期记住。
-动工前先立决策记录，把代理方案的碎点全部实测一遍再定。
+Emby / ABS 的登录态存在它们各自域名的 localStorage 里。上一版评估的两个方向：
+ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改写代理」（绝对路径易碎，
+未做——Emby 改走一次性票据 + `/deck-go` 帮手页）。见 `spec/decisions/0012-sso-handoff.md`。
+
+## 验收标准（第七版：跨应用免登录，decisions/0012）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H1 | 管理员登录 deck 后，点 Emby / ABS 卡片直接进入应用且已是 tinyseven 的登录态，全程不见登录框 | 体验 | 公网页面真点一次 |
+| H2 | 没绑定的成员点卡，行为与从前一致（直接打开应用，见到应用自己的登录框） | 边界 | 新成员点卡对比 |
+| H3 | 成员在「应用绑定」里填错密码：401、不落库；填对后 `/api/me` 的 `vault` 位变 true，重开卡片免登录 | 契约 | `curl /api/bind` + 页面操作 |
+| H4 | `/deck-go` 的票据 30 秒后失效、用过一次即作废、换域名/换应用都拒 | 安全 | tests/test_sso.py + 过期票手验 |
+| H5 | `deck 域/audiobookshelf/…` 与原生 `audiobook.tinyseven.cc/audiobookshelf/…` 返回一致（同路径同响应），封面图不受影响 | 行为 | 两边各拉一个 API 与封面比对 |
+| H6 | ABS 整个挂掉时，deck 首页正常、代理路径返回 502 文本，MCP 快照无恙 | 降级 | 停 ABS 容器后请求比对 |
+| H7 | `.data/vault.json` / `vault.key` / `handoff.key` 不进 git；vault.json 里 grep 不到明文密码 | 留痕 | `git status --porcelain` + grep |
+| H8 | 解绑只清 deck 侧记录，不动应用；`writes.log` 有 `vault.bind` / `vault.unbind` 两类行且无秘密 | 审计 | 绑定→解绑→读日志 |
 
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
-`decisions/0006`–`0011` 与实现一致；`uv run pytest -q` 全绿；
-公网 `/mcp` 与 `/api/ask` 在 NAS 上实测可用；页面上能用一个家用账号登录并看到自己的进度。
+`decisions/0006`–`0012` 与实现一致；`uv run pytest -q` 全绿；
+公网 `/mcp` 与 `/api/ask` 在 NAS 上实测可用；页面上能用一个家用账号登录并看到自己的进度；
+免登录（0012）的 H1–H8 有直接证据，其中 H5/H6 在 NAS 本机取证。

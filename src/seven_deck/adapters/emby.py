@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 
 from ..models import AdapterResult, ResumeItem, SearchHit, Signal
-from .base import Adapter, SearchError, WriteError, get_retry, make_client
+from .base import Adapter, AuthError, SearchError, WriteError, get_retry, make_client
 
 TICKS = 10_000_000.0  # Emby 用 100ns 计时
 
@@ -343,3 +343,82 @@ class EmbyAdapter(Adapter):
                 resp.raise_for_status()
         except Exception as exc:  # noqa: BLE001
             raise WriteError(f"改收藏失败：{type(exc).__name__}: {exc}") from exc
+
+
+# ── 代登录（decisions/0012）：成员的一次密码换一枚自己的 AccessToken ──
+# 实测事实（recon 2026-10-22）：
+# - 登录端点 POST /Users/AuthenticateByName，body `{"Username","Pw"}`，
+#   **必须带 X-Emby-Authorization 头**（openapi 列为 required）。
+# - 返回 AuthenticationResult：User.Id + AccessToken + ServerId。
+#   管理员的 api_key 换不出别人的 token（/Users/{Id}/Authenticate 需要本人密码）。
+# - 验 token：GET /Users/{user_id} 带 `api_key=<用户token>` → 200=活着，401=失效。
+
+_AUTH_USER_AGENT_HEADER = (
+    'MediaBrowser Client="SevenDeck", Device="deck", DeviceId="seven-deck-sso", Version="1.0"'
+)
+
+
+async def authenticate(st: object, username: str, password: str) -> dict:
+    """替成员登录。参数 `st` 用 EmbyAdapter 的 st：只吃 EMBY_URL。（模块级纯函数便于测试。）"""
+    url = getattr(st, "emby_url", "")
+    if not url:
+        raise WriteError("未配置 EMBY_URL")
+    try:
+        async with make_client(st) as client:
+            resp = await client.post(
+                f"{url}/Users/AuthenticateByName",
+                headers={"X-Emby-Authorization": _AUTH_USER_AGENT_HEADER},
+                json={"Username": username, "Pw": password},
+            )
+    except Exception as exc:  # noqa: BLE001
+        raise WriteError(f"连不上 Emby：{type(exc).__name__}: {exc}") from exc
+    if resp.status_code == 401:
+        raise AuthError("Emby 用户名或密码不对")
+    if resp.status_code != 200:
+        raise WriteError(f"Emby 登录返回 HTTP {resp.status_code}")
+    try:
+        data = resp.json()
+    except Exception as exc:  # noqa: BLE001
+        raise WriteError("Emby 登录响应不是 JSON") from exc
+    user = data.get("User") or {}
+    token = data.get("AccessToken") or ""
+    if not token or not user.get("Id"):
+        raise WriteError("Emby 登录响应里没有令牌")
+    server_id = (
+        data.get("ServerId")
+        or (data.get("SessionInfo") or {}).get("ServerId")
+        or user.get("ServerId")
+        or ""
+    )
+    return {"token": token, "user_id": str(user["Id"]), "server_id": str(server_id)}
+
+
+async def check_token(st: object, token: str, user_id: str) -> bool:
+    """用户 token 还活着吗。网络异常上抛，让调用方按「未知」处理。"""
+    url = getattr(st, "emby_url", "")
+    if not (url and token and user_id):
+        return False
+    async with make_client(st) as client:
+        resp = await client.get(
+            f"{url}/Users/{user_id}",
+            params={"api_key": token},
+            headers={"X-Emby-Authorization": _AUTH_USER_AGENT_HEADER},
+        )
+    return resp.status_code == 200
+
+
+async def get_server_id(st: object) -> str:
+    """站点 id（servercredentials3 里的 Server.Id 用）。登录响应里通常已带；
+    管理员密钥播种没有登录响应，这里补一刀（GET /System/Info 管理员 200）。"""
+    url = getattr(st, "emby_url", "")
+    key = getattr(st, "emby_key", "")
+    if not (url and key):
+        return ""
+    try:
+        async with make_client(st) as client:
+            resp = await client.get(f"{url}/System/Info", params={"api_key": key})
+            if resp.status_code == 200:
+                return str(resp.json().get("Id") or "")
+    except Exception:  # noqa: BLE001 - 拿不到就空着，下次再补
+        return ""
+    return ""

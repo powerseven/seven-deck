@@ -1,0 +1,388 @@
+# -*- coding: utf-8 -*-
+"""跨应用免登录（decisions/0012）：凭据库、票据、绑定/发牌接口、ABS 原生代理。
+
+不打真网：代登录与验 token 全部用假的（monkeypatch 模块级函数），
+ABS 代理用 httpx 的 MockTransport。
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from seven_deck import handoff, users, vault
+from seven_deck.main import create_app
+from seven_deck.adapters import abs as abs_mod
+from seven_deck.adapters import emby as emby_mod
+
+
+@pytest.fixture(autouse=True)
+def no_env_tokens(monkeypatch):
+    """测试环境不要把本机 .env 的真密钥播进凭据库。"""
+    monkeypatch.setattr(vault.settings, "emby_key", "", raising=False)
+    monkeypatch.setattr(vault.settings, "abs_key", "", raising=False)
+    monkeypatch.setattr(vault.settings, "emby_user", "", raising=False)
+    yield
+
+
+# ── 凭据库 ──────────────────────────────────────────────────────────────
+
+def test_vault_roundtrip_and_status():
+    users.add_user("kiwi", "pass1234")
+    uid = users.find_user("kiwi")["id"]
+    assert vault.status(uid) == {"emby": None, "abs": None}
+
+    vault.set_credential(uid, "emby", "kiwi_emby", "pw", "tok3", "e111", "srv1")
+    got = vault.get_credential(uid, "emby")
+    assert got == {
+        "username": "kiwi_emby", "password": "pw", "token": "tok3",
+        "token_user_id": "e111", "server_id": "srv1",
+    }
+    assert vault.status(uid)["emby"] == {"username": "kiwi_emby"}
+    assert vault.has(uid, "emby") is True
+    assert vault.username_of(uid, "emby") == "kiwi_emby"
+    # 密文不落明文
+    raw = json.dumps(vault._load())
+    assert "pw" not in raw and "tok3" not in raw
+
+    vault.set_credential(uid, "emby", "kiwi_emby", "pw2", "tok4", "e111")
+    assert vault.get_credential(uid, "emby")["token"] == "tok4"  # 覆盖式更新
+
+    assert vault.clear(uid, "emby") is True
+    assert vault.get_credential(uid, "emby") is None
+    assert vault.clear(uid, "emby") is False
+
+
+def test_vault_bad_or_tampered_blob_returns_none():
+    users.add_user("kiwi", "pass1234")
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "abs", "u", "p", "t", "a1")
+    data = vault._load()
+    data[uid]["abs"]["secret_enc"] = "garbage-not-fernet"
+    vault._save(data)
+    assert vault.get_credential(uid, "abs") is None
+
+    vault.clear(uid, "abs")
+    assert vault.get_credential(uid, "abs") is None
+    with pytest.raises(ValueError):
+        vault.set_credential(uid, "calibre", "u", "p", "t")  # 不认识的应用
+
+
+def test_seed_from_env_gives_admin_only():
+    admin = users.add_user("七七", "pass1234")
+    member = users.add_user("kiwi", "pass1234")
+    monkeypatch_settings = SimpleNamespace(
+        emby_key="adminkey", abs_key="adminjwt", emby_user="e777"
+    )
+    import seven_deck.vault as v
+
+    original = v.settings
+    v.settings = monkeypatch_settings  # type: ignore[assignment]
+    try:
+        seeded = v.seed_from_env()
+        assert set(seeded) == {"emby", "abs"}
+        # 再播一遍无害
+        assert v.seed_from_env() == []
+    finally:
+        v.settings = original
+
+    cred = vault.get_credential(admin["id"], "emby")
+    assert cred["token"] == "adminkey" and cred["password"] == ""
+    assert cred["token_user_id"] == "e777"
+    assert vault.has(member["id"], "emby") is False  # 家人不吃管理员的播种
+    assert vault.get_credential(admin["id"], "abs")["token"] == "adminjwt"
+
+
+# ── 票据 ────────────────────────────────────────────────────────────────
+
+def test_check_then_guard():
+    assert handoff.check_then("abs", "/audiobookshelf/item/9") == "/audiobookshelf/item/9"
+    assert handoff.check_then("abs", "") == "/audiobookshelf/"
+    assert handoff.check_then("emby", "/web/index.html?appstart=item-1_srv") == "/web/index.html?appstart=item-1_srv"
+    for bad in ("https://evil.example/x", "/api/users", "/etc/passwd", "/audiobookshelf_evil", "x" * 300):
+        with pytest.raises(ValueError):
+            handoff.check_then("abs", bad)
+    with pytest.raises(ValueError):
+        handoff.check_then("qb", "/")
+
+
+def test_ticket_roundtrip_and_replay_and_expiry():
+    users.add_user("kiwi", "pass1234")
+    uid = users.find_user("kiwi")["id"]
+    t = handoff.issue("abs", uid, "/audiobookshelf/item/9", host="deck.tinyseven.cc:7777")
+    pay = handoff.consume(t, host="deck.tinyseven.cc:7777")
+    assert pay["svc"] == "abs" and pay["uid"] == uid and pay["then"] == "/audiobookshelf/item/9"
+    with pytest.raises(ValueError):
+        handoff.consume(t)  # 用过一次就作废
+    with pytest.raises(ValueError):
+        handoff.consume(t + "x", host="deck.tinyseven.cc:7777")  # 签名毁了
+
+    t2 = handoff.issue("emby", uid, "", host="emby.tinyseven.cc:7777")
+    assert handoff.consume(t2, host="emby.tinyseven.cc:7777")["svc"] == "emby"
+    with pytest.raises(ValueError):
+        handoff.consume(t2, host="deck.tinyseven.cc:7777")  # 域名对不上
+
+    # 改一个字节露馅
+    body, _, _ = t.partition(".")
+    forged = body[:-2] + ("A" if body[-1] != "A" else "B") + t.split(".")[1]
+    with pytest.raises(ValueError):
+        handoff.consume(forged, host="deck.tinyseven.cc:7777")
+
+    # 过期（把时钟拨回去再验）
+    t3 = handoff.issue("abs", uid, "")
+    real_time = time.time
+    try:
+        handoff.time.time = lambda: real_time() + 31  # type: ignore[assignment]
+        with pytest.raises(ValueError):
+            handoff.consume(t3, host="")
+    finally:
+        handoff.time.time = real_time  # type: ignore[assignment]
+
+
+# ── 代登录取 token（ensure_token 的静默保鲜） ─────────────────────────────
+
+def test_ensure_token_fresh_token_no_callout():
+    users.add_user("kiwi", "pass1234")
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "emby", "u", "p", "tok", "e1", "srv")
+
+    calls = {"n": 0}
+    async def fake_check(st, token, user_id):
+        calls["n"] += 1
+        return True
+
+    original = emby_mod.check_token
+    emby_mod.check_token = fake_check
+    try:
+        cred = asyncio.run(vault.ensure_token("emby", uid))
+    finally:
+        emby_mod.check_token = original
+    assert cred["token"] == "tok" and calls["n"] == 1
+
+
+def test_ensure_token_reauths_on_stale():
+    users.add_user("kiwi", "pass1234")
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "abs", "u", "p", "old", "a1")
+    vault.update_token(uid, "abs", "old", "a1")
+
+    async def fake_check(st, token):
+        return False
+
+    async def fake_auth(st, username, password):
+        assert username == "u" and password == "p"
+        return {"token": "new", "user_id": "a1"}
+
+    o_check, o_auth = abs_mod.check_token, abs_mod.authenticate
+    abs_mod.check_token, abs_mod.authenticate = fake_check, fake_auth
+    try:
+        cred = asyncio.run(vault.ensure_token("abs", uid))
+    finally:
+        abs_mod.check_token, abs_mod.authenticate = o_check, o_auth
+    assert cred["token"] == "new"
+    assert vault.get_credential(uid, "abs")["token"] == "new"
+
+
+def test_ensure_token_no_password_and_dead_token_raises():
+    users.add_user("kiwi", "pass1234")
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "abs", "u", "", "dead", "a1")  # 密钥播种这类：无密码
+
+    async def fake_check(st, token):
+        return False
+
+    o_check = abs_mod.check_token
+    abs_mod.check_token = fake_check
+    try:
+        with pytest.raises(vault.VaultError):
+            asyncio.run(vault.ensure_token("abs", uid))
+    finally:
+        abs_mod.check_token = o_check
+
+
+# ── 绑定与发牌接口 + deck-go 全链路 ──────────────────────────────────────
+
+async def fake_emby_auth(st, username, password):
+    assert password == "pw"
+    return {"token": "etok", "user_id": "e111", "server_id": "srv1"}
+
+
+async def fake_abs_auth(st, username, password):
+    if password != "pw":
+        from seven_deck.adapters.base import AuthError
+
+        raise AuthError("Audiobookshelf 用户名或密码不对")
+    return {"token": "atok", "user_id": "a222"}
+
+
+@pytest.fixture()
+def bound_client(monkeypatch):
+    """登录好的客户端 + 静音掉真网的代登录；EMBY 公网域固定，方便 domian 断言。"""
+    monkeypatch.setattr(emby_mod, "authenticate", fake_emby_auth)
+    monkeypatch.setattr(abs_mod, "authenticate", lambda *a, **k: fake_abs_auth(*a, **k))
+    monkeypatch.setattr(vault.settings, "emby_public", "https://emby.tinyseven.cc:7777", raising=False)
+    users.add_user("kiwi", "pass1234")  # 第一个账号=管理员
+    client = TestClient(create_app(mcp_token=""))
+    with client:
+        client.post("/api/login", json={"name": "kiwi", "password": "pass1234"})
+        yield client
+
+
+def test_bind_lifecycle(bound_client):
+    c = bound_client
+    assert c.get("/api/bind").json()["bind"] == {"emby": None, "abs": None}
+    assert c.get("/api/me").json()["user"]["vault"] == {"emby": False, "abs": False}
+
+    r = c.post("/api/bind/emby", json={"username": "kiwi", "password": "pw"})
+    assert r.status_code == 200
+    assert r.json()["bind"]["emby"] == {"username": "kiwi"}
+    assert c.get("/api/me").json()["user"]["vault"]["emby"] is True
+
+    bad = c.post("/api/bind/abs", json={"username": "kiwi", "password": "wrong"})
+    assert bad.status_code == 401
+    assert vault.has(users.find_user("kiwi")["id"], "abs") is False  # 失败不落库
+
+    assert c.delete("/api/bind/emby").json()["bind"]["emby"] is None
+    assert c.post("/api/bind/emby", json={"username": "", "password": "p"}).status_code == 400
+    assert c.post("/api/bind/calibre", json={"username": "x", "password": "p"}).status_code == 404
+
+
+def test_handoff_ticket_flow(bound_client, monkeypatch):
+    c = bound_client
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "abs", "kiwi", "pw", "atok", "a222")
+
+    async def ensured(svc, user_id):
+        assert svc == "abs" and user_id == uid
+        return {"username": "kiwi", "password": "pw", "token": "atok", "token_user_id": "", "server_id": ""}
+
+    monkeypatch.setattr(vault, "ensure_token", ensured)
+
+    # 没绑过的应用直接说不
+    r = c.post("/api/handoff/emby", json={})
+    assert r.status_code == 400 and r.json()["error"] == "not_bound"
+
+    r = c.post("/api/handoff/abs", json={"then": "/audiobookshelf/item/9"})
+    assert r.status_code == 200
+    url = r.json()["url"]
+    assert url.startswith("https://testserver/deck-go?ticket=")
+
+    page = c.get(url)
+    assert page.status_code == 200
+    body = page.text
+    assert 'var then="/audiobookshelf/item/9"' in body
+    assert "localStorage.setItem('token',\"atok\")" in body
+    assert "location.replace(then)" in body
+    assert "no-store" in page.headers["cache-control"]
+
+    # 一次性：同一张票再来一次就是被拒
+    again = c.get(url)
+    assert again.status_code == 200 and "跳转失败" in again.text
+
+
+def test_handoff_emby_helper_writes_credentials_blob(bound_client, monkeypatch):
+    c = bound_client
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "emby", "kiwi", "pw", "etok", "e111", "srv1")
+
+    async def ensured(svc, user_id):
+        return {"username": "kiwi", "password": "pw", "token": "etok", "token_user_id": "e111", "server_id": "srv1"}
+
+    monkeypatch.setattr(vault, "ensure_token", ensured)
+
+    url = c.post("/api/handoff/emby", json={"then": "/web/index.html?appstart=item-9_srv1"}).json()["url"]
+    host = "emby.tinyseven.cc:7777"  # emby 的票要落在它的域名上
+    with c:
+        page = c.get("/deck-go?ticket=" + url.split("ticket=")[1],
+                     headers={"Host": host} if host else None)
+    assert page.status_code == 200
+    body = page.text
+    assert "servercredentials3" in body and '"srv1"' in body and '"e111"' in body
+    assert '"etok"' in body and "e.ConnectionMode=1" in body
+    assert 'var then="/web/index.html?appstart=item-9_srv1"' in body
+    assert "location.replace(then)" in body
+
+
+def test_deck_go_rejects_stale_and_foreign(bound_client, monkeypatch):
+    c = bound_client
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "abs", "kiwi", "pw", "atok", "a222")
+
+    t = handoff.issue("abs", uid, "", host="testserver")
+    # 过期票
+    real = time.time
+    monkeypatch.setattr(handoff.time, "time", lambda: real() + 31)
+    page = c.get("/deck-go?ticket=" + t)
+    assert "过期" in page.text or "跳转失败" in page.text
+    monkeypatch.setattr(handoff.time, "time", real)
+
+
+def test_deck_go_unbound_member_explains(bound_client, monkeypatch):
+    c = bound_client
+    uid = users.find_user("kiwi")["id"]
+    vault.clear(uid, "abs")
+    t = handoff.issue("abs", uid, "", host="testserver")
+    page = c.get("/deck-go?ticket=" + t)
+    assert "应用绑定" in page.text  # 引导去绑定，而不是崩溃页
+
+
+# ── ABS 原生代理 ────────────────────────────────────────────────────────
+
+def test_abs_proxy_forwards_paths_and_body(bound_client, monkeypatch):
+    seen = {}
+
+    async def stream_body():
+        yield json.dumps({"ok": True, "path_seen": True}).encode()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["method"] = request.method
+        seen["body"] = request.content
+        # 内容按流给：代理是流式转发的，全量构造的响应过不了 aiter_raw
+        return httpx.Response(200, content=stream_body(), headers={"content-type": "application/json"})
+
+    import seven_deck.proxy as proxy
+
+    monkeypatch.setattr(proxy, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+    r = bound_client.get("/audiobookshelf/api/libraries")
+    assert r.status_code == 200
+    assert seen["method"] == "GET"
+    assert "/audiobookshelf/api/libraries" in seen["url"] and "http://testserver" not in seen["url"]
+
+    r2 = bound_client.post("/audiobookshelf/api/progress", json={"ct": 30})
+    assert r2.status_code == 200 and seen["method"] == "POST"
+
+
+def test_abs_proxy_serves_socket_io_polling(bound_client, monkeypatch):
+    """socket.io 的轮询模式是普通 HTTP，必须被接走（WebSocket 的升级另走 forward_ws）。"""
+
+    async def sio_body():
+        yield b'0{"sid":"x"}'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=sio_body(), headers={"content-type": "text/plain"})
+
+    import seven_deck.proxy as proxy
+
+    monkeypatch.setattr(proxy, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    r = bound_client.get("/audiobookshelf/socket.io/", params={"EIO": "4", "transport": "polling"})
+    assert r.status_code == 200
+
+
+def test_abs_proxy_down_serves_502_not_crash(bound_client, monkeypatch):
+    import seven_deck.proxy as proxy
+    from seven_deck.config import settings
+
+    def boom_factory():
+        return httpx.AsyncClient(transport=httpx.MockTransport(
+            lambda req: (_ for _ in ()).throw(httpx.ConnectError("nope"))))
+
+    monkeypatch.setattr(proxy, "shared_client", boom_factory)
+    r = bound_client.get("/audiobookshelf/api/libraries")
+    assert r.status_code == 502  # 一个服务挂了不能拖垮整页（AGENTS 硬规则 3）

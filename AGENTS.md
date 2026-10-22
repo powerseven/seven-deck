@@ -8,7 +8,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 
 当前处于 **Phase 2（只读 MCP 工具层）**。简报与继续卡已上线；MCP 写工具、意图条任务流、跨库按意思搜**尚未实现**，见 `spec/requirements.md` 的非目标清单。
 
-## 七条硬规则（别随手推翻）
+## 硬规则（别随手推翻）
 
 1. **一个进程同时做后端和前端**。`FastAPI` 既提供 API 也提供静态页面，不引入 Node 构建链。前端是原生 HTML/CSS/JS。
 2. **每个外部服务一个适配器**。服务各有一个 `adapters/<svc>.py`，只负责「拉数据 + 把字段统一成内部格式」。
@@ -65,6 +65,8 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 写工具的范围与规矩 | `spec/decisions/0008-*.md` |
 | 页面提问入口 | `spec/decisions/0009-*.md` |
 | 页面接 LLM、兜底规则层 | `spec/decisions/0010-*.md` |
+| deck 多账号、按人出进度 | `spec/decisions/0011-*.md` |
+| 点卡片免登录进应用 | `spec/decisions/0012-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

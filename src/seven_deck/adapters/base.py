@@ -40,6 +40,14 @@ class SearchError(RuntimeError):
     """
 
 
+class AuthError(RuntimeError):
+    """代登录失败：账号密码不对、账号被停用等。
+
+    与 WriteError 分开：绑定界面要针对这类错误提示「改密码」，
+    而不是「服务挂了」。网络/服务故障仍抛 WriteError。
+    """
+
+
 class WriteError(RuntimeError):
     """写操作失败。
 

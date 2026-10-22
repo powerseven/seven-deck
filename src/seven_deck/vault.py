@@ -1,0 +1,260 @@
+"""凭据保险柜（decisions/0012）。
+
+家庭多用户（0011）只记了「在哪个应用是谁」——用户 id 绑定，够读进度。
+但要「点卡片直接进应用、不见登录框」，deck 必须能替这个人拿到**该应用的账号令牌**：
+
+- Emby / ABS 的 web 版都要把 AccessToken 存进各自站点的 localStorage，
+  token 只能由「知道这个人应用密码的一方」换取（实测两家的管理员密钥都
+  不能凭空给别的用户发 token：`/Users/{Id}/Authenticate` 401，`/users` 建的
+  号 token 属于新号自己）。
+- 于是每个成员在自己账号里**输入一次**应用的账号密码，deck 代登一次、
+  把拿到的 token 存起来，之后 SSO 直达全靠它；密码也加密留一份，
+  为了 token 失效（被改密/吊销）时静默重换，不再打扰人。
+
+风险态度（0012 记录）：这推翻了 0011「不收应用密码」的立场，换来
+「登录 deck 之后全家应用不再要密码」。凭据用 Fernet 对称加密落盘，
+密钥 `.data/vault.key` 只存在于 NAS；密文只在 handoff 那一跳进入
+一次性票据（30 秒、单次用）。这里不记任何审计外的日志。
+
+密码哈希（deck 自己的账号）在 users.py；这里存的是「别人家的密码」。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from cryptography.fernet import Fernet, InvalidToken
+
+from .audit import data_dir
+from .config import settings
+
+_VAULT_FILE = data_dir() / "vault.json"
+_KEY_FILE = data_dir() / "vault.key"
+
+SERVICES = ("emby", "abs")
+
+
+class VaultError(RuntimeError):
+    """代登录失败（密码失效 / 应用挂了）。deck-go 的错误页与绑定界面共用。"""
+
+
+def _fernet() -> Fernet:
+    """对称加密密钥：第一次自动生成，落 `.data/vault.key`（不进 git）。"""
+    if not _KEY_FILE.exists():
+        _KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _KEY_FILE.write_text(Fernet.generate_key().decode("ascii"), encoding="utf-8")
+    return Fernet(_KEY_FILE.read_text(encoding="utf-8").strip())
+
+
+def _load() -> dict[str, Any]:
+    if not _VAULT_FILE.exists():
+        return {}
+    try:
+        raw = json.loads(_VAULT_FILE.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _save(data: dict[str, Any]) -> None:
+    _VAULT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _VAULT_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(_VAULT_FILE)
+
+
+def set_credential(
+    uid: str,
+    svc: str,
+    username: str,
+    password: str,
+    token: str,
+    token_user_id: str = "",
+    server_id: str = "",
+) -> None:
+    """存某个成员在某个应用的登录凭据（加密）。重复执行 = 覆盖为最新。
+
+    `password` 可为空串：管理员的密钥类 token（EMBY_API_KEY / ABS_API_KEY）
+    本来就是长期有效的本人令牌（实用事实：这枚 key 在自家 Emby 上就是
+    tinyseven 身份），播进来直接能用，没有密码也不需要重登。
+    """
+    if svc not in SERVICES:
+        raise ValueError(f"不认识的应用：{svc}")
+    blob = _fernet().encrypt(
+        json.dumps({"password": password, "token": token}, ensure_ascii=False).encode("utf-8")
+    ).decode("ascii")
+    data = _load()
+    row = data.setdefault(uid, {})
+    row[svc] = {
+        "username": username,
+        "secret_enc": blob,
+        "token_user_id": token_user_id,
+        "server_id": server_id,
+        "updated": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+    }
+    _save(data)
+
+
+def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
+    """解密取回。没存过 → None；坏密钥/坏密文 → None（绑过的要重新绑）。"""
+    row = (_load().get(uid) or {}).get(svc)
+    if not row or not row.get("secret_enc"):
+        return None
+    try:
+        secret = json.loads(_fernet().decrypt(row["secret_enc"].encode("ascii")))
+    except (InvalidToken, ValueError, json.JSONDecodeError):
+        return None
+    return {
+        "username": row.get("username") or "",
+        "password": secret.get("password") or "",
+        "token": secret.get("token") or "",
+        "token_user_id": row.get("token_user_id") or "",
+        "server_id": row.get("server_id") or "",
+    }
+
+
+def username_of(uid: str, svc: str) -> str:
+    """只回应用账号名（展示用），不碰密文。"""
+    row = (_load().get(uid) or {}).get(svc)
+    return (row or {}).get("username") or ""
+
+
+def has(uid: str, svc: str) -> bool:
+    return bool((_load().get(uid) or {}).get(svc))
+
+
+def clear(uid: str, svc: str) -> bool:
+    data = _load()
+    row = data.get(uid) or {}
+    if svc not in row:
+        return False
+    del row[svc]
+    if not row:
+        data.pop(uid, None)
+    _save(data)
+    return True
+
+
+def update_token(uid: str, svc: str, token: str, token_user_id: str = "", server_id: str = "") -> None:
+    """只换 token 不动密码（ensure_token 静默重登之后调用）。"""
+    data = _load()
+    row = (data.get(uid) or {}).get(svc)
+    if not row or not row.get("secret_enc"):
+        return
+    try:
+        secret = json.loads(_fernet().decrypt(row["secret_enc"].encode("ascii")))
+    except (InvalidToken, ValueError):
+        return
+    secret["token"] = token
+    row["secret_enc"] = _fernet().encrypt(json.dumps(secret, ensure_ascii=False).encode("utf-8")).decode("ascii")
+    row["token_user_id"] = token_user_id or row.get("token_user_id") or ""
+    row["server_id"] = server_id or row.get("server_id") or ""
+    row["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+    _save(data)
+
+
+def status(uid: str) -> dict[str, Any]:
+    """给本人看的状态：绑定了哪些应用的哪些账号名（不含密码/token）。"""
+    rows = _load().get(uid) or {}
+    return {svc: ({"username": rows[svc].get("username") or ""} if svc in rows else None) for svc in SERVICES}
+
+
+# ── token 保鲜：不行就静默重登 ────────────────────────────────────────
+
+def seed_from_env() -> list[str]:
+    """把 `.env` 里管理员的长期密钥播进凭据库（decisions/0012）。
+
+    EMBY_API_KEY / ABS_API_KEY 本来就是 tinyseven 本人的长期令牌，读进度一直
+    在用。把它们播到**管理员** deck 账号名下，管理员的免登录开箱即用；
+    家人之间不受影响（各绑各的）。只播没绑过的应用，重复执行无害：
+    管理员在应用里有没有这个号无所谓——token 本身就是身份。
+    返回播过的应用列表。
+    """
+    from . import users as users_mod
+
+    seeded: list[str] = []
+    emby_token = settings.emby_key
+    abs_token = settings.abs_key
+    if not (emby_token or abs_token):
+        return seeded
+    for user in users_mod._load()["users"]:
+        if user.get("role") != "admin":
+            continue
+        uid = user.get("id") or ""
+        if not uid:
+            continue
+        rows = _load().get(uid) or {}
+        if emby_token and "emby" not in rows:
+            set_credential(
+                uid, "emby",
+                username=SEED_NAME,
+                password="",
+                token=emby_token,
+                token_user_id=settings.emby_user,
+                server_id="",
+            )
+            seeded.append("emby")
+        if abs_token and "abs" not in rows:
+            set_credential(uid, "abs", username=SEED_NAME, password="", token=abs_token)
+            seeded.append("abs")
+    return seeded
+
+
+# 播种时只用于展示的应用账号名：这就是 .env 密钥的主人（recon/emby.md、
+# recon/audiobookshelf.md 的管理员账号）。换人时清 vault 重播即可。
+SEED_NAME = "tinyseven"
+
+
+async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
+    """把这个成员在这个应用的 token 保证是能用的，返回凭据。
+
+    检查规则：Emby 用「用户 token 读自己」（实测 200/401 分明）；
+    ABS 用 `GET /api/me` 带 Bearer。检查挂了（401）就用存的密码重登一次；
+    重登也失败 = VaultError，交给绑定界面解决。
+    卫生：为避免每张卡点一下都打服务一次，Emby 的检查便宜；ABS 的也便宜，
+    这里不做缓存——deck-go 本身是低频动作（票据 30 秒一次性）。
+    """
+    svc = svc.lower()
+    if svc not in SERVICES:
+        raise VaultError(f"不认识的应用：{svc}")
+    cred = get_credential(uid, svc)
+    if cred is None:
+        raise VaultError("这个成员还没绑定应用的账号")
+
+    # 导入放函数内：adapters 引 config 很重，且避免循环
+    from .adapters.abs import authenticate as abs_auth
+    from .adapters.abs import check_token as abs_check
+    from .adapters.emby import authenticate as emby_auth
+    from .adapters.emby import check_token as emby_check
+    from .adapters.emby import get_server_id as emby_server_id
+
+    if svc == "emby":
+        try:
+            ok = await emby_check(settings, cred["token"], cred["token_user_id"])
+        except Exception:  # noqa: BLE001 - 服务抖动按「未知」处理，别把人拦死
+            ok = True
+        if not ok:
+            if not cred["password"]:
+                raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
+            cred = await emby_auth(settings, cred["username"], cred["password"])
+            update_token(uid, "emby", cred["token"], cred.get("user_id", ""), cred.get("server_id", ""))
+        if not cred.get("server_id"):
+            sid = await emby_server_id(settings)
+            if sid:
+                update_token(uid, "emby", cred["token"], cred["token_user_id"] or cred.get("user_id", ""), sid)
+                cred["server_id"] = sid
+    else:
+        try:
+            ok = await abs_check(settings, cred["token"])
+        except Exception:  # noqa: BLE001
+            ok = True
+        if not ok:
+            if not cred["password"]:
+                raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
+            cred = await abs_auth(settings, cred["username"], cred["password"])
+            update_token(uid, "abs", cred["token"], cred.get("user_id", ""))
+    if not cred.get("token"):
+        raise VaultError("拿不到有效的应用令牌，请重新绑定")
+    return cred

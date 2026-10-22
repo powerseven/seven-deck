@@ -1,0 +1,174 @@
+"""Audiobookshelf 在 deck 域名下的原生代管（decisions/0012）。
+
+免登录的落点问题：应用的会话存在它自己域名的 localStorage 里，
+deck 想替「已登录的人」注入会话，就必须**在同一个域上**见面。
+ABS 的 web 和 API 本来就住在自己的子路径 `/audiobookshelf/` 下
+（RouterBasePath，recon 实测），把同一条路径接到 deck 域名下就无需
+任何改写：`deck 域/audiobookshelf/*` → 内网 ABS 的 `/audiobookshelf/*`。
+
+这个模块管两件事：
+1. HTTP 逐字节流转发（封面、音频 range 请求、`Range: bytes=…` 照搬）。
+2. socket.io 的 WebSocket 转发（ABS 实时进度靠它；轮询模式走 HTTP 转发）。
+
+规矩：这里不做任何鉴权/注入——那就是个哑管道。身份由 ABS 自己用
+token 判断；deck 注入 token 只发生在 /deck-go 的那一跳（handoff.py）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import httpx
+from starlette.datastructures import Headers
+from starlette.requests import Request
+from starlette.responses import Response, StreamingResponse
+from starlette.websockets import WebSocket, WebSocketDisconnect
+
+# 跳一跳就不该搬的逐跳头；host 由 httpx 重算，Response 不回传 transfer-encoding
+_HOP_REQ = {"host", "content-length", "connection", "keep-alive", "transfer-encoding", "te", "upgrade"}
+_HOP_RESP = {"content-length", "connection", "keep-alive", "transfer-encoding"}
+
+log = logging.getLogger(__name__)
+
+_client: httpx.AsyncClient | None = None
+
+
+def _upstream_base() -> str:
+    from .config import settings
+
+    return settings.abs_url
+
+
+def shared_client() -> httpx.AsyncClient:
+    """一条常驻通道：读超时无限（音频要长流），连接超时照旧短。"""
+    global _client
+    if _client is None:
+        from .config import settings
+
+        _client = httpx.AsyncClient(
+            verify=settings.verify_tls,
+            timeout=httpx.Timeout(8.0, connect=4.0, read=None, write=None, pool=None),
+        )
+    return _client
+
+
+async def close_client() -> None:
+    global _client
+    if _client is not None:
+        await _client.aclose()
+        _client = None
+
+
+async def forward(request: Request) -> Response:
+    """HTTP 哑转发：路径、查询、方法、头、体全照搬（逐跳头除外），响应边收边给。"""
+    base = _upstream_base()
+    url = f"{base}{request.url.path}"
+    if request.url.query:
+        url += "?" + request.url.query
+    headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_REQ}
+    body = await request.body()
+    client = shared_client()
+    req = client.build_request(
+        request.method, url, headers=headers, content=body or None
+    )
+    try:
+        resp = await client.send(req, stream=True)
+    except httpx.HTTPError as exc:
+        log.warning("abs proxy %s %s: %s", request.method, request.url.path, exc)
+        return Response(f"Audiobookshelf 连不上：{type(exc).__name__}: {exc}", status_code=502)
+    out = [
+        (k.lower().encode("latin-1"), v.encode("latin-1", "ignore"))
+        for k, v in resp.headers.items()
+        if k.lower() not in _HOP_RESP
+    ]
+
+    async def _pull():
+        try:
+            async for chunk in resp.aiter_raw():
+                yield chunk
+        finally:
+            await resp.aclose()
+
+    return StreamingResponse(
+        content=_pull(),
+        status_code=resp.status_code,
+        headers=Headers(raw=out),
+    )
+
+
+async def forward_ws(ws: WebSocket) -> None:
+    """socket.io 的 WebSocket 转发。失败静默关掉——ABS 客户端自己会回退轮询。"""
+    base = _upstream_base()
+    scheme = "wss" if base.startswith("https") else "ws"
+    host = base.split("://", 1)[1]
+    target = f"{scheme}://{host}{ws.url.path}"
+    if ws.url.query:
+        target += "?" + ws.url.query
+    try:
+        import websockets
+
+        async with websockets.connect(target, open_timeout=5) as upstream:
+            await ws.accept()
+            await _pump(ws, upstream)
+    except Exception:  # noqa: BLE001 - 任何一路断了就收场
+        try:
+            await ws.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+async def _pump(ws: WebSocket, upstream) -> None:
+    """双向搬运，任何一侧断都退出。socket.io 帧是 text/bytes 都有可能。"""
+
+    async def c2u():
+        try:
+            while True:
+                msg = await ws.receive()
+                if msg.get("type") == "websocket.disconnect":
+                    break
+                if "text" in msg and msg["text"] is not None:
+                    await upstream.send(msg["text"])
+                elif "bytes" in msg and msg["bytes"] is not None:
+                    await upstream.send(msg["bytes"])
+        except Exception:  # noqa: BLE001
+            pass
+
+    async def u2c():
+        try:
+            async for msg in upstream:
+                if isinstance(msg, str):
+                    await ws.send_text(msg)
+                else:
+                    await ws.send_bytes(msg)
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        await asyncio.gather(c2u(), u2c())
+    finally:
+        try:
+            await upstream.close()
+        except Exception:  # noqa: BLE001 - 都已经在收场了
+            pass
+
+
+def mount(app) -> None:
+    """把 ABS 的路径接到 deck 域名下。HTTP 与 WS 各一条；socket.io 根路径也给条路。"""
+    supported = {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"}
+
+    @app.api_route("/audiobookshelf/{rest:path}", methods=list(supported))
+    async def _abs_rest(request: Request) -> Response:  # pragma: no cover - 部署面才有真网
+        return await forward(request)
+
+    @app.api_route("/audiobookshelf", methods=list(supported))
+    async def _abs_root(request: Request) -> Response:  # pragma: no cover
+        return await forward(request)
+
+    @app.websocket("/audiobookshelf/socket.io/{rest:path}")
+    async def _abs_ws_sub(ws: WebSocket) -> None:  # pragma: no cover
+        await forward_ws(ws)
+
+    @app.websocket("/socket.io/{rest:path}")
+    async def _abs_ws_root(ws: WebSocket) -> None:  # pragma: no cover
+        await forward_ws(ws)

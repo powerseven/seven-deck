@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 from contextlib import asynccontextmanager
+from urllib.parse import urlparse
 
 import uvicorn
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import users
+from . import proxy as abs_proxy
+from . import users, vault, handoff as sso
 from .adapters.abs import AbsAdapter
 from .adapters.emby import EmbyAdapter
 from .ask import ask, confirm
@@ -39,11 +42,15 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        if mcp_manager is None:
-            yield
-            return
-        async with mcp_manager.run():
-            yield
+        try:
+            if mcp_manager is None:
+                yield
+            else:
+                async with mcp_manager.run():
+                    yield
+        finally:
+            # ABS 代管的常驻连接池随进程收摊（decisions/0012）
+            await abs_proxy.close_client()
 
     app = FastAPI(
         title="Seven's Deck",
@@ -236,6 +243,198 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         if not removed:
             return JSONResponse({"error": "not_found"}, status_code=404)
         return JSONResponse({"ok": True})
+
+    # ── 跨应用免登录（decisions/0012）─────────────────────────────────
+    # 管理员的 `.env` 长期令牌直接播种；家人各绑各的（应用账号名+密码）。
+    try:
+        seeded = vault.seed_from_env()
+        if seeded:
+            log.info("vault: 管理员密钥已播种 %s", ",".join(seeded))
+    except Exception as exc:  # noqa: BLE001 - 播种失败不能挡住整站
+        log.warning("vault seed failed: %s", exc)
+
+    abs_proxy.mount(app)
+
+    _GO_CSS = (
+        "background:var(--bg,#141414);color:var(--tx,#eee);font:14px/1.6 system-ui,"
+        "sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;"
+        "text-align:center"
+    )
+
+    def _go_page(text: str, link: bool = True) -> HTMLResponse:
+        back = '<p><a href="/" style="color:var(--acc,#7cc4ff);text-decoration:none">← 回首页</a></p>' if link else ""
+        return HTMLResponse(
+            f'<!doctype html><meta charset="utf-8"><body style="{_GO_CSS}"><div>{text}{back}</div></body>',
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        )
+
+    def _helper_html(svc: str, then: str, cred: dict) -> str:
+        """把「这个人」的会话写进这个域名的 localStorage，然后跳进应用。
+
+        页面本身跑在应用域名上（deck 域原住 ABS；Emby 走 Lucky 的 /deck-go
+        转发），所以脚本能直接写那个域的存储。token 只出现在这一跳的
+        HTML 里（TLS 之下），票据一次一用。会话不到位时应用自己会弹出
+        登录页——本页绝不挡道。
+        """
+        js = json.dumps
+        if svc == "abs":
+            inject = (
+                "try{localStorage.setItem('token'," + js(cred["token"]) + ")}catch(e){}"
+            )
+        else:
+            # servercredentials3 的形状来自 Emby 官方 apiclient credentials.js
+            # （StorageKey="servercredentials3"，Servers[] 按 Id 站点逐条匹配）
+            inject = (
+                "(function(){var k='servercredentials3',sid=" + js(cred.get("server_id") or "")
+                + ";var c={};try{c=JSON.parse(localStorage.getItem(k)||'{}')}catch(e){}"
+                + "c.Servers=Array.isArray(c.Servers)?c.Servers:[];var e=null;"
+                + "for(var i=0;i<c.Servers.length;i++){if(String(c.Servers[i].Id||'').toLowerCase()"
+                + "===String(sid).toLowerCase()){e=c.Servers[i];break}}"
+                + "var now=Date.now();if(!e){e={Id:sid,DateLastAccessed:now};c.Servers.push(e)}"
+                + "e.Id=sid;e.UserId=" + js(cred.get("token_user_id") or "")
+                + ";e.AccessToken=" + js(cred["token"])
+                + ";e.DateLastAccessed=now;e.ManualAddress=location.origin;e.ConnectionMode=1;"
+                + "try{localStorage.setItem(k,JSON.stringify(c))}catch(e){}})()"
+            )
+        return (
+            '<!doctype html><meta charset="utf-8"><title>跳转中…</title>'
+            '<pre style="font:13px system-ui;color:#888;margin:24px">正在进入，稍候…</pre>'
+            "<script>(function(){var then=" + js(then) + ";"
+            + inject + ";"
+            + "try{location.replace(then)}catch(e){location.replace('/')}})();</script>"
+        )
+
+    @app.get("/deck-go")
+    async def deck_go(request: Request, ticket: str = Query("")) -> HTMLResponse:
+        try:
+            pay = sso.consume(ticket, host=request.headers.get("host", ""))
+        except ValueError as exc:
+            return _go_page(f"跳转失败：{exc}")
+        svc = str(pay.get("svc") or "")
+        user = users.find_user_by_id(str(pay.get("uid") or ""))
+        if user is None:
+            return _go_page("这个 deck 账号已经不存在了。")
+        try:
+            cred = await vault.ensure_token(svc, user["id"])
+        except vault.VaultError as exc:
+            return _go_page(f"免登录失败：{exc}<br>先到首页右上角「应用绑定」处理。")
+        except Exception as exc:  # noqa: BLE001 - 应用侧网络故障别报 500
+            return _go_page(f"免登录失败（应用那边暂时联系不上）：{type(exc).__name__}: {exc}")
+        return HTMLResponse(
+            _helper_html(svc, str(pay.get("then") or ""), cred),
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        )
+
+    def _handoff_url_base(svc: str, request: Request) -> tuple[str, str]:
+        """票据要落到哪个域名。（deck 域 = 本请求的 Host；Emby 域 = 公网地址）"""
+        if svc == "abs":
+            host = request.headers.get("host", "")
+            proto = request.headers.get("x-forwarded-proto", "https").split(",")[0].strip()
+            return f"{proto}://{host}", host
+        public = settings.emby_public or ""
+        return public, urlparse(public).netloc
+
+    @app.post("/api/handoff/{svc}")
+    async def api_handoff(svc: str, request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        if not vault.has(user["id"], svc):
+            return JSONResponse(
+                {"error": "not_bound", "hint": "先在「应用绑定」里绑定这个应用的账号"},
+                status_code=400,
+            )
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        then = str(body.get("then", "")) if isinstance(body, dict) else ""
+        try:
+            base, host = _handoff_url_base(svc, request)
+            ticket = sso.issue(svc, user["id"], then, host=host)
+        except ValueError as exc:
+            return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+        return JSONResponse({"ok": True, "url": f"{base}/deck-go?ticket={ticket}"})
+
+    @app.get("/api/bind")
+    async def api_bind_get(request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        return JSONResponse({"ok": True, "bind": vault.status(user["id"])})
+
+    @app.post("/api/bind/{svc}")
+    async def api_bind_post(svc: str, request: Request) -> JSONResponse:
+        """本人绑定自己的应用账号（管理员也一样：应用密码不经过别人）。
+
+        三次机会实际只有一次：验证失败不落库，成功则覆盖旧凭据。
+        这里也承认「同名字同密码」——两边应用用同一套号直接填两遍。
+        """
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        if svc not in vault.SERVICES:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        username = str((body or {}).get("username", "")).strip()
+        password = str((body or {}).get("password", ""))
+        if not username or not password:
+            return JSONResponse(
+                {"error": "bad_request", "hint": "账号和密码都要填"}, status_code=400
+            )
+        try:
+            if svc == "emby":
+                from .adapters.emby import authenticate as emby_auth
+
+                info = await emby_auth(settings, username, password)
+            else:
+                from .adapters.abs import authenticate as abs_auth
+
+                info = await abs_auth(settings, username, password)
+        except Exception as exc:  # noqa: BLE001
+            from .adapters.base import AuthError, WriteError
+
+            if isinstance(exc, AuthError):
+                return JSONResponse(
+                    {"error": "auth_failed", "hint": str(exc)}, status_code=401
+                )
+            hint = str(exc) if isinstance(exc, WriteError) else f"应用暂时联系不上：{exc}"
+            return JSONResponse({"error": "upstream_failed", "hint": hint}, status_code=502)
+        vault.set_credential(
+            user["id"], svc, username, password,
+            token=info["token"],
+            token_user_id=info.get("user_id", ""),
+            server_id=info.get("server_id", ""),
+        )
+        if svc == "emby" and not info.get("server_id"):
+            try:
+                from .adapters.emby import get_server_id as emby_server_id
+
+                sid = await emby_server_id(settings)
+                if sid:
+                    vault.update_token(user["id"], "emby", info["token"], info["user_id"], sid)
+            except Exception:  # noqa: BLE001
+                pass
+        from .audit import record
+
+        record("vault.bind", {"svc": svc, "username": username}, {"ok": True}, user=user["name"])
+        return JSONResponse({"ok": True, "bind": vault.status(user["id"])})
+
+    @app.delete("/api/bind/{svc}")
+    async def api_bind_delete(svc: str, request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        if svc not in vault.SERVICES:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        removed = vault.clear(user["id"], svc)
+        from .audit import record
+
+        record("vault.unbind", {"svc": svc}, {"ok": removed}, user=user["name"])
+        return JSONResponse({"ok": True, "removed": removed, "bind": vault.status(user["id"])})
 
     # ── 首页数据：按登录的人出他的进度 ──────────────────────────────────
 

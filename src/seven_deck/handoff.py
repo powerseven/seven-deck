@@ -1,0 +1,108 @@
+"""跨应用跳转的一次性票据（decisions/0012）。
+
+为什么要有票据：helper 页（/deck-go）要跑在**应用自己的域名**上才能写
+那个域的 localStorage，而 deck 的登录 cookie 只属于 deck 的域——带不过去。
+在链接里放一枚短票据代替：HMAC 签名 + 30 秒过期 + 只能用一次，
+泄露出去别人也来不及用（还有：五行连猜猜不中签名）。
+
+票据内容不含任何应用 token——token 在 deck-go 验票之后才查库解密。
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from typing import Any
+
+# 票据里的 then 只允许落回它自己的应用，防「签出去的链接被改去别处」
+THEN_PREFIX = {
+    "abs": ("/audiobookshelf",),
+    "emby": ("/web/",),
+}
+THEN_DEFAULT = {"abs": "/audiobookshelf/", "emby": "/web/index.html"}
+TTL = 30.0
+_MAX_THEN = 240
+
+# 单次使用记录：(jti, 过期时间)。进程内存即可——重启清空，票据本来就活不过 30 秒。
+_used: list[tuple[str, float]] = []
+
+
+def _key() -> bytes:
+    """签名密钥：从会话密钥派生（域分隔），不需要单独一个文件。"""
+    from .users import _secret
+
+    return hmac.new(_secret(), b"handoff", hashlib.sha256).digest()
+
+
+def check_then(svc: str, then: str) -> str:
+    """校验并规范化跳转目标：只许回到本应用，长度封顶。"""
+    then = (then or "").strip()
+    prefixes = THEN_PREFIX.get(svc)
+    if prefixes is None:
+        raise ValueError(f"不认识的应用：{svc}")
+    if not then:
+        return THEN_DEFAULT[svc]
+    if len(then) > _MAX_THEN or "://" in then or "\n" in then or "\r" in then:
+        raise ValueError("跳转目标不对")
+    allowed = prefixes[0]
+    p = allowed.rstrip("/")
+    ok = then == p or then.startswith(p + "/") or then.startswith(p + "?")
+    if not ok:
+        raise ValueError("跳转目标不属于这个应用")
+    return then
+
+
+def issue(svc: str, uid: str, then: str, host: str = "") -> str:
+    """签一枚票据。谁在什么应用里要落到哪里、在哪个域名上用，都进负载、被签名罩住。"""
+    then = check_then(svc, then)
+    payload = {
+        "v": 1,
+        "svc": svc,
+        "uid": uid,
+        "then": then,
+        "host": (host or "").strip().lower(),
+        "exp": round(time.time() + TTL, 3),
+        "jti": secrets.token_hex(8),
+    }
+    body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
+    sig = hmac.new(_key(), body.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{body}.{sig}"
+
+
+def _prune() -> None:
+    now = time.time()
+    while _used and _used[0][1] < now - 1:
+        _used.pop(0)
+
+
+def consume(ticket: str, svc: str | None = None, host: str | None = None) -> dict[str, Any]:
+    """验票（并标记用掉）。签名/有效期/单次/应用、域名对不上都会拒绝。"""
+    body, _, sig = (ticket or "").rpartition(".")
+    if not body or not sig:
+        raise ValueError("票据不存在")
+    good = hmac.new(_key(), body.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, good):
+        raise ValueError("票据签名不对（可能过期很久了）")
+    pad = "=" * (-len(body) % 4)
+    try:
+        payload = json.loads(base64.urlsafe_b64decode(body + pad))
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise ValueError("票据负载坏了") from exc
+    if not all(k in payload for k in ("svc", "uid", "then", "exp", "jti")):
+        raise ValueError("票据负载不全")
+    if svc is not None and payload["svc"] != svc:
+        raise ValueError("票据是给别人用的")
+    if host is not None and str(payload.get("host", "")) != (host or "").strip().lower():
+        raise ValueError("这张票不属于这个域名")
+    if float(payload["exp"]) < time.time():
+        raise ValueError("票据过期了，回首页再点一次")
+    jti = str(payload["jti"])
+    _prune()
+    if any(j == jti for j, _ in _used):
+        raise ValueError("票据已经用过一次了（刷新页面会碰到这个）")
+    _used.append((jti, float(payload["exp"])))
+    return payload

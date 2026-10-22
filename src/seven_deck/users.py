@@ -92,11 +92,17 @@ def count_users() -> int:
 
 
 def public_view(user: dict[str, Any]) -> dict[str, Any]:
+    # 局部导入：vault 只在函数里反查 users，模块级互相引会成环
+    from . import vault
+
+    uid = user.get("id") or ""
     return {
-        "id": user.get("id") or "",
+        "id": uid,
         "name": user.get("name") or "",
         "role": user.get("role") or "member",
         "bindings": dict(user.get("bindings") or {}),
+        # 免登录绑定状态只给「绑没绑」布尔；账号名走 /api/bind 给本人看
+        "vault": {svc: vault.has(uid, svc) for svc in ("emby", "abs")},
         "created": user.get("created") or "",
     }
 
