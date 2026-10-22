@@ -71,6 +71,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | Calibre-Web 免登录配方 | `spec/decisions/0014-*.md` |
 | 外网收藏 + AI 摘要 | `spec/decisions/0015-*.md` |
 | MoviePilot 免登录配方 | `spec/decisions/0016-*.md` |
+| 一站式登录（一张表驱动） | `spec/decisions/0017-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
@@ -123,9 +124,21 @@ uv run pytest -q
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。
 
 栈里有两个容器：`seven-deck`（FastAPI，9100）与 `seven-deck-web-front`（nginx，
-8397/8398/8399）——后者只做一件事：把 `<应用域>/deck-go` 交给 deck，其余原样转给应用
+8397–8404）——后者只做一件事：把 `<应用域>/deck-go` 交给 deck，其余原样转给应用
 （Lucky 只能按域名分流，同域按路径得自己分，见 `spec/decisions/0013`、`0014`、`0016`）。
-Lucky 里 emby 那条规则指 `http://192.168.31.231:8397`，book 指 `8398`，mp 指 `8399`。
+Lucky 里对应的规则分别指这些端口（emby 8397、book 8398、mp 8399、qb 8401、
+pdf 8402、file 8403、docker 8404）。
+
+**加一个应用的免登录，只写两处**（`spec/decisions/0017`）：
+
+1. `src/seven_deck/adapters/<应用>.py`：`authenticate`（服务端代登录）与
+   `check`/`check_token`（验会话还活着吗）；
+2. `src/seven_deck/sso.py` 的 `APPS` 表里加一条：主机名片段、公网/内网地址、
+   注入方式（`localstorage` / `cookie` / `browser_login`）、落点白名单、注入 JS。
+
+票据、凭据库、绑定接口、帮手页、页面绑定行与卡片识别都从那张表读，**不用改**。
+（另外还要：`.env` 加该应用的内网地址、前置加一段 server block、Lucky 规则改指
+那个端口——这三样是部署动作，不是代码。）
 
 ```bash
 # 推送到 NAS（必须比对 md5；不要用 base64 管道，会静默截断）
