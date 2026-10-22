@@ -20,6 +20,18 @@ services:
       - /volume5/docker/calibre-web/calibre-web/app.db:/data/calibre/app.db:ro
     ports:
       - "9100:9100"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:9100/api/health').read()\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   # Emby 前置分流：/deck-go → deck，其余 → Emby（decisions/0013）
   # Lucky 只能按域名分流，免登录帮手页必须待在 emby 自己的域名下。
   emby-front:
@@ -30,17 +42,12 @@ services:
       - /volume5/docker/dockge/stacks/seven-deck/infra/emby-front/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "8397:8397"
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:9100/api/health').read()\""]
+      test: ["CMD-SHELL", "wget -qO- -T 5 http://127.0.0.1:8397/web/index.html >/dev/null"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 40s
+      start_period: 10s
     logging:
       driver: json-file
       options:
