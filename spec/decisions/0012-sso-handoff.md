@@ -103,3 +103,10 @@ localStorage 里，deck 在别的域上无法注入。
 - 风险：应用改版（Emby 换 StorageKey、ABS 换 token 形状）时 helper 要跟着改——已经
   在 recon 记下了出处（credentials.js / ABS web 的 localStorage），不是猜的。
 - ABS 代理把一个服务的稳定性接到首页域下；它挂了是 502 文本，不影响 deck 其余功能。
+
+## 后续（本条记录不改写，只补指针）
+
+- 实施中实测：Lucky 2.20.2 **无法在同一域名内按路径分流**（规则模型无路径字段、
+  模块里只有按 SNI 的 `web_snirouting`）。因此「把 `/deck-go` 落在 emby 域名下」
+  这一步改由一台 nginx 前置承担——见 `spec/decisions/0013-emby-path-split.md`。
+  本条第 2 点里「Lucky 加 location」的说法以 0013 为准。

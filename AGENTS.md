@@ -119,6 +119,11 @@ uv run pytest -q
 
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。
 
+栈里有两个容器：`seven-deck`（FastAPI，9100）与 `seven-deck-emby-front`（nginx，
+8397）——后者只做一件事：把 `emby.tinyseven.cc/deck-go` 交给 deck，其余原样转给
+Emby（Lucky 只能按域名分流，同域按路径得自己分，见 `spec/decisions/0013`）。
+Lucky 里 emby 那条规则的上游指向 `http://192.168.31.231:8397`。
+
 ```bash
 # 推送到 NAS（必须比对 md5；不要用 base64 管道，会静默截断）
 tar --no-xattrs --no-mac-metadata -czf /tmp/sd.tar.gz --exclude=.venv --exclude=.env .
