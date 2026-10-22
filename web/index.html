@@ -657,6 +657,49 @@ function renderPal(){
     </div>`).join('') : '<div class="pi" style="color:var(--tx3)">没有匹配</div>';
 }
 function palGo(u){ closePal(); window.open(u,'_blank'); }
+
+/* 按 URL 认出是哪个应用（看主机名，不看子串——见下面拦截器的说明） */
+function appOf(url){
+  let u = null;
+  try{ u = new URL(url); }catch(e){ return null; }
+  const host = u.hostname || '';
+  const path = u.pathname + (u.search || '');
+  if (host.indexOf('audiobook') !== -1 || path.indexOf('/audiobookshelf') !== -1) return 'abs';
+  if (host.indexOf('emby') !== -1 || path.indexOf('/web/') !== -1) return 'emby';
+  if (host.indexOf('book') !== -1 || path.indexOf('/book/') !== -1) return 'calibre';
+  return null;
+}
+
+/* 落点：每家都落在「token 所在的那个域」的对应路径 */
+function landingOf(svc, u){
+  const path = u.pathname + (u.search || '');
+  if (svc === 'abs') return path.indexOf('/audiobookshelf') === 0 ? path : '/audiobookshelf/';
+  if (svc === 'emby') return path.indexOf('/web') === 0 ? path : '/web/index.html' + (u.search || '');
+  if (svc === 'calibre') return path.indexOf('/book') === 0 ? path : '/';
+  return path;
+}
+
+/* 统一走票据：拿不到就照旧直接打开 */
+async function openApp(url, target){
+  const svc = appOf(url);
+  const V = (ME && ME.vault) || {};
+  if (!svc || !V[svc]){ window.open(url, target || '_blank'); return; }
+  let u = null;
+  try{ u = new URL(url); }catch(e){ window.open(url, target || '_blank'); return; }
+  // 同一个域、浏览器里已经有会话 → 照旧直开，免一步
+  //（只在**同一个域**才算：token 存在 deck 域，链接却指向 audiobook 域时不算）
+  if (svc === 'abs' && u.hostname === location.hostname){
+    try{ if (localStorage.getItem('token')){ window.open(url, target || '_blank'); return; } }catch(e){}
+  }
+  const then = landingOf(svc, u);
+  try{
+    const r = await fetch('/api/handoff/' + svc, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({then})});
+    const d = await r.json();
+    if (r.ok && d.url){ window.open(d.url, target || '_blank'); return; }
+  }catch(e){}
+  window.open(url, target || '_blank');
+}
 function palKey(e){
   if(e.key === 'Escape') closePal();
   if(e.key === 'Enter'){ const s = document.querySelector('.pi.sel'); if(s) s.click(); }
@@ -729,35 +772,24 @@ async function clearBind(svc){
   openBind();
 }
 
-/* ── 卡片点击改道：绑定过的人拿票据走 /deck-go，跳进去就是登录态 ────── */
+/* ── 卡片点击改道：绑定过的人拿票据走 /deck-go，跳进去就是登录态 ──────
+   判断应用要看**主机名**，别看子串：「audiobook.tinyseven.cc」里含
+   「book.tinyseven.cc」，按子串判会把 ABS 认成 Calibre（踩过）。
+   落到哪也要看 token 存在哪个域：
+     · ABS 住在 deck 域下的 /audiobookshelf/（token 也在那儿）→ 落 deck 域
+     · Emby 住在 emby 域的 /web/ → 落 emby 域
+     · Calibre 住在 book 域 → 落 book 域                                          */
 document.addEventListener('click', async (e) => {
   const a = e.target.closest ? e.target.closest('a[href]') : null;
   if (!a) return;
-  const href = a.getAttribute('href') || '';
-  let svc = '';
-  if (href.indexOf('/audiobookshelf') !== -1) svc = 'abs';
-  else if (href.indexOf('/web/') !== -1) svc = 'emby';
-  else if (href.indexOf('/book') !== -1 || href.indexOf('book.tinyseven.cc') !== -1) svc = 'calibre';
+  const href = a.href || a.getAttribute('href') || '';
+  const svc = appOf(href);
   if (!svc) return;
   const V = (ME && ME.vault) || {};
   if (!V[svc]) return;
-  // ABS 已经在这个域下了：浏览器里已有它的会话就照旧直开，免一步
-  if (svc === 'abs'){
-    try{ if (localStorage.getItem('token')) return; }catch(err){}
-  }
   e.preventDefault();
-  let then = null;
-  try{
-    const u = new URL(a.href);
-    then = u.pathname + (u.search || '');
-  }catch(err){}
-  let r, d;
-  try{
-    r = await fetch('/api/handoff/' + svc, {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({then})});
-    d = await r.json();
-  }catch(err){ return; }
-  if (r.ok && d.url){ window.open(d.url, a.getAttribute('target') || '_self'); }
+  const target = a.getAttribute('target') || '_self';
+  openApp(href, target);
 });
 
 async function renderUsers(){
