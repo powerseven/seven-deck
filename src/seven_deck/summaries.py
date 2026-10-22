@@ -34,6 +34,8 @@ from .config import settings
 _FILE = data_dir() / "summaries.json"
 
 TTL = 30 * 24 * 3600
+#: 抓失败的记录只留一小时——站点可能只是当时抽风，别把失败缓存一个月
+ERROR_TTL = 3600
 MAX_BYTES = 400_000
 TIMEOUT = 8.0
 MAX_REDIRECTS = 3
@@ -240,11 +242,12 @@ async def _rewrite(name: str, url: str, title: str, desc: str) -> str:
 # ── 对外接口 ────────────────────────────────────────────────────────────
 
 def cached(url: str) -> dict[str, Any] | None:
-    """缓存里现成的摘要（没过期才算）。"""
+    """缓存里现成的摘要（没过期才算；抓失败的只留一小时）。"""
     row = _load().get(_key(url))
     if not isinstance(row, dict):
         return None
-    if time.time() - float(row.get("fetched_at") or 0) > TTL:
+    ttl = ERROR_TTL if row.get("source") == "error" else TTL
+    if time.time() - float(row.get("fetched_at") or 0) > ttl:
         return None
     return row
 

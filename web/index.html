@@ -513,7 +513,7 @@ async function ensureSummary(b){
       body: JSON.stringify({url: b.url, name: b.name})});
     const d = await r.json();
     if (r.ok && d.summary){
-      el.textContent = d.summary.summary || '（这站没给出摘要，先用备注顶着）';
+      el.textContent = d.summary.summary || b.desc || '（这站没给出摘要）';
       el.title = d.summary.title || '';
     } else if (el){
       el.textContent = b.desc || '（拿不到摘要）';
