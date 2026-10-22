@@ -38,21 +38,21 @@ def test_vault_roundtrip_and_status():
     uid = users.find_user("kiwi")["id"]
     assert vault.status(uid) == {"emby": None, "abs": None, "calibre": None}
 
-    vault.set_credential(uid, "emby", "kiwi_emby", "pw", "tok3", "e111", "srv1")
+    vault.set_credential(uid, "emby", "kiwi_emby", "pw-secret-123", "tok3-secret-456", "e111", "srv1")
     got = vault.get_credential(uid, "emby")
     assert got == {
-        "username": "kiwi_emby", "password": "pw", "token": "tok3",
+        "username": "kiwi_emby", "password": "pw-secret-123", "token": "tok3-secret-456",
         "token_user_id": "e111", "server_id": "srv1",
     }
     assert vault.status(uid)["emby"] == {"username": "kiwi_emby"}
     assert vault.has(uid, "emby") is True
     assert vault.username_of(uid, "emby") == "kiwi_emby"
-    # 密文不落明文
+    # 密文不落明文（用足够长的串，避免短串在 base64 里撞上）
     raw = json.dumps(vault._load())
-    assert "pw" not in raw and "tok3" not in raw
+    assert "pw-secret-123" not in raw and "tok3-secret-456" not in raw
 
-    vault.set_credential(uid, "emby", "kiwi_emby", "pw2", "tok4", "e111")
-    assert vault.get_credential(uid, "emby")["token"] == "tok4"  # 覆盖式更新
+    vault.set_credential(uid, "emby", "kiwi_emby", "pw-secret-789", "tok3-secret-789", "e111")
+    assert vault.get_credential(uid, "emby")["token"] == "tok3-secret-789"  # 覆盖式更新
 
     assert vault.clear(uid, "emby") is True
     assert vault.get_credential(uid, "emby") is None

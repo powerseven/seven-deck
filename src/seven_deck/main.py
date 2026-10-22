@@ -95,6 +95,16 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             {"error": "unauthorized", "hint": "先登录（/login）"}, status_code=401
         )
 
+    def _denied_bind() -> JSONResponse:
+        """绑定被拒时的说法要说清是「deck 的登录态没了」，不是应用那边的事。"""
+        return JSONResponse(
+            {
+                "error": "unauthorized",
+                "hint": "deck 的登录态没了：刷新页面重新登录，再来绑定（这不是应用账号的问题）",
+            },
+            status_code=401,
+        )
+
     def _check_token(request: Request) -> JSONResponse | None:
         """口令路径（除了成员的登录 cookie，大人的另一个门）。
 
@@ -413,7 +423,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         """
         user = _current_user(request)
         if user is None:
-            return _denied_user()
+            return _denied_bind()
         if svc not in vault.SERVICES:
             return JSONResponse({"error": "not_found"}, status_code=404)
         try:

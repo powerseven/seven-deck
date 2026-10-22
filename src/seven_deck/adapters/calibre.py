@@ -57,6 +57,10 @@ async def authenticate(st: object, username: str, password: str) -> dict:
     实测流程：GET /login 拿到 csrf_token 与匿名 session → POST /login
     （用户名/密码/csrf）→ 302 到 / 并换上带身份的 session cookie。
     那份 cookie 是 Flask 签名的（客户端自足），所以浏览器拿着它就是登录态。
+
+    注意：这个版本的 Calibre-Web **密码错时回 401**（页面写着
+    "Wrong Username or Password"），不是重定向回登录页——所以 401 就是
+    「账号或密码不对」，别当成网络问题。
     """
     url = getattr(st, "calibre_url", "")
     if not url:
@@ -88,6 +92,16 @@ async def authenticate(st: object, username: str, password: str) -> dict:
     cookie = _session_cookie(resp)
     if not cookie:
         raise WriteError("Calibre-Web 登录后没有拿到会话 cookie")
+    # 拿到 cookie 还不算数：带上它访问一次首页，弹回 /login 就是没登成
+    try:
+        async with make_client(st) as client:
+            check = await client.get(f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={cookie}"})
+        if check.status_code in (301, 302) or "/login" in (check.headers.get("location") or ""):
+            raise AuthError("Calibre-Web 用户名或密码不对")
+    except (AuthError, WriteError):
+        raise
+    except Exception:  # noqa: BLE001 - 复查失败不拦着（先让浏览器试）
+        pass
     return {"token": cookie, "user_id": username, "server_id": ""}
 
 

@@ -293,6 +293,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <div style="display:flex;align-items:center;gap:10px">
         <strong style="font-weight:500">应用绑定</strong>
         <span style="font-size:11.5px;color:var(--tx3)">绑定后从卡片点进应用不再见登录框</span>
+        <span id="bmWho" style="font-size:11.5px;color:var(--tx3);margin-left:auto"></span>
       </div>
       <div style="font-size:11px;color:var(--tx3);margin-top:6px">填的是你在这个应用里的账号。密码会加密存放在 NAS 上，只用于替你保持登录。同一套账号密码的两个应用就填一样的。</div>
     </div>
@@ -691,6 +692,7 @@ async function openBind(){
   let d = { bind: {} };
   try{ d = await (await fetch('/api/bind')).json(); }catch(e){}
   const b = d.bind || {};
+  if (ME) document.getElementById('bmWho').textContent = '当前身份：' + ME.name;
   for (const svc of ['emby','abs','calibre']){
     const u = b[svc];
     document.getElementById('bv-' + svc).textContent =
@@ -702,15 +704,24 @@ async function openBind(){
 function closeBind(){ document.getElementById('bov').classList.remove('on'); }
 async function saveBind(svc){
   const label = document.getElementById('bv-' + svc);
+  const body = {
+    username: document.getElementById('bu-' + svc).value.trim(),
+    password: document.getElementById('bp-' + svc).value,
+  };
   let r;
   try{
     r = await fetch('/api/bind/' + svc, {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({username: document.getElementById('bu-' + svc).value.trim(),
-                            password: document.getElementById('bp-' + svc).value})});
+      body: JSON.stringify(body)});
   }catch(e){ label.textContent = '连不上服务端'; return; }
-  const d = await r.json();
-  if (r.ok){ addMsg('已绑定（可以点卡片试试，应用会直接进入你的账号）', 'bot'); openBind(); }
-  else { label.textContent = '失败：' + (d.hint || d.error || '未知'); }
+  const d = await r.json().catch(() => ({}));
+  if (r.ok){ addMsg('已绑定（可以点卡片试试，应用会直接进入你的账号）', 'bot'); openBind(); return; }
+  if (r.status === 401 && d.error === 'unauthorized'){
+    // deck 自己的登录态没了：重新登录再回来（别让人以为是应用账号错了）
+    label.textContent = '登录态没了，正在重新登录…';
+    location.href = '/login?next=' + encodeURIComponent(location.pathname);
+    return;
+  }
+  label.textContent = '失败：' + (d.hint || d.error || '未知');
 }
 async function clearBind(svc){
   try{ await fetch('/api/bind/' + svc, {method:'DELETE'}); }catch(e){}
