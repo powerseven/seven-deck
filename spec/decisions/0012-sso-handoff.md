@@ -110,3 +110,7 @@ localStorage 里，deck 在别的域上无法注入。
   模块里只有按 SNI 的 `web_snirouting`）。因此「把 `/deck-go` 落在 emby 域名下」
   这一步改由一台 nginx 前置承担——见 `spec/decisions/0013-emby-path-split.md`。
   本条第 2 点里「Lucky 加 location」的说法以 0013 为准。
+- **认应用要看主机名，不能看子串**（实施中踩过）：「audiobook.tinyseven.cc」里含
+  「book.tinyseven.cc」，按子串判会把 ABS 的服务卡认成 Calibre-Web，点进去跑到
+  book 域去了。现在统一按 `hostname` 判断，并且**落点要跟 token 所在的那个域一致**
+  （ABS 的 token 在 deck 域 → ABS 落在 deck 域的 `/audiobookshelf/`）。
