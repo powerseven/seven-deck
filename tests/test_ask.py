@@ -60,7 +60,7 @@ def _fake_search(hits):
 
 
 def test_ask_read_intent_uses_snapshot(monkeypatch):
-    async def fake_snapshot(force=False):
+    async def fake_snapshot(force=False, binding=None):
         return {
             "brief": {
                 "headline": "4 / 4 个数据源在线",
@@ -84,8 +84,8 @@ def test_ask_read_intent_uses_snapshot(monkeypatch):
 def test_ask_write_intent_only_previews(monkeypatch):
     calls = []
 
-    async def fake_mark(item_id, watched, apply=False):
-        calls.append((item_id, watched, apply))
+    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor=""):
+        calls.append((item_id, watched, apply, emby_user, actor))
         return {
             "ok": True,
             "applied": apply,
@@ -99,13 +99,13 @@ def test_ask_write_intent_only_previews(monkeypatch):
     monkeypatch.setattr(ask_mod, "mark_emby_watched", fake_mark)
 
     result = asyncio.run(ask_mod.ask_rules("把 黑客帝国 标记为已看"))
-    assert calls == [("37875", True, False)], "预览阶段不能真的写"
+    assert calls == [("37875", True, False, None, "")], "预览阶段不能真的写"
     assert result["pending"], "应该给出一个确认令牌"
     assert "确认要改吗" in result["reply"]
 
     # 确认后才写
     confirmed = asyncio.run(ask_mod.confirm(result["pending"]))
-    assert calls[-1] == ("37875", True, True)
+    assert calls[-1] == ("37875", True, True, None, "")
     assert confirmed["ok"] is True
     assert "改好了" in confirmed["reply"]
 
@@ -139,10 +139,10 @@ def test_ask_endpoint_needs_token(monkeypatch):
         ).status_code == 200
 
 
-def test_ask_endpoint_absent_without_token():
+def test_ask_endpoint_requires_login_or_token():
     client = TestClient(create_app(mcp_token=""))
     with client:
-        assert client.post("/api/ask", json={"text": "hi"}).status_code == 404
+        assert client.post("/api/ask", json={"text": "hi"}).status_code == 401
 
 
 # ── LLM 那一路 ──────────────────────────────────────────────────────────
@@ -177,7 +177,7 @@ class _FakeServer:
 
 
 def test_dispatcher_uses_rules_when_llm_disabled(monkeypatch):
-    async def fake_snapshot(force=False):
+    async def fake_snapshot(force=False, binding=None):
         return {
             "brief": {"headline": "4 / 4 个数据源在线", "lead": "", "items": [], "degraded": []},
             "resume": [],
@@ -214,7 +214,7 @@ def test_known_intent_skips_llm(monkeypatch):
         called.append(1)
         return {"choices": [{"message": {"content": "不该走到这"}}]}
 
-    async def fake_snapshot(force=False):
+    async def fake_snapshot(force=False, binding=None):
         return {
             "brief": {"headline": "4 / 4 个数据源在线", "lead": "", "items": [], "degraded": []},
             "resume": [],
@@ -231,10 +231,19 @@ def test_known_intent_skips_llm(monkeypatch):
 
 
 def test_llm_path_runs_tool_then_answers(monkeypatch):
+    from seven_deck import mcp_tools
+
     server = _FakeServer({"get_brief": {"ok": True, "headline": "4 / 4 个数据源在线"}})
     monkeypatch.setattr(ask_mod, "build_mcp_server", lambda: server)
 
     calls = []
+    tool_calls: list[tuple[str, dict]] = []
+
+    async def fake_brief(force_refresh=False, binding=None):
+        tool_calls.append(("get_brief", binding))
+        return {"ok": True, "headline": "4 / 4 个数据源在线"}
+
+    monkeypatch.setattr(mcp_tools, "tool_get_brief", fake_brief)
 
     async def fake_chat(messages, tools=None, timeout=90.0):
         calls.append(messages)
@@ -263,14 +272,14 @@ def test_llm_path_runs_tool_then_answers(monkeypatch):
 
     result = asyncio.run(ask_mod.ask_llm("NAS 怎么样？"))
     assert result["reply"] == "一切正常。"
-    assert server.calls == [("get_brief", {})]
+    assert tool_calls == [("get_brief", None)]
 
 
 def test_llm_write_tool_only_previews(monkeypatch):
     """模型调写工具时，也只能拿到预览 + 待确认令牌，不能直接写。"""
     applied = []
 
-    async def fake_mark(item_id, watched, apply=False):
+    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor=""):
         applied.append((item_id, watched, apply))
         return {
             "ok": True,
@@ -280,9 +289,11 @@ def test_llm_write_tool_only_previews(monkeypatch):
             "item": {"id": item_id, "name": "黑客帝国3"},
         }
 
+    from seven_deck import mcp_tools
+
     server = _FakeServer()
     monkeypatch.setattr(ask_mod, "build_mcp_server", lambda: server)
-    monkeypatch.setattr(ask_mod, "mark_emby_watched", fake_mark)
+    monkeypatch.setattr(mcp_tools, "mark_emby_watched", fake_mark)
 
     async def fake_chat(messages, tools=None, timeout=90.0):
         if len(messages) == 2:

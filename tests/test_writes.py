@@ -78,7 +78,7 @@ def fake_adapters(monkeypatch, tmp_path):
     """把真实适配器换成假的，并让审计日志写到临时目录。"""
     emby = _FakeEmby()
     qb = _FakeQB()
-    monkeypatch.setattr(writes, "EmbyAdapter", lambda st: emby)
+    monkeypatch.setattr(writes, "EmbyAdapter", lambda st, overrides=None: emby)
     monkeypatch.setattr(writes, "QBittorrentAdapter", lambda st: qb)
     monkeypatch.setenv("DECK_DATA_DIR", str(tmp_path))
     return emby, qb

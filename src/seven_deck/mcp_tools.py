@@ -54,17 +54,140 @@ Seven's Deck 是 NAS 的驾驶舱。读工具不会改动任何服务；写工�
 - 需要一次拿全量 → get_deck
 """
 
+#: `binding` / `emby_user` / `actor` 是页面上「当前登录的人」的上下文，
+#: 只在页面这条路生效；MCP 协议入口不会传它们（MCP 永远是管理员缺省视角，decisions/0011）。
+Binding = dict[str, str] | None
+
 
 def _failure(exc: Exception) -> dict[str, Any]:
     return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
 
 
+# ── 工具实现（模块层） ──────────────────────────────────────────────────
+# 这里是唯一实现。MCP 注册（build_mcp_server）和页面提问（ask.py 里那条 LLM 路）
+# 都调这一层，保证「两边看到的工具只有一份」。
+
+async def tool_get_brief(force_refresh: bool = False, binding: Binding = None) -> dict[str, Any]:
+    try:
+        payload = await get_snapshot(force=force_refresh, binding=binding)
+    except Exception as exc:  # noqa: BLE001 - 工具层永远返回结构化结果
+        return _failure(exc)
+    brief = dict(payload["brief"])
+    brief["cached"] = payload["meta"]["cached"]
+    return {"ok": True, **brief}
+
+
+async def tool_list_resume(force_refresh: bool = False, binding: Binding = None) -> dict[str, Any]:
+    try:
+        payload = await get_snapshot(force=force_refresh, binding=binding)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+    items = payload["resume"]
+    return {"ok": True, "count": len(items), "items": items}
+
+
+async def tool_list_services(group: str | None = None) -> dict[str, Any]:
+    try:
+        cards = [c.to_dict() for c in load_services()]
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+    if group:
+        cards = [c for c in cards if c["group"] == group]
+    groups = sorted({c["group"] for c in cards})
+    return {"ok": True, "count": len(cards), "groups": groups, "services": cards}
+
+
+async def tool_check_health() -> dict[str, Any]:
+    try:
+        targets = health_targets()
+        up = await probe_health(settings, targets)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+    names = {c.id: c.name for c in load_services()}
+    online = sum(1 for value in up.values() if value)
+    return {
+        "ok": True,
+        "summary": f"{online} / {len(up)} 在线" if up else "未配置可探测的服务",
+        "up": {names.get(sid, sid): value for sid, value in up.items()},
+    }
+
+
+async def tool_search_library(
+    query: str, limit: int = 10, source: str | None = None
+) -> dict[str, Any]:
+    try:
+        return await search_all(query, limit=limit, source=source)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_set_emby_progress(
+    item_id: str, position_sec: float, apply: bool = False, binding: Binding = None, actor: str = ""
+) -> dict[str, Any]:
+    try:
+        return await set_emby_progress(
+            item_id, position_sec, apply=apply,
+            emby_user=(binding or {}).get("emby") or None, actor=actor,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_mark_emby_watched(
+    item_id: str, watched: bool, apply: bool = False, binding: Binding = None, actor: str = ""
+) -> dict[str, Any]:
+    try:
+        return await mark_emby_watched(
+            item_id, watched, apply=apply,
+            emby_user=(binding or {}).get("emby") or None, actor=actor,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_mark_emby_favorite(
+    item_id: str, favorite: bool, apply: bool = False, binding: Binding = None, actor: str = ""
+) -> dict[str, Any]:
+    try:
+        return await mark_emby_favorite(
+            item_id, favorite, apply=apply,
+            emby_user=(binding or {}).get("emby") or None, actor=actor,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_set_torrent_paused(
+    torrent_hash: str, paused: bool, apply: bool = False, actor: str = ""
+) -> dict[str, Any]:
+    try:
+        return await set_torrent_paused(torrent_hash, paused, apply=apply, actor=actor)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_recent_writes(limit: int = 20) -> dict[str, Any]:
+    rows = recent_write_log(limit=max(1, min(limit, 100)))
+    return {"ok": True, "count": len(rows), "writes": rows}
+
+
+async def tool_get_deck(force_refresh: bool = False, binding: Binding = None) -> dict[str, Any]:
+    try:
+        payload = await get_snapshot(force=force_refresh, binding=binding)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+    return {"ok": True, **payload}
+
+
+# ── MCP 包装：把模块层实现按 MCP 协议暴露出来：只在协议入口做转写，不重复实现。
+
+
 def build_mcp_server() -> MCPServer:
-    """构造只读 MCP 服务。HTTP 与 stdio 两种入口共用这一份工具定义。"""
+    """构造 MCP 服务。实现都在上面的 tool_* 函数里，这里只负责注册。"""
     server: MCPServer = MCPServer(
         name="seven-deck",
         title="Seven's Deck",
-        version="0.2.0",
+        version="0.3.0",
         instructions=INSTRUCTIONS,
     )
 
@@ -78,13 +201,7 @@ def build_mcp_server() -> MCPServer:
         annotations=READ_ONLY,
     )
     async def get_brief(force_refresh: bool = False) -> dict[str, Any]:
-        try:
-            payload = await get_snapshot(force=force_refresh)
-        except Exception as exc:  # noqa: BLE001 - 工具层永远返回结构化结果
-            return _failure(exc)
-        brief = dict(payload["brief"])
-        brief["cached"] = payload["meta"]["cached"]
-        return {"ok": True, **brief}
+        return await tool_get_brief(force_refresh=force_refresh, binding=None)
 
     @server.tool(
         name="list_resume",
@@ -97,12 +214,7 @@ def build_mcp_server() -> MCPServer:
         annotations=READ_ONLY,
     )
     async def list_resume(force_refresh: bool = False) -> dict[str, Any]:
-        try:
-            payload = await get_snapshot(force=force_refresh)
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
-        items = payload["resume"]
-        return {"ok": True, "count": len(items), "items": items}
+        return await tool_list_resume(force_refresh=force_refresh, binding=None)
 
     @server.tool(
         name="list_services",
@@ -115,14 +227,7 @@ def build_mcp_server() -> MCPServer:
         annotations=READ_ONLY,
     )
     async def list_services(group: str | None = None) -> dict[str, Any]:
-        try:
-            cards = [c.to_dict() for c in load_services()]
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
-        if group:
-            cards = [c for c in cards if c["group"] == group]
-        groups = sorted({c["group"] for c in cards})
-        return {"ok": True, "count": len(cards), "groups": groups, "services": cards}
+        return await tool_list_services(group=group)
 
     @server.tool(
         name="check_health",
@@ -135,18 +240,7 @@ def build_mcp_server() -> MCPServer:
         annotations=READ_ONLY,
     )
     async def check_health() -> dict[str, Any]:
-        try:
-            targets = health_targets()
-            up = await probe_health(settings, targets)
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
-        names = {c.id: c.name for c in load_services()}
-        online = sum(1 for value in up.values() if value)
-        return {
-            "ok": True,
-            "summary": f"{online} / {len(up)} 在线" if up else "未配置可探测的服务",
-            "up": {names.get(sid, sid): value for sid, value in up.items()},
-        }
+        return await tool_check_health()
 
     @server.tool(
         name="search_library",
@@ -162,10 +256,7 @@ def build_mcp_server() -> MCPServer:
     async def search_library(
         query: str, limit: int = 10, source: str | None = None
     ) -> dict[str, Any]:
-        try:
-            return await search_all(query, limit=limit, source=source)
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
+        return await tool_search_library(query, limit=limit, source=source)
 
     @server.tool(
         name="set_emby_progress",
@@ -181,10 +272,7 @@ def build_mcp_server() -> MCPServer:
     async def set_emby_progress_tool(
         item_id: str, position_sec: float, apply: bool = False
     ) -> dict[str, Any]:
-        try:
-            return await set_emby_progress(item_id, position_sec, apply=apply)
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
+        return await tool_set_emby_progress(item_id, position_sec, apply=apply)
 
     @server.tool(
         name="mark_emby_watched",
@@ -198,10 +286,7 @@ def build_mcp_server() -> MCPServer:
     async def mark_emby_watched_tool(
         item_id: str, watched: bool, apply: bool = False
     ) -> dict[str, Any]:
-        try:
-            return await mark_emby_watched(item_id, watched, apply=apply)
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
+        return await tool_mark_emby_watched(item_id, watched, apply=apply)
 
     @server.tool(
         name="mark_emby_favorite",
@@ -215,10 +300,7 @@ def build_mcp_server() -> MCPServer:
     async def mark_emby_favorite_tool(
         item_id: str, favorite: bool, apply: bool = False
     ) -> dict[str, Any]:
-        try:
-            return await mark_emby_favorite(item_id, favorite, apply=apply)
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
+        return await tool_mark_emby_favorite(item_id, favorite, apply=apply)
 
     @server.tool(
         name="set_torrent_paused",
@@ -233,10 +315,7 @@ def build_mcp_server() -> MCPServer:
     async def set_torrent_paused_tool(
         torrent_hash: str, paused: bool, apply: bool = False
     ) -> dict[str, Any]:
-        try:
-            return await set_torrent_paused(torrent_hash, paused, apply=apply)
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
+        return await tool_set_torrent_paused(torrent_hash, paused, apply=apply)
 
     @server.tool(
         name="recent_writes",
@@ -245,8 +324,7 @@ def build_mcp_server() -> MCPServer:
         annotations=READ_ONLY,
     )
     async def recent_writes(limit: int = 20) -> dict[str, Any]:
-        rows = recent_write_log(limit=max(1, min(limit, 100)))
-        return {"ok": True, "count": len(rows), "writes": rows}
+        return await tool_recent_writes(limit=limit)
 
     @server.tool(
         name="get_deck",
@@ -258,10 +336,6 @@ def build_mcp_server() -> MCPServer:
         annotations=READ_ONLY,
     )
     async def get_deck(force_refresh: bool = False) -> dict[str, Any]:
-        try:
-            payload = await get_snapshot(force=force_refresh)
-        except Exception as exc:  # noqa: BLE001
-            return _failure(exc)
-        return {"ok": True, **payload}
+        return await tool_get_deck(force_refresh=force_refresh, binding=None)
 
     return server

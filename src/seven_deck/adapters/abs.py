@@ -87,7 +87,8 @@ class AbsAdapter(Adapter):
 
     async def run(self) -> AdapterResult:
         st = self.st
-        if not (st.abs_url and st.abs_key and st.abs_user):
+        user_id = self.user_id("abs", st.abs_user)
+        if not (st.abs_url and st.abs_key and user_id):
             return self.down("未配置 ABS_URL / ABS_API_KEY / ABS_USER_ID")
 
         headers = {"Authorization": f"Bearer {st.abs_key}"}
@@ -97,7 +98,7 @@ class AbsAdapter(Adapter):
             async with make_client(st) as client:
                 # 唯一能读到「真人」进度的入口：/api/users/{id}
                 user = await get_retry(
-                    client, f"{st.abs_url}/api/users/{st.abs_user}", headers=headers
+                    client, f"{st.abs_url}/api/users/{user_id}", headers=headers
                 )
                 user.raise_for_status()
                 raw = user.json().get("mediaProgress") or []
@@ -153,7 +154,7 @@ class AbsAdapter(Adapter):
                                 svc="Audiobookshelf",
                                 severity="info",
                                 text=f"{len(deduped)} 个内容停在半途，最近一次是 {days} 天前",
-                                evidence=f"users/{st.abs_user[:8]} mediaProgress.lastUpdate",
+                                evidence=f"users/{user_id[:8]} mediaProgress.lastUpdate",
                             )
                         )
                 else:
@@ -171,6 +172,32 @@ class AbsAdapter(Adapter):
         return AdapterResult(
             name=self.name, ok=True, items=items, signals=signals, in_progress=len(deduped)
         )
+
+    # ── 管理端：列出服务器上的账号（decisions/0011，给页面分配绑定时用） ──
+
+    async def list_server_users(self) -> list[dict]:
+        """Audiobookshelf 上的所有账号。用管理员的 key 拉清单，返回 id + 用户名。"""
+        st = self.st
+        if not (st.abs_url and st.abs_key):
+            return []
+        try:
+            async with make_client(st) as client:
+                resp = await get_retry(
+                    client,
+                    f"{st.abs_url}/api/users",
+                    headers={"Authorization": f"Bearer {st.abs_key}"},
+                )
+                resp.raise_for_status()
+                rows = resp.json().get("users") or resp.json()
+        except Exception:  # noqa: BLE001
+            return []
+        if not isinstance(rows, list):
+            return []
+        return [
+            {"id": u.get("id") or "", "name": u.get("username") or ""}
+            for u in rows
+            if isinstance(u, dict) and u.get("id")
+        ]
 
     async def search(self, query: str, limit: int = 10) -> list[SearchHit]:
         """ABS 的搜索是「按库」做的：每个 library 各查一次 `?q=`（recon/audiobookshelf.md §7）。"""

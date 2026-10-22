@@ -126,14 +126,15 @@ class EmbyAdapter(Adapter):
 
     async def run(self) -> AdapterResult:
         st = self.st
-        if not (st.emby_url and st.emby_key and st.emby_user):
+        user_id = self.user_id("emby", st.emby_user)
+        if not (st.emby_url and st.emby_key and user_id):
             return self.down("未配置 EMBY_URL / EMBY_API_KEY / EMBY_USER_ID")
 
         items: list[ResumeItem] = []
         signals: list[Signal] = []
         try:
             async with make_client(st) as client:
-                base = f"{st.emby_url}/Users/{st.emby_user}/Items/Resume"
+                base = f"{st.emby_url}/Users/{user_id}/Items/Resume"
 
                 # 两个查询各司其职，不能合并：MediaTypes=Video 是 Emby 自己折叠过的
                 # 「每剧一张」列表（实测 24 条），而 Video,Audio 混查会给出 30 条视频，
@@ -204,7 +205,7 @@ class EmbyAdapter(Adapter):
         if not (st.emby_url and st.emby_key):
             return []
         base = (
-            f"{st.emby_url}/Users/{st.emby_user}/Items" if st.emby_user else f"{st.emby_url}/Items"
+            f"{st.emby_url}/Users/{self.user_id('emby', st.emby_user)}/Items" if st.emby_user else f"{st.emby_url}/Items"
         )
         try:
             async with make_client(st) as client:
@@ -242,16 +243,41 @@ class EmbyAdapter(Adapter):
     # POST /Users/{uid}/PlayedItems/{id}（+ /Delete）、
     # POST /Users/{uid}/FavoriteItems/{id}（+ /Delete）。
 
+    # ── 管理端：列出服务器上的账号（decisions/0011，给页面分配绑定时用） ──
+
+    async def list_server_users(self) -> list[dict]:
+        """Emby 服务器上的所有账号。用管理员的 api_key 拉清单，返回 id + 姓名。"""
+        st = self.st
+        if not (st.emby_url and st.emby_key):
+            return []
+        try:
+            async with make_client(st) as client:
+                resp = await get_retry(
+                    client, f"{st.emby_url}/Users", params={"api_key": st.emby_key}
+                )
+                resp.raise_for_status()
+                rows = resp.json()
+        except Exception:  # noqa: BLE001 - 管理页面读不到清单就显示空，别报错整页
+            return []
+        if not isinstance(rows, list):
+            return []
+        return [
+            {"id": u.get("Id") or "", "name": u.get("Name") or ""}
+            for u in rows
+            if isinstance(u, dict) and u.get("Id")
+        ]
+
     async def get_user_data(self, item_id: str) -> dict:
         """读条目当前状态：播放位置、是否已看、是否收藏。预览与写后核对都用它。"""
         st = self.st
-        if not (st.emby_url and st.emby_key and st.emby_user):
+        user_id = self.user_id("emby", st.emby_user)
+        if not (st.emby_url and st.emby_key and user_id):
             raise WriteError("未配置 EMBY_URL / EMBY_API_KEY / EMBY_USER_ID")
         try:
             async with make_client(st) as client:
                 resp = await get_retry(
                     client,
-                    f"{st.emby_url}/Users/{st.emby_user}/Items/{item_id}",
+                    f"{st.emby_url}/Users/{user_id}/Items/{item_id}",
                     params={"api_key": st.emby_key},
                 )
                 resp.raise_for_status()
@@ -279,13 +305,14 @@ class EmbyAdapter(Adapter):
     ) -> None:
         """把播放位置设成绝对值。重复执行结果一样，所以可以安全重试。"""
         st = self.st
+        user_id = self.user_id("emby", st.emby_user)
         body: dict = {"PlaybackPositionTicks": int(round(position_sec * TICKS))}
         if watched is not None:
             body["Played"] = bool(watched)
         try:
             async with make_client(st) as client:
                 resp = await client.post(
-                    f"{st.emby_url}/Users/{st.emby_user}/Items/{item_id}/UserData",
+                    f"{st.emby_url}/Users/{user_id}/Items/{item_id}/UserData",
                     params={"api_key": st.emby_key},
                     json=body,
                 )
@@ -297,7 +324,7 @@ class EmbyAdapter(Adapter):
         """标记已看 / 未看。用 Emby 专用的 PlayedItems 路由，能同时处理播放日期。"""
         st = self.st
         suffix = "" if watched else "/Delete"
-        url = f"{st.emby_url}/Users/{st.emby_user}/PlayedItems/{item_id}{suffix}"
+        url = f"{st.emby_url}/Users/{self.user_id('emby', st.emby_user)}/PlayedItems/{item_id}{suffix}"
         try:
             async with make_client(st) as client:
                 resp = await client.post(url, params={"api_key": st.emby_key})
@@ -309,7 +336,7 @@ class EmbyAdapter(Adapter):
         """收藏 / 取消收藏。"""
         st = self.st
         suffix = "" if favorite else "/Delete"
-        url = f"{st.emby_url}/Users/{st.emby_user}/FavoriteItems/{item_id}{suffix}"
+        url = f"{st.emby_url}/Users/{self.user_id('emby', st.emby_user)}/FavoriteItems/{item_id}{suffix}"
         try:
             async with make_client(st) as client:
                 resp = await client.post(url, params={"api_key": st.emby_key})

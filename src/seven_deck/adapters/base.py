@@ -48,12 +48,21 @@ class WriteError(RuntimeError):
 
 
 class Adapter:
-    """所有适配器的基类。子类只做「拉取 + 统一格式」，异常自己吞掉（见 AGENTS.md 硬规则 3）。"""
+    """所有适配器的基类。子类只做「拉取 + 统一格式」，异常自己吞掉（见 AGENTS.md 硬规则 3）。
+
+    `overrides` 可以传某个人的应用用户 id（如 `{"emby": "<id>"}`），
+    让这次拉取对准这个人的账号；不传就是 `.env` 里配置的缺省账号（decisions/0011）。
+    """
 
     name: str = "base"
 
-    def __init__(self, st: Settings) -> None:
+    def __init__(self, st: Settings, overrides: dict[str, str] | None = None) -> None:
         self.st = st
+        self.overrides = overrides or {}
+
+    def user_id(self, service: str, fallback: str) -> str:
+        """这类内容该对准谁：绑定了谁就用谁，否则用配置里的缺省账号。"""
+        return self.overrides.get(service) or fallback
 
     async def run(self) -> AdapterResult:  # pragma: no cover - 由子类实现
         raise NotImplementedError

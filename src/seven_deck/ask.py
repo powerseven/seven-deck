@@ -43,9 +43,16 @@ _pending: dict[str, dict[str, Any]] = {}
 
 # ── 待确认的写操作 ──────────────────────────────────────────────────────
 
-def _store_pending(tool: str, args: dict[str, Any], summary: str) -> str:
+def _store_pending(tool: str, args: dict[str, Any], summary: str, user: str = "", binding: dict[str, str] | None = None) -> str:
     token = uuid.uuid4().hex[:12]
-    _pending[token] = {"tool": tool, "args": args, "summary": summary, "ts": time.time()}
+    _pending[token] = {
+        "tool": tool,
+        "args": args,
+        "summary": summary,
+        "ts": time.time(),
+        "user": user,
+        "binding": dict(binding or {}),
+    }
     return token
 
 
@@ -185,8 +192,8 @@ async def _resolve_emby_item(target: str) -> tuple[list[dict[str, Any]], str | N
 
 # ── 各意图的执行 ────────────────────────────────────────────────────────
 
-async def _reply_brief() -> str:
-    payload = await get_snapshot()
+async def _reply_brief(binding: dict[str, str] | None = None) -> str:
+    payload = await get_snapshot(binding=binding)
     b = payload["brief"]
     lines = [f"{b['headline']}。{b['lead']}"]
     for item in b["items"][:4]:
@@ -196,8 +203,8 @@ async def _reply_brief() -> str:
     return "\n".join(lines)
 
 
-async def _reply_resume() -> str:
-    payload = await get_snapshot()
+async def _reply_resume(binding: dict[str, str] | None = None) -> str:
+    payload = await get_snapshot(binding=binding)
     items = payload["resume"]
     if not items:
         return "现在没有停在半途的内容。"
@@ -254,17 +261,21 @@ async def _reply_search(query: str) -> str:
     return "\n".join(lines)
 
 
-async def _preview_write(tool: str, args: dict[str, Any], summary: str) -> dict[str, Any]:
-    """只做预览，并生成一次性确认令牌。"""
+async def _preview_write(
+    tool: str, args: dict[str, Any], summary: str,
+    binding: dict[str, str] | None = None, actor: str = "",
+) -> dict[str, Any]:
+    """只做预览，并生成一次性确认令牌。带上「当前是谁」（写谁的应用账号）。"""
+    emby_user = (binding or {}).get("emby") or None
     if tool == "mark_emby_watched":
-        result = await mark_emby_watched(args["item_id"], args["watched"], apply=False)
+        result = await mark_emby_watched(args["item_id"], args["watched"], apply=False, emby_user=emby_user, actor=actor)
     elif tool == "mark_emby_favorite":
-        result = await mark_emby_favorite(args["item_id"], args["favorite"], apply=False)
+        result = await mark_emby_favorite(args["item_id"], args["favorite"], apply=False, emby_user=emby_user, actor=actor)
     elif tool == "set_emby_progress":
-        result = await set_emby_progress(args["item_id"], args["seconds"], apply=False)
+        result = await set_emby_progress(args["item_id"], args["seconds"], apply=False, emby_user=emby_user, actor=actor)
     else:
         raise ValueError(f"未知的写操作：{tool}")
-    token = _store_pending(tool, args, summary)
+    token = _store_pending(tool, args, summary, user=actor, binding=binding)
     return {"preview": result, "pending": token, "summary": summary}
 
 
@@ -293,38 +304,45 @@ HELP = (
 )
 
 
-async def ask(text: str) -> dict[str, Any]:
+async def ask(
+    text: str, binding: dict[str, str] | None = None, user_name: str = ""
+) -> dict[str, Any]:
     """页面提问的总入口。
 
     **规则优先**：常见说法（状态/继续/搜索/标记已看…）直接走规则，0.2 秒就回；
     规则认不出的说法才交给 LLM（慢几秒，但自由）。
     LLM 挂了照样退回规则层，**页面永远有答案**。
+
+    `binding` / `user_name`：当前登录的人绑定的应用账号和姓名，
+    决定「他的进度」「写到他的账号」「留痕写谁的名字」。
     """
     intent = parse_intent(text)
     if intent["kind"] not in ("unknown", "empty"):
-        return await ask_rules(text)
+        return await ask_rules(text, binding, user_name)
 
     if llm_enabled():
         try:
-            return await ask_llm(text)
+            return await ask_llm(text, binding, user_name)
         except LLMError as exc:
-            fallback = await ask_rules(text)
+            fallback = await ask_rules(text, binding, user_name)
             return {
                 "ok": True,
                 "reply": f"（AI 暂时用不了：{exc}）\n{fallback['reply']}",
                 "pending": fallback.get("pending"),
             }
         except Exception as exc:  # noqa: BLE001 - LLM 的任何毛病都不该影响页面
-            fallback = await ask_rules(text)
+            fallback = await ask_rules(text, binding, user_name)
             return {
                 "ok": True,
                 "reply": f"（AI 出了点问题：{type(exc).__name__}: {exc}）\n{fallback['reply']}",
                 "pending": fallback.get("pending"),
             }
-    return await ask_rules(text)
+    return await ask_rules(text, binding, user_name)
 
 
-async def ask_rules(text: str) -> dict[str, Any]:
+async def ask_rules(
+    text: str, binding: dict[str, str] | None = None, user_name: str = ""
+) -> dict[str, Any]:
     """规则路由：认意图 → 调工具。认不出就直说。"""
     intent = parse_intent(text)
     kind = intent["kind"]
@@ -336,9 +354,9 @@ async def ask_rules(text: str) -> dict[str, Any]:
         return {"ok": True, "reply": f"没听懂「{intent['text']}」。\n\n{HELP}", "pending": None}
 
     if kind == "brief":
-        return {"ok": True, "reply": await _reply_brief(), "pending": None}
+        return {"ok": True, "reply": await _reply_brief(binding), "pending": None}
     if kind == "resume":
-        return {"ok": True, "reply": await _reply_resume(), "pending": None}
+        return {"ok": True, "reply": await _reply_resume(binding), "pending": None}
     if kind == "services":
         return {"ok": True, "reply": await _reply_services(), "pending": None}
     if kind == "health":
@@ -375,7 +393,7 @@ async def ask_rules(text: str) -> dict[str, Any]:
             tool, args = "set_emby_progress", {"item_id": item_id, "seconds": intent["seconds"]}
             summary = f"把《{hit['title']}》的进度设到 {intent['seconds']:.0f} 秒"
 
-        out = await _preview_write(tool, args, summary)
+        out = await _preview_write(tool, args, summary, binding=binding, actor=user_name)
         preview = out["preview"]
         reply = f"{summary}\n{_describe(preview['before'], preview['after'])}\n\n确认要改吗？"
         return {"ok": True, "reply": reply, "pending": out["pending"], "summary": summary}
@@ -400,6 +418,7 @@ async def ask_rules(text: str) -> dict[str, Any]:
             "set_torrent_paused",
             {"torrent_hash": row["hash"], "paused": intent["paused"]},
             f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》",
+            user=user_name,
         )
         reply = f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》\n状态：{result['before']['state']} → {result['after']['state']}\n\n确认要改吗？"
         return {"ok": True, "reply": reply, "pending": token}
@@ -438,21 +457,28 @@ async def _preview_torrent(torrent_hash: str, paused: bool) -> dict[str, Any]:
     return await set_torrent_paused(torrent_hash, paused, apply=False)
 
 
-async def confirm(token: str) -> dict[str, Any]:
-    """执行一条待确认的写操作。令牌一次性。"""
+async def confirm(token: str, user_name: str = "") -> dict[str, Any]:
+    """执行一条待确认的写操作。令牌一次性，而且**谁发起谁确认**。"""
     item = _take_pending(token)
     if not item:
         return {"ok": False, "reply": "这个确认已经过期或用过了，重新说一句吧。"}
+    if item.get("user") and user_name and item["user"] != user_name:
+        return {
+            "ok": False,
+            "reply": f"这条操作是「{item['user']}」发起的，只有他能确认。让他自己点头，或者重新说一遍。",
+        }
 
     tool, args = item["tool"], item["args"]
+    binding = item.get("binding") or {}
+    emby_user = binding.get("emby") or None
     if tool == "mark_emby_watched":
-        result = await mark_emby_watched(args["item_id"], args["watched"], apply=True)
+        result = await mark_emby_watched(args["item_id"], args["watched"], apply=True, emby_user=emby_user, actor=item.get("user", ""))
     elif tool == "mark_emby_favorite":
-        result = await mark_emby_favorite(args["item_id"], args["favorite"], apply=True)
+        result = await mark_emby_favorite(args["item_id"], args["favorite"], apply=True, emby_user=emby_user, actor=item.get("user", ""))
     elif tool == "set_emby_progress":
-        result = await set_emby_progress(args["item_id"], args["seconds"], apply=True)
+        result = await set_emby_progress(args["item_id"], args["seconds"], apply=True, emby_user=emby_user, actor=item.get("user", ""))
     elif tool == "set_torrent_paused":
-        result = await set_torrent_paused(args["torrent_hash"], args["paused"], apply=True)
+        result = await set_torrent_paused(args["torrent_hash"], args["paused"], apply=True, actor=item.get("user", ""))
     else:
         return {"ok": False, "reply": f"未知的写操作：{tool}"}
 
@@ -521,45 +547,76 @@ def _write_summary(tool: str, args: dict[str, Any], preview: dict[str, Any]) -> 
     return tool
 
 
-async def _run_tool(server: Any, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
-    """跑一个工具。写工具**只做预览**，并生成待确认令牌。"""
+async def _run_tool(
+    server: Any, name: str, args: dict[str, Any],
+    binding: dict[str, str] | None = None, actor: str = "",
+) -> tuple[dict[str, Any], str | None]:
+    """跑一个工具。写工具**只做预览**，并生成待确认令牌（谁发起、记谁的名字）。
+
+    实现直接调 mcp_tools 的模块层函数——MCP 协议入口和页面走的是同一份代码，
+    只是页面上多传了「当前是谁」，让读的是他的进度、写的是他的账号。
+    """
+    from . import mcp_tools
+
     if name in WRITE_TOOLS:
         forced = dict(args)
         forced["apply"] = False
         if name == "set_emby_progress":
             forced.setdefault("position_sec", 0)
-            preview = await set_emby_progress(
-                str(forced.get("item_id", "")), float(forced["position_sec"]), apply=False
+            preview = await mcp_tools.tool_set_emby_progress(
+                str(forced.get("item_id", "")), float(forced["position_sec"]),
+                apply=False, binding=binding, actor=actor,
             )
         elif name == "mark_emby_watched":
-            preview = await mark_emby_watched(
-                str(forced.get("item_id", "")), bool(forced.get("watched")), apply=False
+            preview = await mcp_tools.tool_mark_emby_watched(
+                str(forced.get("item_id", "")), bool(forced.get("watched")),
+                apply=False, binding=binding, actor=actor,
             )
         elif name == "mark_emby_favorite":
-            preview = await mark_emby_favorite(
-                str(forced.get("item_id", "")), bool(forced.get("favorite")), apply=False
+            preview = await mcp_tools.tool_mark_emby_favorite(
+                str(forced.get("item_id", "")), bool(forced.get("favorite")),
+                apply=False, binding=binding, actor=actor,
             )
         else:
-            preview = await set_torrent_paused(
-                str(forced.get("torrent_hash", "")), bool(forced.get("paused")), apply=False
+            preview = await mcp_tools.tool_set_torrent_paused(
+                str(forced.get("torrent_hash", "")), bool(forced.get("paused")),
+                apply=False, actor=actor,
             )
         summary = _write_summary(name, forced, preview)
-        token = _store_pending(name, forced, summary)
+        token = _store_pending(name, forced, summary, user=actor, binding=binding)
         result = dict(preview)
         result["note"] = "这只是预览。请用户在页面上点「确认执行」，才会真的写入。"
         return result, token
 
-    try:
-        call = await server.call_tool(name, args)
-    except Exception as exc:  # noqa: BLE001 - 工具报错要喂回模型让它自己纠正
-        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}, None
-    data = call.structured_content
-    if data is None:
-        data = {"ok": not call.is_error, "text": str(call.content)[:2000]}
-    return data, None
+    # 读工具：按名字分派到同一份实现
+    if name == "get_brief":
+        return await mcp_tools.tool_get_brief(force_refresh=bool(args.get("force_refresh")), binding=binding), None
+    if name in ("list_resume", "get_resume"):
+        return await mcp_tools.tool_list_resume(force_refresh=bool(args.get("force_refresh")), binding=binding), None
+    if name == "get_deck":
+        return await mcp_tools.tool_get_deck(force_refresh=bool(args.get("force_refresh")), binding=binding), None
+    if name == "list_services":
+        return await mcp_tools.tool_list_services(group=args.get("group")), None
+    if name == "check_health":
+        return await mcp_tools.tool_check_health(), None
+    if name == "search_library":
+        return (
+            await mcp_tools.tool_search_library(
+                str(args.get("query", "")),
+                limit=int(args.get("limit", 10) or 10),
+                source=args.get("source"),
+            ),
+            None,
+        )
+    if name == "recent_writes":
+        return await mcp_tools.tool_recent_writes(limit=int(args.get("limit", 20) or 20)), None
+
+    return {"ok": False, "error": f"未知的工具：{name}"}, None
 
 
-async def ask_llm(text: str) -> dict[str, Any]:
+async def ask_llm(
+    text: str, binding: dict[str, str] | None = None, user_name: str = ""
+) -> dict[str, Any]:
     """让模型自己决定调哪些工具。写操作仍然要人点头。"""
     server = build_mcp_server()
     tools = _openai_tools(await server.list_tools())
@@ -596,7 +653,13 @@ async def ask_llm(text: str) -> dict[str, Any]:
         # 模型一次可能点好几个工具，并发跑，别一个一个等
         results = await asyncio.gather(
             *(
-                _run_tool(server, (call.get("function") or {}).get("name") or "", _args(call))
+                _run_tool(
+                    server,
+                    (call.get("function") or {}).get("name") or "",
+                    _args(call),
+                    binding=binding,
+                    actor=user_name,
+                )
                 for call in calls
             )
         )

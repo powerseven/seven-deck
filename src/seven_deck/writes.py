@@ -51,9 +51,11 @@ def _preview(tool: str, before: dict[str, Any], after: dict[str, Any], item: dic
     return out
 
 
-async def set_emby_progress(item_id: str, position_sec: float, apply: bool = False) -> dict[str, Any]:
-    """把播放位置设成第几秒。"""
-    adapter = EmbyAdapter(settings)
+async def set_emby_progress(
+    item_id: str, position_sec: float, apply: bool = False, emby_user: str | None = None, actor: str = ""
+) -> dict[str, Any]:
+    """把播放位置设成第几秒。`emby_user` 传某个人的绑定账号，写的就是那个人的进度。"""
+    adapter = EmbyAdapter(settings, {"emby": emby_user} if emby_user else None)
     current = await adapter.get_user_data(item_id)
 
     if position_sec < 0:
@@ -80,6 +82,7 @@ async def set_emby_progress(item_id: str, position_sec: float, apply: bool = Fal
         "set_emby_progress",
         {"item_id": item_id, "position_sec": position_sec},
         {"position_sec": state["position_sec"], "played": state["played"]},
+        user=actor,
     )
     return {
         "ok": True,
@@ -91,9 +94,11 @@ async def set_emby_progress(item_id: str, position_sec: float, apply: bool = Fal
     }
 
 
-async def mark_emby_watched(item_id: str, watched: bool, apply: bool = False) -> dict[str, Any]:
-    """标记已看 / 未看。"""
-    adapter = EmbyAdapter(settings)
+async def mark_emby_watched(
+    item_id: str, watched: bool, apply: bool = False, emby_user: str | None = None, actor: str = ""
+) -> dict[str, Any]:
+    """标记已看 / 未看。`emby_user` 传某个人的绑定账号，写的就是那个人的进度。"""
+    adapter = EmbyAdapter(settings, {"emby": emby_user} if emby_user else None)
     current = await adapter.get_user_data(item_id)
 
     before = {"played": current["played"]}
@@ -108,7 +113,12 @@ async def mark_emby_watched(item_id: str, watched: bool, apply: bool = False) ->
     )
     if bool(state["played"]) != bool(watched):
         raise WriteError(f"写完复查不对：期望已看={watched}，实际已看={state['played']}")
-    record("mark_emby_watched", {"item_id": item_id, "watched": watched}, {"played": state["played"]})
+    record(
+        "mark_emby_watched",
+        {"item_id": item_id, "watched": watched},
+        {"played": state["played"]},
+        user=actor,
+    )
     return {
         "ok": True,
         "applied": True,
@@ -119,9 +129,11 @@ async def mark_emby_watched(item_id: str, watched: bool, apply: bool = False) ->
     }
 
 
-async def mark_emby_favorite(item_id: str, favorite: bool, apply: bool = False) -> dict[str, Any]:
-    """收藏 / 取消收藏。"""
-    adapter = EmbyAdapter(settings)
+async def mark_emby_favorite(
+    item_id: str, favorite: bool, apply: bool = False, emby_user: str | None = None, actor: str = ""
+) -> dict[str, Any]:
+    """收藏 / 取消收藏。`emby_user` 传某个人的绑定账号，写的就是那个人的进度。"""
+    adapter = EmbyAdapter(settings, {"emby": emby_user} if emby_user else None)
     current = await adapter.get_user_data(item_id)
 
     before = {"favorite": current["favorite"]}
@@ -136,7 +148,12 @@ async def mark_emby_favorite(item_id: str, favorite: bool, apply: bool = False) 
     )
     if bool(state["favorite"]) != bool(favorite):
         raise WriteError(f"写完复查不对：期望收藏={favorite}，实际收藏={state['favorite']}")
-    record("mark_emby_favorite", {"item_id": item_id, "favorite": favorite}, {"favorite": state["favorite"]})
+    record(
+        "mark_emby_favorite",
+        {"item_id": item_id, "favorite": favorite},
+        {"favorite": state["favorite"]},
+        user=actor,
+    )
     return {
         "ok": True,
         "applied": True,

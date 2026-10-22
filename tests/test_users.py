@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+from seven_deck import users
+from seven_deck.main import create_app
+
+
+def test_first_account_becomes_admin():
+    first = users.add_user("七七", "pass1234")
+    second = users.add_user("kiwi", "pass1234")
+    assert first["role"] == "admin"
+    assert second["role"] == "member"
+
+
+def test_password_hash_ring_roundtrip():
+    stored = users.hash_password("pass1234")
+    assert users.verify_password("pass1234", stored) is True
+    assert users.verify_password("bad", stored) is False
+    assert stored != users.hash_password("pass1234"), "同样的密码存两次，结果要不一样（有盐）"
+
+
+def test_login_and_session():
+    created = users.add_user("kiwi", "pass1234")
+    assert users.check_login("kiwi", "pass1234")["id"] == created["id"]
+    assert users.check_login("kiwi", "wrong") is None
+    assert users.check_login("nobody", "x") is None  # 没这个人
+
+    # cookie 走一个来回
+    value = users.make_session(created["id"])
+    assert users.from_request({users.COOKIE_NAME: value})["name"] == "kiwi"
+    assert users.from_request({users.COOKIE_NAME: "garbage"}) is None
+    assert users.from_request({}) is None
+
+
+def test_session_dies_when_user_deleted():
+    created = users.add_user("kiwi", "pass1234")
+    value = users.make_session(created["id"])
+    users.delete_user(created["id"])
+    assert users.from_request({users.COOKIE_NAME: value}) is None
+
+
+def test_binding_of_filters_empty():
+    admin = users.add_user("七七", "pass1234")
+    users.update_user(admin["id"], bindings={"emby": "abc", "abs": " ", "calibre": "zzz"})
+    user = users.find_user_by_id(admin["id"])
+    assert users.binding_of(users.public_view(user)) == {"emby": "abc"}
+
+
+def test_cannot_delete_last_admin():
+    admin = users.add_user("七七", "pass1234")
+    member = users.add_user("kiwi", "pass1234")
+    with pytest.raises(ValueError):
+        users.delete_user(admin["id"])  # 成员还在时，不能把唯一的管理员删了
+    assert users.delete_user(member["id"]) is True
+    assert users.count_users() == 1
+
+
+def test_login_api_and_deck_needs_session():
+    app = create_app(mcp_token="")
+    client = TestClient(app)
+    with client:
+        # 没人没登录：/api/deck 要登录
+        assert client.get("/api/deck").status_code == 401
+
+        # 第一次启用：直接创建管理员
+        resp = client.post("/api/login", json={"name": "七七", "password": "pass1234"})
+        assert resp.status_code == 200
+        assert resp.json()["user"]["role"] == "admin"
+        assert client.get("/api/deck").status_code == 200
+
+        # 登出后又进不去
+        client.post("/api/logout")
+        assert client.get("/api/deck").status_code == 401
+
+
+def test_login_wrong_password_rejected():
+    users.add_user("七七", "pass1234")
+    client = TestClient(create_app(mcp_token=""))
+    resp = client.post("/api/login", json={"name": "七七", "password": "nope"})
+    assert resp.status_code == 401
+
+
+def test_member_cannot_touch_admin_api():
+    users.add_user("七七", "pass1234")
+    client = TestClient(create_app(mcp_token=""))
+    with client:
+        client.post("/api/login", json={"name": "七七", "password": "pass1234"})
+        member = client.post("/api/users", json={"name": "kiwi", "password": "pass1234"}).json()["user"]
+
+        # 用 ano 客户端模拟成员登录
+        member_client = TestClient(create_app(mcp_token=""))
+        with member_client:
+            member_client.post("/api/login", json={"name": "kiwi", "password": "pass1234"})
+            assert member_client.get("/api/users").status_code == 403
+            assert member_client.post("/api/users", json={"name": "x", "password": "yyyy"}).status_code == 403
+            assert member_client.get("/api/service-users").status_code == 403
+
+
+def test_admin_assigns_binding_then_deck_uses_it():
+    """管理员把成员绑到某个 Emby 用户后，/api/deck 快照按那个人出。"""
+    users.add_user("七七", "pass1234")
+    client = TestClient(create_app(mcp_token=""))
+    with client:
+        client.post("/api/login", json={"name": "七七", "password": "pass1234"})
+        member = client.post("/api/users", json={"name": "kiwi", "password": "pass1234"}).json()["user"]
+        assert client.patch(
+            f"/api/users/{member['id']}", json={"bindings": {"emby": "e111"}}
+        ).status_code == 200
+
+    member_client = TestClient(create_app(mcp_token=""))
+    with member_client:
+        member_client.post("/api/login", json={"name": "kiwi", "password": "pass1234"})
+        data = member_client.get("/api/deck").json()
+        assert data["user"]["bindings"] == {"emby": "e111"}

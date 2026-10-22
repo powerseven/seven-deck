@@ -35,7 +35,7 @@ PAYLOAD = {
 
 
 def _fake_snapshot(calls: list[bool]):
-    async def fake(force: bool = False):
+    async def fake(force: bool = False, binding=None):
         calls.append(force)
         payload = {**PAYLOAD, "meta": {**PAYLOAD["meta"], "cached": not force and bool(calls[:-1])}}
         return payload
@@ -175,7 +175,7 @@ def test_check_health_tool_uses_display_names(monkeypatch):
 
 
 def test_get_deck_tool_survives_snapshot_failure(monkeypatch):
-    async def boom(force: bool = False):
+    async def boom(force: bool = False, binding=None):
         raise RuntimeError("registry missing")
 
     monkeypatch.setattr(mcp_tools, "get_snapshot", boom)

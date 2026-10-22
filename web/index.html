@@ -177,7 +177,10 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></button>
     <button class="iconbtn" onclick="toggleTheme()" title="主题">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-    <span class="kbd">⌘K</span>
+    <button class="iconbtn" id="btnUsers" onclick="openUsers()" title="成员管理" hidden>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 13.6c2.9.2 5.5 2 5.5 5"/></svg></button>
+    <div class="health" id="me" onclick="logout()" title="点击退出登录" style="cursor:pointer">
+      <span class="dot"></span><span id="meName">…</span></div>
   </div>
 
   <div class="hello">
@@ -243,8 +246,24 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
   </div>
 </div>
 
+<div class="ov" id="uov" onclick="if(event.target===this)closeUsers()">
+  <div class="pal" style="width:min(660px,94vw)">
+    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
+      <strong style="font-weight:500">成员管理</strong>
+      <span style="font-size:11.5px;color:var(--tx3)">给家里人开账号；绑定他们自己的 Emby / Audiobookshelf 账号，登录 deck 后看的就是各自的进度</span>
+    </div>
+    <div class="pal-list" id="ulist" style="max-height:56vh;padding:10px 14px"></div>
+    <div class="pal-foot" style="align-items:center;gap:8px">
+      <input id="nuName" placeholder="姓名" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
+      <input id="nuPass" type="password" placeholder="初始密码" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
+      <button class="btn ok" onclick="addMember()">添加成员</button>
+    </div>
+  </div>
+</div>
+
 <script>
 let DATA = null;
+let ME = null;
 
 const fmtDur = s => {
   if (!s || s <= 0) return "";
@@ -257,12 +276,31 @@ const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 function greet(){
   const h = new Date().getHours();
   const word = h<6?'凌晨好':h<11?'早安':h<14?'午安':h<18?'下午好':h<23?'晚上好':'夜深了';
-  document.getElementById('greet').textContent = word + '，Seven';
+  const name = ME ? ME.name : 'Seven';
+  document.getElementById('greet').textContent = word + '，' + name;
+}
+
+async function whoami(){
+  let r;
+  try{
+    r = await fetch('/api/me');
+  }catch(e){
+    document.getElementById('lead').textContent = '连不上服务端：' + e.message;
+    return false;
+  }
+  if (r.status === 401){ location.href = '/login'; return false; }
+  const d = await r.json();
+  ME = d.user || null;
+  const pill = document.getElementById('meName');
+  if (ME){ pill.textContent = ME.name + (ME.role === 'admin' ? ' · 管理员' : ''); greet(); }
+  if (ME && ME.role === 'admin') document.getElementById('btnUsers').hidden = false;
+  return true;
 }
 
 async function load(force){
   try{
     const r = await fetch('/api/deck' + (force ? '?force=1' : ''));
+    if (r.status === 401){ location.href = '/login'; return; }
     DATA = await r.json();
     render(DATA);
   }catch(e){
@@ -350,23 +388,8 @@ function toggleTheme(){
 }
 function refresh(){ load(true); }
 
-/* ── 提问入口 ─────────────────────────────────────────────── */
-let TOKEN = '';
+/* ── 提问入口（登录后 cookie 会话，不用再填口令） ──────────────── */
 let LAST_ASK = '';
-try{ TOKEN = localStorage.getItem('deck-token') || ''; }catch(e){}
-
-// 支持 ?token=xxx 一键带入：存本地，然后从地址栏抹掉
-(function(){
-  try{
-    const u = new URL(location.href);
-    const t = u.searchParams.get('token');
-    if(!t) return;
-    TOKEN = t.trim();
-    localStorage.setItem('deck-token', TOKEN);
-    u.searchParams.delete('token');
-    history.replaceState(null, '', u.pathname + (u.search || '') + u.hash);
-  }catch(e){}
-})();
 
 const chatBox = () => document.getElementById('chat');
 function addMsg(text, who, err){
@@ -379,35 +402,7 @@ function addMsg(text, who, err){
   chat.scrollIntoView({block:'nearest'});
   return div;
 }
-function askHeaders(){
-  const h = {'Content-Type':'application/json'};
-  if(TOKEN) h['Authorization'] = 'Bearer ' + TOKEN;
-  return h;
-}
-function showTokenRow(){
-  const chat = chatBox();
-  const old = document.getElementById('askToken');
-  if(old) old.remove();
-  chat.hidden = false;
-  const row = document.createElement('div');
-  row.className = 'askrow';
-  row.id = 'askToken';
-  row.innerHTML = '<input type="password" placeholder="口令（就是 MCP_TOKEN）" autocomplete="off">' +
-    '<button class="btn ok">保存并继续</button>';
-  chat.appendChild(row);
-  const inp = row.querySelector('input');
-  inp.focus();
-  const submit = () => {
-    const v = inp.value.trim();
-    if(!v) return;
-    TOKEN = v;
-    try{ localStorage.setItem('deck-token', v); }catch(e){}
-    row.remove();
-    if(LAST_ASK) doAsk(LAST_ASK);
-  };
-  row.querySelector('button').onclick = submit;
-  inp.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); submit(); } });
-}
+function relogin(){ location.href = '/login'; }
 function showConfirm(token, summary){
   const chat = chatBox();
   chat.hidden = false;
@@ -417,8 +412,8 @@ function showConfirm(token, summary){
   chat.appendChild(row);
   row.querySelector('.ok').onclick = async () => {
     row.remove();
-    const r = await fetch('/api/ask/confirm', {method:'POST', headers:askHeaders(), body: JSON.stringify({token})});
-    if(r.status === 401){ addMsg('口令不对。', 'bot', true); showTokenRow(); return; }
+    const r = await fetch('/api/ask/confirm', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({token})});
+    if (r.status === 401) return relogin();
     const d = await r.json();
     addMsg(d.reply || d.error || '没结果', 'bot', !d.ok);
   };
@@ -434,26 +429,14 @@ async function doAsk(text){
   const thinking = addMsg('正在查…', 'bot');
   let r;
   try{
-    r = await fetch('/api/ask', {method:'POST', headers:askHeaders(), body: JSON.stringify({text})});
+    r = await fetch('/api/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
   }catch(e){
     thinking.remove();
     addMsg('连不上服务端：' + e.message, 'bot', true);
     return;
   }
   thinking.remove();
-  if(r.status === 401){
-    if(TOKEN){
-      addMsg('口令不对，再填一次。', 'bot', true);
-    }else{
-      addMsg('这台机器要口令才能提问（就是 MCP_TOKEN）。填一次就记住了。', 'bot');
-    }
-    showTokenRow();
-    return;
-  }
-  if(r.status === 404){
-    addMsg('服务端没开提问入口（缺 MCP_TOKEN）。', 'bot', true);
-    return;
-  }
+  if (r.status === 401) return relogin();
   const d = await r.json();
   addMsg(d.reply || d.error || '没结果', 'bot', !d.ok);
   if(d.pending) showConfirm(d.pending, d.summary);
@@ -493,14 +476,107 @@ document.addEventListener('keydown', e => {
   if(e.key === 'Escape') closePal();
 });
 
-(function init(){
+(async function init(){
   try{
     const t = localStorage.getItem('deck-theme');
     if(t) document.documentElement.dataset.theme = t;
   }catch(e){}
-  greet();
-  load(false);
+  if (await whoami()) load(false);
 })();
+
+/* ── 成员管理（管理员） ─────────────────────────────────────────── */
+let SU = { emby: [], abs: [] };
+
+async function openUsers(){
+  document.getElementById('uov').classList.add('on');
+  try{
+    SU = await (await fetch('/api/service-users')).json();
+  }catch(e){ SU = {emby:[],abs:[]}; }
+  renderUsers();
+}
+function closeUsers(){ document.getElementById('uov').classList.remove('on'); }
+
+async function renderUsers(){
+  let us = [];
+  try{ us = (await (await fetch('/api/users')).json()).users || []; }catch(e){ return; }
+  const opt = (list, sel) => list.map(o =>
+    `<option value="${esc(o.id)}" ${o.id === sel ? 'selected' : ''}>${esc(o.name)}</option>`).join('');
+  document.getElementById('ulist').innerHTML = us.map(u => `
+    <div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
+      <div style="display:flex;align-items:center;gap:9px">
+        <strong style="font-weight:500">${esc(u.name)}</strong>
+        ${u.role === 'admin' ? '<span style="font-size:10.5px;color:var(--acc2);border:1px solid var(--line2);border-radius:5px;padding:0 6px">管理员</span>' : ''}
+        <button class="btn no" style="margin-left:auto;padding:3px 10px" onclick="delUser('${esc(u.id)}','${esc(u.name)}')">删除</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:9px;font-size:12px">
+        <div>
+          <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">Emby 账号</div>
+          <select id="b-emby-${esc(u.id)}" style="width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
+            <option value="">管理员缺省（自己看）</option>${opt(SU.emby || [], (u.bindings||{}).emby)}</select>
+        </div>
+        <div>
+          <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">有声书账号</div>
+          <select id="b-abs-${esc(u.id)}" style="width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
+            <option value="">管理员缺省（自己看）</option>${opt(SU.abs || [], (u.bindings||{}).abs)}</select>
+        </div>
+        <div>
+          <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">重设密码（可留空）</div>
+          <div style="display:flex;gap:6px">
+            <input id="p-${esc(u.id)}" type="password" placeholder="新密码" autocomplete="new-password"
+              style="flex:1;min-width:0;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
+            <button class="btn" style="padding:5px 9px" onclick="saveUser('${esc(u.id)}')">保存</button>
+          </div>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+async function saveUser(uid){
+  const bindings = {
+    emby: document.getElementById('b-emby-' + uid)?.value || '',
+    abs:  document.getElementById('b-abs-' + uid)?.value || '',
+  };
+  const pw = document.getElementById('p-' + uid)?.value || '';
+  const body = { bindings };
+  if (pw) body.password = pw;
+  const r = await fetch('/api/users/' + uid, {method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  const d = await r.json();
+  alertOnce(r.ok ? '已保存' : ('保存失败：' + (d.hint || d.error)), r.ok);
+  if (r.ok){ document.getElementById('p-' + uid).value = ''; load(true); }
+}
+
+async function addMember(){
+  const name = document.getElementById('nuName').value.trim();
+  const pass = document.getElementById('nuPass').value;
+  if (!name || !pass) return alertOnce('姓名和密码都要填', false);
+  const r = await fetch('/api/users', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, password: pass})});
+  const d = await r.json();
+  alertOnce(r.ok ? ('已添加 ' + name) : ('添加失败：' + (d.hint || d.error)), r.ok);
+  if (r.ok){
+    document.getElementById('nuName').value = '';
+    document.getElementById('nuPass').value = '';
+    renderUsers();
+  }
+}
+
+async function delUser(uid, name){
+  if (!confirm('删除成员「' + name + '」？这个人就登不进 deck 了（应用的账号不受影响）。')) return;
+  const r = await fetch('/api/users/' + uid, {method:'DELETE'});
+  const d = await r.json();
+  alertOnce(r.ok ? '已删除' : ('删除失败：' + (d.hint || d.error)), r.ok);
+  if (r.ok) renderUsers();
+}
+
+let _lastToast = 0;
+function alertOnce(msg, ok){
+  addMsg(msg, 'bot', !ok);
+  closeUsers();
+}
+
+async function logout(){
+  try{ await fetch('/api/logout', {method:'POST'}); }catch(e){}
+  location.href = '/login';
+}
 </script>
 </body>
 </html>

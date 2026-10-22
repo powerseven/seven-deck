@@ -20,10 +20,11 @@ def data_dir() -> Path:
     return d
 
 
-def record(tool: str, params: dict[str, Any], result: dict[str, Any]) -> str:
+def record(tool: str, params: dict[str, Any], result: dict[str, Any], user: str = "") -> str:
     """把一次写操作记到 `.data/writes.log`，一行一条 JSON。
 
     写操作必须留痕：谁（哪个工具）、改了什么、改完是什么样子。
+    多用户后再加上「页面上的哪个人」发起的（decisions/0011）。
     """
     line = {
         "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
@@ -31,6 +32,8 @@ def record(tool: str, params: dict[str, Any], result: dict[str, Any]) -> str:
         "params": params,
         "result": result,
     }
+    if user:
+        line["user"] = user
     path = data_dir() / "writes.log"
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(line, ensure_ascii=False) + "\n")
