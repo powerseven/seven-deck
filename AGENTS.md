@@ -78,6 +78,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 语义检索换 hybrid 快路（1.2s、自带标题、0.60 阈值） | `spec/decisions/0021-*.md` |
 | 聊天回复的富文本渲染（Markdown 子集） | `spec/decisions/0022-*.md` |
 | 网页直连 Hermes 网关的 bot 对话 | `spec/decisions/0023-*.md` |
+| Hermes 多 bot 清单（family / plato） | `spec/decisions/0024-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

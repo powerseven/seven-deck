@@ -80,6 +80,8 @@ class Settings:
         # 服务，不走 webui 登录态。密钥是网关的 API_SERVER_KEY，全权，只在服务端。
         self.hermes_gateway_url = _url("HERMES_GATEWAY_URL")
         self.hermes_api_key = os.getenv("HERMES_API_KEY", "")
+        # 多 bot（decisions/0024）：`profile=显示名` 逗号分隔；旧的两个单值仍兼容
+        self.hermes_agents = os.getenv("HERMES_AGENTS", "")
         self.hermes_agent = os.getenv("HERMES_AGENT", "")
         self.hermes_agent_label = os.getenv("HERMES_AGENT_LABEL", "")
         # Phase 3 语义搜的钥匙（decisions/0020）：管理员在 WeKnora 后台建的长令牌，

@@ -39,22 +39,50 @@ class AgentError(RuntimeError):
 
 
 def configured() -> bool:
-    return bool(settings.hermes_gateway_url and settings.hermes_api_key and settings.hermes_agent)
+    return bool(agents())
+
+
+def agents() -> list[dict[str, str]]:
+    """可用的 bot 清单（decisions/0024）。
+
+    ``HERMES_AGENTS=family=家庭理财,plato=柏拉图``；没配这个就退回旧的两个
+    单值（``HERMES_AGENT``/``HERMES_AGENT_LABEL``），保证老 .env 不改也能跑。
+    网关没有「列 profile」的接口，所以清单只能来自配置。
+    """
+    if not (settings.hermes_gateway_url and settings.hermes_api_key):
+        return []
+    out: list[dict[str, str]] = []
+    for part in (settings.hermes_agents or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        key, _, label = part.partition("=")
+        key = key.strip()
+        if key:
+            out.append({"key": key, "label": label.strip() or key})
+    if not out and settings.hermes_agent:
+        agent = settings.hermes_agent
+        out.append({"key": agent, "label": settings.hermes_agent_label or agent})
+    return out
 
 
 def describe() -> dict[str, str]:
-    """给页面「问谁」下拉用（只展示，不含密钥与内网地址）。"""
-    if not configured():
-        return {}
-    agent = settings.hermes_agent
-    return {"key": agent, "label": settings.hermes_agent_label or agent}
+    """兼容旧调用：第一个 bot（单值时代的形状）。"""
+    found = agents()
+    return found[0] if found else {}
 
 
-async def chat_stream(text: str, session_key: str) -> AsyncIterator[str]:
+def allowed(agent: str) -> bool:
+    """只放行配置里列出的 profile——别让页面拿任意名字去戳网关。"""
+    return any(a["key"] == agent for a in agents())
+
+
+async def chat_stream(agent: str, text: str, session_key: str) -> AsyncIterator[str]:
     """按块吐回复文本。调用方负责把块转成 SSE 给浏览器。"""
     if not configured():
         raise AgentError("Hermes 网关还没配好")
-    agent = settings.hermes_agent
+    if not allowed(agent):
+        raise AgentError(f"没有名为 {agent} 的 bot")
     url = f"{settings.hermes_gateway_url}/p/{quote(agent)}/v1/chat/completions"
     payload = {
         "model": agent,

@@ -623,9 +623,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return _denied_user()
         payload = await get_snapshot(force=bool(force), binding=binding_of(user))
         payload["user"] = user
-        # 「问谁」下拉：网关配好了才有这一项（decisions/0023）
-        agent = hermes_agents.describe()
-        payload["agents"] = [agent] if agent else []
+        # 「问谁」下拉：网关配好了才有这些项（decisions/0023、0024）
+        payload["agents"] = hermes_agents.agents()
         return JSONResponse(payload)
 
     @app.post("/api/agents/chat")
@@ -649,9 +648,12 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return JSONResponse({"error": "empty"}, status_code=400)
         if not hermes_agents.configured():
             return JSONResponse({"error": "agent_off"}, status_code=404)
+        agent = str(body.get("agent") or "").strip() or hermes_agents.agents()[0]["key"]
+        if not hermes_agents.allowed(agent):
+            return JSONResponse({"error": "unknown_agent"}, status_code=400)
 
         who = user.get("id") or user.get("name") or "anon"
-        session_key = f"deck:{who}:{settings.hermes_agent}"
+        session_key = f"deck:{who}:{agent}"
 
         async def gen():
             # 上游可能在跑工具、几十秒才吐第一个字。中间没字节的话代理会掐断，
@@ -660,7 +662,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
             async def pump() -> None:
                 try:
-                    async for piece in hermes_agents.chat_stream(text, session_key):
+                    async for piece in hermes_agents.chat_stream(agent, text, session_key):
                         await queue.put(("t", piece))
                     await queue.put(("done", ""))
                 except hermes_agents.AgentError as exc:

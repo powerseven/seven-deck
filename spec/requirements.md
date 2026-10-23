@@ -220,6 +220,13 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H43 | 会话隔离：请求带 `X-Hermes-Session-Key: deck:<用户>:<bot>`，与飞书链路的历史互不串台 | 契约 | 单测断言请求头；NAS 实测同一键第二句能答出第一句记的数字 |
 | H44 | 网关钥匙只在服务端使用：页面/回包/日志里不出现 `API_SERVER_KEY`，网关不加宿主端口（deck 走 `hermes_default` 网络） | 安全 | 部署后公网页面 grep 无钥匙；`docker port hermes-agent` 为空 |
 
+## 验收标准（第十四版：Hermes 多 bot，decisions/0023、0024）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H45 | `HERMES_AGENTS=family=家庭理财,plato=柏拉图` 解析成两项，`/api/deck` 的 `agents` 全量下发；旧单值配置仍能退化使用 | 契约 | `tests/test_agents.py` 的列表/兼容两态断言 |
+| H46 | `/api/agents/chat` 只接受配置里的 profile，其他返回 400 `unknown_agent`；会话键为 `deck:<用户>:<agent>`，两个 bot 互不串台 | 安全 | 单测断言 400 与请求头；NAS 实测 plato 能回答 |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -229,4 +236,5 @@ B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据�
 外网收藏与摘要（0015）的 H13–H18 有直接证据；
 一站式登录与其余入表应用（0017/0018/0019）的 H23–H34 有直接证据；
 跨库按意思搜（0020）的 H35–H40 有直接证据（其中 H37/H38 在 NAS 上用真实 WeKnora 取证）；
-网页聊 Hermes 网关 bot（0023）的 H41–H44 有直接证据（H43/H44 在 NAS 上取）。
+网页聊 Hermes 网关 bot（0023）的 H41–H44 有直接证据（H43/H44 在 NAS 上取）；
+Hermes 多 bot（0024）的 H45–H46 有直接证据。

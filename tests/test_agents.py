@@ -32,6 +32,7 @@ def wired(monkeypatch):
     """把网关地址/钥匙/bot 配好（只改内存里的 settings）。"""
     monkeypatch.setattr(config.settings, "hermes_gateway_url", "http://gateway.test:8642")
     monkeypatch.setattr(config.settings, "hermes_api_key", "k-test")
+    monkeypatch.setattr(config.settings, "hermes_agents", "")
     monkeypatch.setattr(config.settings, "hermes_agent", "family")
     monkeypatch.setattr(config.settings, "hermes_agent_label", "家庭理财")
     return config.settings
@@ -41,12 +42,24 @@ def test_describe_only_when_configured(monkeypatch):
     monkeypatch.setattr(config.settings, "hermes_gateway_url", "")
     monkeypatch.setattr(config.settings, "hermes_api_key", "")
     monkeypatch.setattr(config.settings, "hermes_agent", "")
+    monkeypatch.setattr(config.settings, "hermes_agents", "")
+    assert hermes_agents.agents() == []
     assert hermes_agents.describe() == {}
     assert hermes_agents.configured() is False
 
 
 def test_describe_shape(wired):
     assert hermes_agents.describe() == {"key": "family", "label": "家庭理财"}
+
+
+def test_agents_list_and_allowlist(wired, monkeypatch):
+    monkeypatch.setattr(config.settings, "hermes_agents", "family=家庭理财, plato=柏拉图")
+    assert hermes_agents.agents() == [
+        {"key": "family", "label": "家庭理财"},
+        {"key": "plato", "label": "柏拉图"},
+    ]
+    assert hermes_agents.allowed("plato") is True
+    assert hermes_agents.allowed("nope") is False
 
 
 def test_chat_stream_request_shape_and_content(wired, monkeypatch):
@@ -78,7 +91,7 @@ def test_chat_stream_request_shape_and_content(wired, monkeypatch):
     monkeypatch.setattr(hermes_agents.httpx, "AsyncClient", factory)
 
     async def run():
-        return [p async for p in hermes_agents.chat_stream("这个月花超了吗？", "deck:u1:family")]
+        return [p async for p in hermes_agents.chat_stream("family", "这个月花超了吗？", "deck:u1:family")]
 
     pieces = asyncio.run(run())
     assert pieces == ["本月", "还行"]
@@ -106,7 +119,7 @@ def test_chat_stream_maps_404_to_agent_error(wired, monkeypatch):
     monkeypatch.setattr(hermes_agents.httpx, "AsyncClient", factory)
 
     async def run():
-        async for _ in hermes_agents.chat_stream("hi", "deck:u1:family"):
+        async for _ in hermes_agents.chat_stream("family", "hi", "deck:u1:family"):
             pass
 
     with pytest.raises(hermes_agents.AgentError):
@@ -114,7 +127,8 @@ def test_chat_stream_maps_404_to_agent_error(wired, monkeypatch):
 
 
 def test_agents_chat_streams_sse_frames(wired, monkeypatch):
-    async def fake_stream(text: str, session_key: str):
+    async def fake_stream(agent: str, text: str, session_key: str):
+        assert agent == "family"
         assert text == "这个月花超了吗？"
         assert session_key == "deck:token:family"
         for piece in ("本月", "还行"):
@@ -144,3 +158,33 @@ def test_agents_chat_404_when_unconfigured(monkeypatch):
         headers={"Authorization": "Bearer s3cret"},
     )
     assert r.status_code == 404
+
+
+def test_agents_chat_rejects_unknown_agent(wired, monkeypatch):
+    monkeypatch.setattr(config.settings, "hermes_agents", "family=家庭理财,plato=柏拉图")
+    client = TestClient(create_app(mcp_token="s3cret"))
+    r = client.post(
+        "/api/agents/chat",
+        json={"text": "hi", "agent": "root-shell"},
+        headers={"Authorization": "Bearer s3cret"},
+    )
+    assert r.status_code == 400
+
+
+def test_agents_chat_routes_to_selected_agent(wired, monkeypatch):
+    monkeypatch.setattr(config.settings, "hermes_agents", "family=家庭理财,plato=柏拉图")
+    seen: dict = {}
+
+    async def fake_stream(agent: str, text: str, session_key: str):
+        seen.update(agent=agent, key=session_key)
+        yield "好"
+
+    monkeypatch.setattr(hermes_agents, "chat_stream", fake_stream)
+    client = TestClient(create_app(mcp_token="s3cret"))
+    r = client.post(
+        "/api/agents/chat",
+        json={"text": "你好", "agent": "plato"},
+        headers={"Authorization": "Bearer s3cret"},
+    )
+    assert r.status_code == 200
+    assert seen == {"agent": "plato", "key": "deck:token:plato"}
