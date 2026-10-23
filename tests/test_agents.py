@@ -87,6 +87,10 @@ def test_chat_stream_request_shape_and_content(wired, monkeypatch):
     assert seen["session"] == "deck:u1:family"
     assert seen["body"]["model"] == "family"
     assert seen["body"]["stream"] is True
+    # 展示偏好随请求走：多条数据要出表格（decisions/0023 追加段）
+    assert seen["body"]["messages"][0]["role"] == "system"
+    assert "Markdown 表格" in seen["body"]["messages"][0]["content"]
+    assert seen["body"]["messages"][-1] == {"role": "user", "content": "这个月花超了吗？"}
 
 
 def test_chat_stream_maps_404_to_agent_error(wired, monkeypatch):

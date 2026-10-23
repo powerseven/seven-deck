@@ -23,6 +23,13 @@ import httpx
 
 from ..config import settings
 
+#: 给 bot 的展示偏好（decisions/0023）。实测网关会把客户端 system 消息一起算进去：
+#: 不加时 bot 习惯写散文，加了之后「多个数据项」会自己用表格。不能编数据凑格式。
+_STYLE_HINT = (
+    "回答里有多个数据项（两个以上、可比）时，用 Markdown 表格呈现，表头写清单位；"
+    "单条结论直接说。不要为了凑格式编造数据。"
+)
+
 #: 网关冷启动要加载系统提示与工具，首包可能十几秒；读超时给足，写/连不拖
 _TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=30.0, pool=10.0)
 
@@ -51,7 +58,10 @@ async def chat_stream(text: str, session_key: str) -> AsyncIterator[str]:
     url = f"{settings.hermes_gateway_url}/p/{quote(agent)}/v1/chat/completions"
     payload = {
         "model": agent,
-        "messages": [{"role": "user", "content": text}],
+        "messages": [
+            {"role": "system", "content": _STYLE_HINT},
+            {"role": "user", "content": text},
+        ],
         "stream": True,
     }
     headers = {
