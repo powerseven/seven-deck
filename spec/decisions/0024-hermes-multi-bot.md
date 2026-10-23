@@ -36,3 +36,13 @@
 - 「问谁」下拉变成：`deck 自己` / `家庭理财` / `柏拉图`；选中即按对应 profile 流式对话。
 - 加第三个 bot = `.env` 里加一段 `profile=显示名`，无需改代码。
 - 页面、接口、渲染、会话隔离的其余行为与 0023 完全一致。
+
+## 部署时发现：plato 缺自己的 API_SERVER_KEY
+
+网关的多 profile 是**各自鉴权**的：根 `/opt/data/.env` 有钥匙不够，
+`/opt/data/profiles/plato/.env` 里也必须有一行自己的 `API_SERVER_KEY`，
+否则 `/p/plato/v1/...` 一律 401 `gateway_auth_failed`（即使值相同）。
+
+处理：把与 root/family 相同的值补进 `profiles/plato/.env`（600、属主 hermes）。
+补完立即 200，**没有重启网关**（不影响飞书链路）。这条属于 Hermes 侧配置，
+不是 deck 代码；plato 的 SOUL/模型/工具一概没动。详见 `spec/recon/hermes.md`。
