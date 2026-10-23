@@ -268,7 +268,8 @@ async def semantic_search(st: object, query: str, limit: int, kb_ids: list[str])
     """
     if not (kb_ids):
         raise WriteError("语义检索要 knowledge_base_ids，先同步一次建 deck-library 库")
-    async with make_client(st) as client:
+    # 检索耗时随库大小有抖动（实测 2–8s），8s 默认超时会把慢查询掐死
+    async with make_client(st, timeout=httpx.Timeout(25.0, connect=4.0)) as client:
         resp = await client.post(
             f"{_base(st)}/api/v1/knowledge-search",
             headers=_api_headers(st),
