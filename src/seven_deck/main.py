@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 import uvicorn
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp
@@ -139,6 +139,24 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         from fastapi.responses import RedirectResponse
 
         return RedirectResponse("/login.html", status_code=307)
+
+    # PWA（decisions/0025）：manifest 要 application/manifest+json（静态挂载猜不出这个后缀），
+    # SW 要 no-cache（否则浏览器按启发式缓存，改了 sw.js 不生效）
+    @app.get("/manifest.webmanifest")
+    async def webmanifest() -> FileResponse:
+        return FileResponse(
+            ROOT / "web" / "manifest.webmanifest",
+            media_type="application/manifest+json",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @app.get("/sw.js")
+    async def service_worker() -> FileResponse:
+        return FileResponse(
+            ROOT / "web" / "sw.js",
+            media_type="application/javascript",
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @app.post("/api/login")
     async def api_login(request: Request) -> JSONResponse:

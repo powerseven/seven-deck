@@ -227,6 +227,15 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H45 | `HERMES_AGENTS=family=家庭理财,plato=柏拉图` 解析成两项，`/api/deck` 的 `agents` 全量下发；旧单值配置仍能退化使用 | 契约 | `tests/test_agents.py` 的列表/兼容两态断言 |
 | H46 | `/api/agents/chat` 只接受配置里的 profile，其他返回 400 `unknown_agent`；会话键为 `deck:<用户>:<agent>`，两个 bot 互不串台 | 安全 | 单测断言 400 与请求头；NAS 实测 plato 能回答 |
 
+## 验收标准（第十五版：PWA，decisions/0025）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H47 | `GET /manifest.webmanifest` 返回 `application/manifest+json` 且 no-cache；`name/display/start_url/scope` 齐全，icons 含 192/512 与 maskable | 契约 | `tests/test_pwa.py` 断言 MIME、缓存头与字段 |
+| H48 | 四张图标真实存在且为对应尺寸的 PNG（192/512/maskable512/apple 180） | 契约 | 单测读 PNG 头校验宽高 |
+| H49 | SW 只预缓存 manifest 与图标，**不接管页面与 `/api/*`**——HTML 不缓存的硬规则不因 PWA 破例；SW 与 manifest 路由都 no-cache | 安全 | 单测断言 fetch 段不含页面/API 路径，缓存清单与 manifest 交叉校验 |
+| H50 | 页面头部含 manifest/theme-color/apple-touch-icon/viewport-fit，`.wrap` 用 `env(safe-area-inset-*)` 让开刘海 | 契约 | 单测断言 head 与安全区 CSS |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -237,4 +246,5 @@ B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据�
 一站式登录与其余入表应用（0017/0018/0019）的 H23–H34 有直接证据；
 跨库按意思搜（0020）的 H35–H40 有直接证据（其中 H37/H38 在 NAS 上用真实 WeKnora 取证）；
 网页聊 Hermes 网关 bot（0023）的 H41–H44 有直接证据（H43/H44 在 NAS 上取）；
-Hermes 多 bot（0024）的 H45–H46 有直接证据。
+Hermes 多 bot（0024）的 H45–H46 有直接证据；PWA（0025）的 H47–H50 有直接证据
+（「加到主屏实际长什么样」在 iOS/Android 上人工验一次）。

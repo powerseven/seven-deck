@@ -79,6 +79,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 聊天回复的富文本渲染（Markdown 子集） | `spec/decisions/0022-*.md` |
 | 网页直连 Hermes 网关的 bot 对话 | `spec/decisions/0023-*.md` |
 | Hermes 多 bot 清单（family / plato） | `spec/decisions/0024-*.md` |
+| PWA（manifest / 图标 / SW 边界） | `spec/decisions/0025-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

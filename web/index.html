@@ -2,9 +2,16 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Seven's Deck</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%236b7cff'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'>S</text></svg>">
+<!-- PWA（decisions/0025）：加到主屏当全家入口 -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#08090c">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Deck">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 :root{
   --bg:#08090c; --bg2:#0c0e13; --panel:#111419; --panel2:#161a21;
@@ -27,7 +34,11 @@ body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
              radial-gradient(700px 400px at 92% 4%,rgba(61,220,151,.055),transparent 70%)}
 html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 12% -8%,rgba(76,92,224,.07),transparent 70%),
   radial-gradient(700px 400px at 92% 4%,rgba(18,185,129,.05),transparent 70%)}
-.wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:0 26px 70px}
+.wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:0 26px 70px;
+  /* 加到主屏后没有浏览器地址栏，内容要让开刘海与底部横条（decisions/0025） */
+  padding-left:calc(26px + env(safe-area-inset-left));
+  padding-right:calc(26px + env(safe-area-inset-right));
+  padding-bottom:calc(70px + env(safe-area-inset-bottom))}
 
 .top{display:flex;align-items:center;gap:14px;padding:20px 0 8px}
 .brand{display:flex;align-items:center;gap:9px;font-weight:500;letter-spacing:-.2px}
@@ -1139,6 +1150,11 @@ function alertOnce(msg, ok){
 async function logout(){
   try{ await fetch('/api/logout', {method:'POST'}); }catch(e){}
   location.href = '/login';
+}
+
+// 注册 SW：只给图标/manifest 兜底，页面永远走网络（decisions/0025）
+if ('serviceWorker' in navigator){
+  addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 </script>
 </body>
