@@ -240,7 +240,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 
 | # | 陈述 | 证据层 | 取证方式 |
 |---|---|---|---|
-| H51 | 巡检三条检查都是**边沿触发**：服务在线→离线/离线→在线、磁盘跌破/回升、新种子完成各说一次；第一轮只建基线（老种子不刷屏），同一 key 6 小时内不重复 | 契约 | `tests/test_notify.py` 的状态机断言；NAS 上 `notifications.json` 为空 |
+| H51 | 巡检是**边沿触发 + 防抖**：服务连续两轮失败才报、单轮抖动不报、恢复立刻报；磁盘跌破/回升各一次；新种子完成各一次；第一轮只建基线（老种子不刷屏），同一 key 6 小时内不重复 | 契约 | `tests/test_notify.py` 的状态机断言（含 blip 与两轮失败） |
 | H52 | 单条检查失败不连坐：探测或 qB 抛异常时，本轮其余检查照跑、循环不退出、不写脏事件 | 韧性 | `test_run_checks_survives_broken_source` |
 | H53 | `GET /api/notifications` / `POST /api/notifications/read` 认成员 cookie 或 `MCP_TOKEN`；已读按人存，甲读了乙仍有红点 | 安全 | 单测断言 401 与 token 路径、已读后 unread=0 |
 | H54 | 页面顶栏有铃铛与未读红点，面板打开即标已读，每 60s 轮询且 `document.hidden` 时跳过；不往站外推送 | 契约 | 单测断言页面元素与轮询条件；公网页面 grep |

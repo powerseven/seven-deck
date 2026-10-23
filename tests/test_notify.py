@@ -32,13 +32,16 @@ def _card(sid: str, name: str) -> ServiceCard:
 
 # ── 状态机（纯函数）───────────────────────────────────────────────
 
-def test_service_baseline_then_transitions():
+def test_service_needs_two_consecutive_failures():
     names = {"emby": "Emby"}
     state: dict = {}
     evs: list = []
 
     watcher.service_events(state, evs, {"emby": True}, names)
     assert evs == []  # 基线：全在线不喊
+
+    watcher.service_events(state, evs, {"emby": False}, names)
+    assert evs == []  # 第一轮失败只记账（防启动抖动误报）
 
     watcher.service_events(state, evs, {"emby": False}, names)
     assert [e["kind"] for e in evs] == ["service_down"]
@@ -50,12 +53,14 @@ def test_service_baseline_then_transitions():
     assert [e["kind"] for e in evs] == ["service_up", "service_down"]
 
 
-def test_service_down_on_first_sight_is_reported():
+def test_single_blip_is_silent():
+    names = {"emby": "Emby"}
     state: dict = {}
     evs: list = []
-    watcher.service_events(state, evs, {"emby": False}, {"emby": "Emby"})
-    assert len(evs) == 1
-    assert "Emby" in evs[0]["title"]
+    watcher.service_events(state, evs, {"emby": True}, names)
+    watcher.service_events(state, evs, {"emby": False}, names)  # 抖一下
+    watcher.service_events(state, evs, {"emby": True}, names)   # 立刻回来
+    assert evs == []
 
 
 def test_disk_threshold_edge_triggered():
@@ -123,11 +128,12 @@ def test_run_checks_persists_and_dedupes(monkeypatch):
     assert asyncio.run(watcher.run_checks(config.settings)) == []  # 全是基线
 
     up = {"emby": False}
+    assert asyncio.run(watcher.run_checks(config.settings)) == []  # 第一轮失败只记账
     fresh = asyncio.run(watcher.run_checks(config.settings))
     assert [e["kind"] for e in fresh] == ["service_down"]
     assert watcher.events()[0]["title"].startswith("Emby")
 
-    # 第二轮同样状态：不重复
+    # 第三轮同样状态：不重复
     assert asyncio.run(watcher.run_checks(config.settings)) == []
 
     assert watcher.unread("u1") == 1

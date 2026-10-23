@@ -105,45 +105,54 @@ def push(
 def service_events(
     state: dict[str, Any], evs: list[dict[str, Any]], up: dict[str, bool], names: dict[str, str]
 ) -> None:
-    """把本轮探测和上轮对比，翻转才说话。纯状态机，便于单测。"""
+    """把本轮探测和上轮对比，**连续两轮失败**才报，恢复立刻报。
+
+    为什么要两轮：容器刚启动那几十秒 CPU 打满，4 秒探测超时会造成假报
+    （实测 Lucky/Plex 在启动后立刻被误报一次）。通知宁可晚 5 分钟，
+    也不要开局就撒两条假警报。纯状态机，便于单测。
+    """
     prev = state.get("services") or {}
+    now_state: dict[str, dict[str, Any]] = {}
     for sid, alive in up.items():
         name = names.get(sid) or sid
-        was = prev.get(sid)
-        if was is None:
-            # 第一轮只建基线。开局就挂的服务也值得说一句（多半是配置问题），
-            # 但只说不通的那几项，别把「全部在线」也喊一遍。
-            if not alive:
+        raw = prev.get(sid)
+        if isinstance(raw, dict):
+            fails = int(raw.get("fails") or 0)
+            alerted = bool(raw.get("alerted"))
+        elif isinstance(raw, bool):
+            # 旧版状态（裸 bool）迁移：当作已稳定，不补报
+            fails = 0
+            alerted = False
+        else:
+            fails, alerted = 0, False
+
+        if alive:
+            if alerted:
+                push(
+                    state,
+                    evs,
+                    kind="service_up",
+                    severity="ok",
+                    title=f"{name} 恢复了",
+                    body="连续两轮探测，这一轮通了。",
+                    key=f"svc:{sid}:up",
+                )
+            fails, alerted = 0, False
+        else:
+            fails += 1
+            if fails >= 2 and not alerted:
                 push(
                     state,
                     evs,
                     kind="service_down",
                     severity="warn",
-                    title=f"{name} 连不上",
-                    body="首次探测就没通，看看地址或服务本身。",
+                    title=f"{name} 连不上了",
+                    body=f"连续 {fails} 轮探测都没通。",
                     key=f"svc:{sid}:down",
                 )
-        elif was and not alive:
-            push(
-                state,
-                evs,
-                kind="service_down",
-                severity="warn",
-                title=f"{name} 连不上了",
-                body="上一次探测还在线，这一轮没通。",
-                key=f"svc:{sid}:down",
-            )
-        elif not was and alive:
-            push(
-                state,
-                evs,
-                kind="service_up",
-                severity="ok",
-                title=f"{name} 恢复了",
-                body="上一轮不通，这一轮通了。",
-                key=f"svc:{sid}:up",
-            )
-    state["services"] = dict(up)
+                alerted = True
+        now_state[sid] = {"up": alive, "fails": fails, "alerted": alerted}
+    state["services"] = now_state
 
 
 def disk_torrent_events(
@@ -232,7 +241,9 @@ async def loop(st: Settings | None = None) -> None:
     """后台循环：启动后稍等一会儿（别和首屏抢资源），之后按间隔跑。"""
     st = st or settings
     interval = max(60, int(st.watch_interval))
-    await asyncio.sleep(min(20, interval))
+    # 启动后多等一会儿：uv sync、导入、首屏探测都在头几十秒，别在这里抢 CPU
+    # 造成假报警（实测启动 20 秒时 Lucky/Plex 被误判离线）
+    await asyncio.sleep(min(45, interval))
     while True:
         try:
             fresh = await run_checks(st)
