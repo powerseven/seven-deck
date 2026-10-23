@@ -199,17 +199,6 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
     <p id="lead">正在读取 NAS 状态…</p>
   </div>
 
-  <div class="brief" id="brief">
-    <div class="brief-h">今日简报<span class="gap" id="bmeta">加载中</span></div>
-    <div class="brief-lead" id="blead">—</div>
-    <ul class="brief-list" id="blist"></ul>
-  </div>
-
-  <div class="sh"><h2>继续</h2><span class="note" id="rnote">直接跳到上次停下的位置</span></div>
-  <div class="grid3" id="resume">
-    <div class="skel"></div><div class="skel"></div><div class="skel"></div>
-  </div>
-
   <div class="intent">
     <div class="ibox">
       <div class="irow">
@@ -232,6 +221,11 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <div class="chat" id="chat" hidden></div>    </div>
   </div>
 
+  <div class="sh"><h2>继续</h2><span class="note" id="rnote">直接跳到上次停下的位置</span></div>
+  <div class="grid3" id="resume">
+    <div class="skel"></div><div class="skel"></div><div class="skel"></div>
+  </div>
+
   <div class="split">
     <div>
       <div class="sh"><h2>服务</h2><span class="note" id="snote"></span></div>
@@ -247,6 +241,12 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <div class="sh" style="margin-top:0"><h2>数据源</h2></div>
       <div class="srcbox" id="sources"></div>
     </div>
+  </div>
+
+  <div class="brief" id="brief" style="margin-top:22px">
+    <div class="brief-h">今日简报<span class="gap" id="bmeta">加载中</span></div>
+    <div class="brief-lead" id="blead">—</div>
+    <ul class="brief-list" id="blist"></ul>
   </div>
 
   <div class="foot">
