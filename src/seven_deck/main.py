@@ -309,7 +309,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 "username": js(cred.get("username") or ""),
                 "password": js(cred.get("password") or ""),
                 "then": js(then),
-                "session": js("FileStation"),
+                "session": js(spec.session or "FileStation"),
             })
             nav = ""
         else:

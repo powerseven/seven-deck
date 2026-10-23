@@ -37,7 +37,10 @@ log = logging.getLogger(__name__)
 _VAULT_FILE = data_dir() / "vault.json"
 _KEY_FILE = data_dir() / "vault.key"
 
-SERVICES = ("emby", "abs", "calibre", "moviepilot", "qbittorrent", "stirling", "lucky", "filestation", "dockge")
+#: 支持免登录的应用清单——跟着 sso 表走（0017），加应用不用改这里
+from .sso import APPS as _SSO_APPS
+
+SERVICES = tuple(a.key for a in _SSO_APPS)
 
 
 class VaultError(RuntimeError):

@@ -52,6 +52,8 @@ class AppSpec:
     check: str = ""
     #: cookie 型注入用的 cookie 名
     cookie_name: str = ""
+    #: browser_login（DSM 系）用的 SYNO 会话名
+    session: str = ""
     #: 落点白名单要不要额外放行应用根（"/"）
     allow_root: bool = True
     #: 播种用的 .env 键（账号、口令）
@@ -208,6 +210,20 @@ APPS: tuple[AppSpec, ...] = (
         public_url="https://file.tinyseven.cc:7777", internal_url="http://192.168.31.231:7071",
         kind="browser_login", then_prefix="/", default_then="/",
         login_js=_dsm_login_js(), auth="dsm:authenticate", check="dsm:check_session",
+    ),
+    AppSpec(
+        key="photos", label="Synology Photos", host="photo.",
+        public_url="https://photo.tinyseven.cc:7777", internal_url="http://192.168.31.231:7076",
+        kind="browser_login", then_prefix="/", default_then="/",
+        login_js=_dsm_login_js(), auth="dsm:authenticate", check="dsm:check_session",
+        session="Photos",
+    ),
+    AppSpec(
+        key="drive", label="Synology Drive", host="drive.",
+        public_url="https://drive.tinyseven.cc:7777", internal_url="http://192.168.31.231:7072",
+        kind="browser_login", then_prefix="/", default_then="/",
+        login_js=_dsm_login_js(), auth="dsm:authenticate", check="dsm:check_session",
+        session="SynologyDrive",
     ),
     AppSpec(
         key="dockge", label="Dockge", host="docker.",
