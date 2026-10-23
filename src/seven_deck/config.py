@@ -115,6 +115,11 @@ class Settings:
             "LLM_CLIENT_ID", "https://opencode.ai/oauth/opencode/client.json"
         )
 
+        # 主动巡检（decisions/0026）：页面开着就有铃铛，不往站外推
+        self.watch_off = _flag("WATCH_OFF")
+        self.watch_interval = int(os.getenv("WATCH_INTERVAL", "300") or 300)
+        self.watch_free_gb = int(os.getenv("WATCH_FREE_GB", "50") or 50)
+
     @property
     def verify_tls(self) -> bool:
         return not self.insecure

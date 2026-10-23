@@ -236,6 +236,15 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H49 | SW 只预缓存 manifest 与图标，**不接管页面与 `/api/*`**——HTML 不缓存的硬规则不因 PWA 破例；SW 与 manifest 路由都 no-cache | 安全 | 单测断言 fetch 段不含页面/API 路径，缓存清单与 manifest 交叉校验 |
 | H50 | 页面头部含 manifest/theme-color/apple-touch-icon/viewport-fit，`.wrap` 用 `env(safe-area-inset-*)` 让开刘海 | 契约 | 单测断言 head 与安全区 CSS |
 
+## 验收标准（第十六版：页面内通知，decisions/0026）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H51 | 巡检三条检查都是**边沿触发**：服务在线→离线/离线→在线、磁盘跌破/回升、新种子完成各说一次；第一轮只建基线（老种子不刷屏），同一 key 6 小时内不重复 | 契约 | `tests/test_notify.py` 的状态机断言；NAS 上 `notifications.json` 为空 |
+| H52 | 单条检查失败不连坐：探测或 qB 抛异常时，本轮其余检查照跑、循环不退出、不写脏事件 | 韧性 | `test_run_checks_survives_broken_source` |
+| H53 | `GET /api/notifications` / `POST /api/notifications/read` 认成员 cookie 或 `MCP_TOKEN`；已读按人存，甲读了乙仍有红点 | 安全 | 单测断言 401 与 token 路径、已读后 unread=0 |
+| H54 | 页面顶栏有铃铛与未读红点，面板打开即标已读，每 60s 轮询且 `document.hidden` 时跳过；不往站外推送 | 契约 | 单测断言页面元素与轮询条件；公网页面 grep |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -247,4 +256,5 @@ B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据�
 跨库按意思搜（0020）的 H35–H40 有直接证据（其中 H37/H38 在 NAS 上用真实 WeKnora 取证）；
 网页聊 Hermes 网关 bot（0023）的 H41–H44 有直接证据（H43/H44 在 NAS 上取）；
 Hermes 多 bot（0024）的 H45–H46 有直接证据；PWA（0025）的 H47–H50 有直接证据
-（「加到主屏实际长什么样」在 iOS/Android 上人工验一次）。
+（「加到主屏实际长什么样」在 iOS/Android 上人工验一次）；页面内通知（0026）的
+H51–H54 有直接证据（铃铛红点的实际观感在手机上人工看一眼）。

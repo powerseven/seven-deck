@@ -18,6 +18,7 @@ from . import proxy as abs_proxy
 from . import users, vault, handoff as sso
 from . import bookmarks as bm
 from . import summaries as sums
+from . import watcher
 from .adapters import hermes_agents
 from .adapters.abs import AbsAdapter
 from .adapters.emby import EmbyAdapter
@@ -56,6 +57,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                     log.info("vault: %s 已播种 %s", label, ",".join(seeded))
             except Exception as exc:  # noqa: BLE001 - 播种失败不能挡住整站
                 log.warning("vault %s seed failed: %s", label, exc)
+        # 主动巡检（decisions/0026）：一个进程里跑，不引 cron；挂了只影响铃铛
+        watch_task = asyncio.create_task(watcher.loop(settings)) if watcher.enabled() else None
         try:
             if mcp_manager is None:
                 yield
@@ -63,6 +66,12 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 async with mcp_manager.run():
                     yield
         finally:
+            if watch_task is not None:
+                watch_task.cancel()
+                try:
+                    await watch_task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001 - 收摊时不报错
+                    pass
             # ABS 代管的常驻连接池随进程收摊（decisions/0012）
             await abs_proxy.close_client()
 
@@ -126,6 +135,15 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 status_code=401,
                 headers={"WWW-Authenticate": 'Bearer realm="seven-deck"'},
             )
+        return None
+
+    def _who(request: Request) -> str | None:
+        """当前请求算谁：成员 cookie 优先，其次 MCP_TOKEN。都没带就是 None。"""
+        user = _current_user(request)
+        if user is not None:
+            return str(user.get("id") or user.get("name") or "anon")
+        if _check_token(request) is None:
+            return "token"
         return None
 
     @app.get("/api/bootstrap-status")
@@ -644,6 +662,31 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         # 「问谁」下拉：网关配好了才有这些项（decisions/0023、0024）
         payload["agents"] = hermes_agents.agents()
         return JSONResponse(payload)
+
+    @app.get("/api/notifications")
+    async def api_notifications(request: Request) -> JSONResponse:
+        """页面通知（decisions/0026）：只在页面开着时被轮询，不往站外推。
+
+        事件是服务端巡检落盘的快照，这里只读文件——某个服务挂了也不会拖住它。
+        """
+        who = _who(request)
+        if who is None:
+            return _denied_user()
+        return JSONResponse(
+            {
+                "events": watcher.events()[:50],
+                "unread": watcher.unread(who),
+                "watching": watcher.enabled(),
+            }
+        )
+
+    @app.post("/api/notifications/read")
+    async def api_notifications_read(request: Request) -> JSONResponse:
+        who = _who(request)
+        if who is None:
+            return _denied_user()
+        watcher.mark_read(who)
+        return JSONResponse({"ok": True})
 
     @app.post("/api/agents/chat")
     async def api_agents_chat(request: Request) -> StreamingResponse:

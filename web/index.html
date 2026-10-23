@@ -48,9 +48,22 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
   border:1px solid var(--line);border-radius:20px;padding:3px 10px 3px 8px;background:var(--panel)}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,151,.14)}
 .top .spacer{flex:1}
-.iconbtn{width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:var(--panel);
+.iconbtn{position:relative;width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:var(--panel);
   color:var(--tx2);display:grid;place-items:center;cursor:pointer;transition:.15s}
 .iconbtn:hover{color:var(--tx);border-color:var(--line2);background:var(--panel2)}
+.badge{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;border-radius:8px;
+  background:var(--bad);color:#fff;font-size:9px;line-height:15px;text-align:center;padding:0 3px;
+  font-weight:600;box-shadow:0 0 0 2px var(--bg);font-family:ui-monospace,Menlo,monospace}
+.notif{position:fixed;top:64px;right:20px;width:min(390px,calc(100vw - 24px));max-height:min(62vh,520px);
+  overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:14px;
+  box-shadow:0 24px 60px rgba(0,0,0,.45);z-index:60;padding:6px}
+.notif-i{display:flex;gap:9px;padding:10px;border-radius:10px}
+.notif-i:hover{background:var(--panel2)}
+.notif-i .nd{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none}
+.notif-i .nt{font-size:13px;line-height:1.45}
+.notif-i .nb{font-size:12px;color:var(--tx2);margin-top:2px}
+.notif-i .ntime{font-size:10px;color:var(--tx3);margin-left:auto;white-space:nowrap;padding-top:2px;
+  font-family:ui-monospace,Menlo,monospace}
 .kbd{border:1px solid var(--line2);border-bottom-width:2px;border-radius:6px;padding:2px 6px;
   font-size:11px;color:var(--tx2);font-family:ui-monospace,Menlo,monospace}
 
@@ -220,6 +233,9 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
     <div class="brand"><span class="mark">S</span>Seven's Deck</div>
     <div class="health" id="health"><span class="dot"></span>连接中…</div>
     <div class="spacer"></div>
+    <button class="iconbtn" id="btnBell" onclick="openNotif()" title="通知">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+      <span class="badge" id="bellBadge" hidden>0</span></button>
     <button class="iconbtn" onclick="openPal()" title="命令面板">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg></button>
     <button class="iconbtn" onclick="refresh()" title="重新抓取">
@@ -1156,6 +1172,67 @@ async function logout(){
 if ('serviceWorker' in navigator){
   addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
+
+// ── 通知中心（decisions/0026）：页面开着才轮询，打开面板即已读 ──
+let NOTIF = {events: [], unread: 0, watching: true};
+function paintBell(){
+  const b = document.getElementById('bellBadge');
+  if(NOTIF.unread > 0){ b.hidden = false; b.textContent = NOTIF.unread > 9 ? '9+' : NOTIF.unread; }
+  else { b.hidden = true; }
+}
+function notifTime(ts){
+  const d = new Date(ts), now = new Date();
+  const hm = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+  return d.toDateString() === now.toDateString() ? hm : (d.getMonth()+1) + '-' + d.getDate() + ' ' + hm;
+}
+function paintNotif(){
+  const el = document.getElementById('notifPanel');
+  if(!NOTIF.events.length){
+    el.innerHTML = `<div style="padding:20px;text-align:center;color:var(--tx3);font-size:12px">`
+      + (NOTIF.watching ? '暂时没有新动静' : '巡检已关闭（WATCH_OFF）') + `</div>`;
+    return;
+  }
+  el.innerHTML = NOTIF.events.map(e => {
+    const color = e.severity === 'warn' ? 'warn' : e.severity === 'ok' ? 'ok' : 'acc';
+    return `<div class="notif-i">
+      <span class="nd" style="background:var(--${color})"></span>
+      <div style="min-width:0">
+        <div class="nt">${esc(e.title)}</div>
+        ${e.body ? `<div class="nb">${esc(e.body)}</div>` : ''}
+      </div>
+      <span class="ntime">${notifTime(e.ts)}</span>
+    </div>`;
+  }).join('');
+}
+async function loadNotifs(){
+  if(document.hidden) return;
+  try{
+    const r = await fetch('/api/notifications');
+    if(!r.ok) return;
+    NOTIF = await r.json();
+    paintBell();
+    if(!document.getElementById('notifPanel').hidden) paintNotif();
+  }catch(e){}
+}
+function openNotif(){
+  const el = document.getElementById('notifPanel');
+  if(!el.hidden){ el.hidden = true; return; }
+  paintNotif();
+  el.hidden = false;
+  if(NOTIF.unread > 0){
+    fetch('/api/notifications/read', {method:'POST'})
+      .then(() => { NOTIF.unread = 0; paintBell(); }).catch(() => {});
+  }
+}
+document.addEventListener('click', (ev) => {
+  const el = document.getElementById('notifPanel');
+  if(el.hidden) return;
+  if(el.contains(ev.target) || ev.target.closest('#btnBell')) return;
+  el.hidden = true;
+});
+setInterval(loadNotifs, 60000);
+loadNotifs();
 </script>
+<div class="notif" id="notifPanel" hidden></div>
 </body>
 </html>

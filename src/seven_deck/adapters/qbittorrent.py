@@ -108,6 +108,30 @@ class QBittorrentAdapter(Adapter):
     # ── 写操作（decisions/0008）────────────────────────────────────────
     # qBittorrent 的写接口要带登录后的 SID cookie，所以每次写都重新登录一次。
 
+    # ── 巡检事实（decisions/0026）────────────────────────────────────
+    # 通知要的是原始事实（谁下完了、盘还剩多少），不是给人看的信号文本。
+    # 字段名在这层翻译成内部格式，外面只认 completed / free_space。
+
+    async def facts(self) -> dict[str, Any]:
+        """给巡检用：{completed: {hash: 名字}, free_space: int|None}。
+
+        拿不到就抛异常，由调用方决定这一轮跳过（不能因为 qB 挂了整页报警）。
+        """
+        st = self.st
+        if not (st.qb_url and st.qb_user and st.qb_pass):
+            return {}
+        async with make_client(st) as client:
+            await self._login(client)
+            torrents = (await get_retry(client, f"{st.qb_url}/api/v2/torrents/info")).json()
+            main = (await client.get(f"{st.qb_url}/api/v2/sync/maindata")).json()
+        completed = {
+            str(t.get("hash", "")): str(t.get("name") or "")
+            for t in (torrents if isinstance(torrents, list) else [])
+            if (t.get("progress") or 0) >= 1 and t.get("hash")
+        }
+        free = (main.get("server_state") or {}).get("free_space_on_disk")
+        return {"completed": completed, "free_space": free}
+
     async def _login(self, client) -> None:
         st = self.st
         login = await client.post(
