@@ -164,12 +164,21 @@ def parse_intent(text: str) -> dict[str, Any]:
         return {"kind": "writes"}
 
     # 读：搜索
-    m = re.search(r"(?:搜|搜索|找|查|有没有|有木有|看看有)\s*(.+)", t)
+    # 打头词触发（搜/找/查/有没有/有哪些…）；
+    m = re.search(r"(?:搜|搜索|找|查|有没有|有木有|看看有|有哪些|哪些)\s*(.+)", t)
     if m:
         query = re.sub(r"^(?:一下|下|一|个)\s*", "", m.group(1).strip())
         # 「三体这本书」「黑客帝国那部电影」——把量词尾巴去掉，不然搜不到
         query = re.sub(r"(这本书|那本书|本书|这本|那本|这部电影|那部电影|这部|那部|的)$", "", query)
         return {"kind": "search", "query": query.strip("「」\"' 　")}
+
+    # 没打头词但明显在问库里的内容（「赛博朋克风格的科幻电影」这种自然说法），
+    # 也当搜索。写动词开头的不算——那些该让写意图或 LLM 接。
+    if re.search(r"(电影|片子|片|剧|书|小说|有声|播客|专辑|漫画|音乐|番|纪录片)", t) and not re.match(
+        r"^(?:把|将|给|帮我|取消|去掉|解除|暂停|恢复|刷新|绑定|提交|执行|收藏|加)", t
+    ):
+        # soft：自然问法，语义+字面都搜不到时还可以让 AI 兜个底（代价小：只有 miss 才走）
+        return {"kind": "search", "query": t.strip("？?。！ 　"), "soft": True}
 
     return {"kind": "unknown", "text": t}
 
@@ -364,7 +373,17 @@ async def ask_rules(
     if kind == "writes":
         return {"ok": True, "reply": await _reply_writes(), "pending": None}
     if kind == "search":
-        return {"ok": True, "reply": await _reply_search(intent["query"]), "pending": None}
+        reply = await _reply_search(intent["query"])
+        # 「赛博朋克风格的科幻电影」这类自然问法，索引里没有 Gerne char 就地没救了，
+        # 让 AI 用它自己的知识补一手——仅 soft 且两路搜索都空时，代价只有 miss 那几秒
+        if intent.get("soft") and llm_enabled() and reply.startswith("没搜到"):
+            try:
+                got = await ask_llm(text, binding, user_name)
+                if got.get("ok") and got.get("reply") and not got.get("pending"):
+                    reply += "\n\n—— 上面是库里直接的结果；AI 这样说：\n" + got["reply"]
+            except Exception:  # noqa: BLE001 - AI 兜底挂了不影响搜索答复
+                pass
+        return {"ok": True, "reply": reply, "pending": None}
 
     # ── 写意图：先解析目标，再只做预览 ──
     if kind in ("mark_watched", "mark_favorite", "set_progress"):
