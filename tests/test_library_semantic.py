@@ -88,7 +88,9 @@ def test_semantic_search_shape_and_docs_by_ids(monkeypatch):
                 # 分数 0 的（database 相同位移）就不该出现——上层过滤
             ], "success": True})
         if p == "/api/v1/knowledge/batch":
-            assert request.url.params["ids"] == "k1,k2"
+            # 实测：ids 必须重复参数（?ids=a&ids=b），逗号串会静默回 0
+            got = list(request.url.params.get_list("ids"))
+            assert got == ["k1", "k2"], got
             return httpx.Response(200, json={"data": [
                 {"id": "k1", "title": "deck-item::emby::42::黑客帝国", "knowledge_base_id": "dk"},
                 {"id": "k2", "title": "deck-item::abs::88::沙丘有声书", "knowledge_base_id": "dk"},

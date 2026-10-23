@@ -285,13 +285,16 @@ async def semantic_search(st: object, query: str, limit: int, kb_ids: list[str])
 
 
 async def docs_by_ids(st: object, ids: list[str]) -> list[dict[str, str]]:
-    """按 id 批量取文档（解析成 {id, title, knowledge_base_id}）。"""
+    """按 id 批量取文档（解析成 {id, title, knowledge_base_id}）。
+
+    实测：ids 要**重复参数**（`?ids=a&ids=b`），逗号拼一个会静默回 0 条——
+    已在真机上踩过（recon/weknora.md）。
+    """
     if not ids:
         return []
-    param = ",".join(ids)
     async with make_client(st) as client:
         resp = await client.get(
-            f"{_base(st)}/api/v1/knowledge/batch", headers=_api_headers(st), params={"ids": param}
+            f"{_base(st)}/api/v1/knowledge/batch", headers=_api_headers(st), params={"ids": list(ids)}
         )
     if resp.status_code != 200:
         raise WriteError(f"WeKnora 文档批量读取返回 HTTP {resp.status_code}")

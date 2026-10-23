@@ -39,7 +39,7 @@
    只回看了 20 条，复查/幂等判断全烂，复跑又建出 2256 条重复（真踩）。
    `kb_documents` 现在 `page/page_size` 翻到底，页大小以 `meta.page_size`
    为准（服务端可能自设上限，不能拿自己请求的 size 当判据）。
-| `GET /api/v1/knowledge/batch?ids=a,b` | 200 `{"data":[{id,title,knowledge_base_id,…}]}`（给命中回指用） |
+| `GET /api/v1/knowledge/batch?ids=a,b` | 200 `{...}`；**单 id 有效，但逗号拼 `"a,b"` 会 200 + `data:[]` 静默回 0**——要重复参数 `?ids=a&ids=b`（真机二选一拨过） |
 | `DELETE /api/v1/knowledge/{id}` | 200 |
 | `DELETE /api/v1/knowledge-bases/{id}` | 200 |
 
