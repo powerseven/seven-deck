@@ -512,6 +512,7 @@ WRITE_TOOLS = {
     "mark_emby_watched",
     "mark_emby_favorite",
     "set_torrent_paused",
+    "sync_library_index",
 }
 
 

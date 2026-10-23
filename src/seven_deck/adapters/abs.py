@@ -175,6 +175,64 @@ class AbsAdapter(Adapter):
 
     # ── 管理端：列出服务器上的账号（decisions/0011，给页面分配绑定时用） ──
 
+
+    async def list_items(self, limit: int = 2000) -> list[dict]:
+        """全部有声书条目，给语义索引用（decisions/0020）。形状与 Emby 版一致。"""
+        st = self.st
+        if not (st.abs_url and st.abs_key):
+            return []
+        headers = {"Authorization": f"Bearer {st.abs_key}"}
+        try:
+            async with make_client(st) as client:
+                libs_resp = await get_retry(client, f"{st.abs_url}/api/libraries", headers=headers)
+                libs_resp.raise_for_status()
+                libraries = libs_resp.json().get("libraries") or []
+                if not libraries:
+                    return []
+                # limit=0 = 不限量（recon/audiobookshelf.md §清单）
+                resps = await asyncio.gather(
+                    *(
+                        get_retry(
+                            client,
+                            f"{st.abs_url}/api/libraries/{lib['id']}/items",
+                            params={"limit": 0, "minified": "1"},
+                            headers=headers,
+                        )
+                        for lib in libraries
+                    ),
+                    return_exceptions=True,
+                )
+        except Exception as exc:  # noqa: BLE001
+            raise SearchError(f"ABS 全库清单失败：{type(exc).__name__}: {exc}") from exc
+        out = []
+        for resp in resps:
+            if isinstance(resp, Exception) or resp.status_code != 200:
+                continue
+            rows = resp.json().get("results") or []
+            for item in rows:
+                if not isinstance(item, dict) or not item.get("id"):
+                    continue
+                media = item.get("media") or {}
+                meta = media.get("metadata") or {}
+                title = meta.get("title") or item.get("relPath") or ""
+                if not title:
+                    continue
+                subtitle = "、".join(
+                    str(meta.get(k)) for k in ("authorName", "seriesName") if meta.get(k)
+                )
+                year = meta.get("publishedYear")
+                out.append(
+                    {
+                        "id": str(item["id"]),
+                        "title": title,
+                        "subtitle": subtitle or "有声书",
+                        "overview": str(meta.get("description") or ""),
+                        "year": year if isinstance(year, int) else None,
+                        "genres": [],
+                    }
+                )
+        return out
+
     async def list_server_users(self) -> list[dict]:
         """Audiobookshelf 上的所有账号。用管理员的 key 拉清单，返回 id + 用户名。"""
         st = self.st

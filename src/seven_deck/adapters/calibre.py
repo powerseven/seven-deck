@@ -173,6 +173,55 @@ class CalibreAdapter(Adapter):
 
         return AdapterResult(name=self.name, ok=True, signals=signals)
 
+    async def list_items(self, limit: int = 2000) -> list[dict]:
+        """全部书目（书名+作者），给语义索引用（decisions/0020）。
+
+        metadata.db 没有「简介」列可读（recon/calibre.md），概要留空——
+        语义匹配靠书名与作者。
+        """
+        st = self.st
+        meta_db = _resolve(
+            st.calibre_metadata_db,
+            "/tmp/calibre/metadata.db",
+            "/volume2/Books/calibre book/metadata.db",
+        )
+        if meta_db is None:
+            return []
+        rows = _query(
+            meta_db,
+            "select b.id, b.title, b.sort from books b order by b.sort limit ?",
+            (limit,),
+        )
+        if rows is None:
+            raise SearchError(f"Calibre 全库清单失败（{meta_db}）")
+        if not rows:
+            return []
+        ids = tuple(r[0] for r in rows)
+        placeholders = ",".join("?" * len(ids))
+        names: dict[int, list[str]] = {}
+        for book_id, name in (
+            _query(
+                meta_db,
+                f"select l.book, a.name from books_authors_link l "
+                f"join authors a on a.id = l.author where l.book in ({placeholders})",
+                ids,
+            )
+            or []
+        ):
+            names.setdefault(book_id, []).append(name)
+        return [
+            {
+                "id": str(book_id),
+                "title": title or sort or "",
+                "subtitle": "、".join(names.get(book_id, [])) or "书",
+                "overview": "",
+                "year": None,
+                "genres": [],
+            }
+            for book_id, title, sort in rows
+            if title or sort
+        ]
+
     async def search(self, query: str, limit: int = 10) -> list[SearchHit]:
         """直接查 metadata.db：这个版本的 `books` 表没有 authors 列，作者在关联表里
         （recon/calibre.md §6）。只读打开，查不到就返回空。"""

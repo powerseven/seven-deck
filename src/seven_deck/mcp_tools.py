@@ -116,10 +116,19 @@ async def tool_check_health() -> dict[str, Any]:
 
 
 async def tool_search_library(
-    query: str, limit: int = 10, source: str | None = None
+    query: str, limit: int = 10, source: str | None = None, mode: str = "auto"
 ) -> dict[str, Any]:
     try:
-        return await search_all(query, limit=limit, source=source)
+        return await search_all(query, limit=limit, source=source, mode=mode)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_sync_library_index(apply: bool = False, actor: str = "") -> dict[str, Any]:
+    try:
+        from .library import sync_index
+
+        return await sync_index(apply=apply, actor=actor)
     except Exception as exc:  # noqa: BLE001
         return _failure(exc)
 
@@ -362,14 +371,32 @@ def build_mcp_server() -> MCPServer:
             "按关键词搜 Emby（影视/剧集/音乐）、Audiobookshelf（有声书/播客）、"
             "Calibre-Web（电子书）三个库，返回统一格式的条目与直达链接。"
             "limit 是**每个库**的条数上限；某个库查不到或挂了会在 errors 里说明，不影响其他库。"
+            "mode 决定怎么搜（decisions/0020）：默认「auto」先按意思搜（语义索引可用时），"
+            "没命中或不可用时退回字面搜并写进 mode_note；「rule」只字面搜；「semantic」只要语义结果。"
+            "响应里的 `mode` 说明当次实际用了哪种。"
             "注意：Calibre 的链接需要该站点已登录（未登录会跳登录页），其余两个库的链接可直接打开。"
         ),
         annotations=READ_ONLY,
     )
     async def search_library(
-        query: str, limit: int = 10, source: str | None = None
+        query: str, limit: int = 10, source: str | None = None, mode: str = "auto"
     ) -> dict[str, Any]:
-        return await tool_search_library(query, limit=limit, source=source)
+        return await tool_search_library(query, limit=limit, source=source, mode=mode)
+
+    @server.tool(
+        name="sync_library_index",
+        title="把三库清单同步进语义索引",
+        description=(
+            "把 Emby/ABS/Calibre 的全部条目（标题/简介/类型/ID）同步成 WeKnora 知识库 "
+            "deck-library 的文档，语义搜索（search_library 的 auto/semantic 模式）靠它才能按意思搜。"
+            "**默认只预览**：回报缺多少要建、多少要更新、多少陈旧要删；apply=true 才真的写。"
+            "同步是绝对值（重复执行结果一样）；写完重列核对；每次留痕 .data/writes.log。"
+            "只动 deck 自己建的知识库，不会碰你在 WeKnora 里的其他文档。"
+        ),
+        annotations=WRITE,
+    )
+    async def sync_library_index_tool(apply: bool = False) -> dict[str, Any]:
+        return await tool_sync_library_index(apply=apply)
 
     @server.tool(
         name="set_emby_progress",

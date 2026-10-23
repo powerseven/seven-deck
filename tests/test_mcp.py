@@ -87,6 +87,7 @@ WRITE_TOOLS = {
     "add_bookmark",
     "edit_bookmark",
     "delete_bookmark",
+    "sync_library_index",
 }
 
 
@@ -110,7 +111,7 @@ def test_mcp_tools_are_read_only():
 
 
 def test_search_library_tool_returns_hits(monkeypatch):
-    async def fake_search(query: str, limit: int = 10, source: str | None = None):
+    async def fake_search(query: str, limit: int = 10, source: str | None = None, mode: str = "auto"):
         return {
             "ok": True,
             "query": query,

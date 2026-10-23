@@ -16,12 +16,90 @@ SEARCHABLE: dict[str, type] = {
     "calibre": CalibreAdapter,
 }
 
+# 语义命中回到哪个库 → 条目类型（SearchHit.kind）
+KIND_OF = {"emby": "video", "abs": "audio", "calibre": "book"}
 
-async def search_all(query: str, limit: int = 10, source: str | None = None) -> dict[str, Any]:
-    """跨库搜索。任一库失败只影响该库，其余照常返回（AGENTS.md 硬规则 3）。"""
+
+async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit], str]:
+    """按意思搜：把 query 交给 WeKnora 的语义混合检索（decisions/0020）。
+
+    命中的是 deck-library 里我们自己的文档 → 用三段式标题拆回条目 →
+    按 source 组 deep_link。返回 (hits, note)；note 说明当次行为
+    （未同步/不可用之类），供调用方在响应里透明标注。
+    """
+    from .adapters import weknora
+    from .adapters.base import WriteError
+
+    note = ""
+    try:
+        kbs = [k for k in await weknora.list_knowledge_bases(settings) if k["name"] == weknora.DECK_KB_NAME]
+        if not kbs:
+            return [], "语义索引还没建：先调 sync_library_index（apply=true）"
+        raw = [
+            h
+            for h in await weknora.semantic_search(settings, query, limit, [kbs[0]["id"]])
+            if h["score"] > 0
+        ]
+        raw = raw[:limit]
+        if not raw:
+            return [], ""
+        ids = [h["knowledge_id"] for h in raw]
+        docs = await weknora.docs_by_ids(settings, ids)
+        by_id = {d["id"]: d.get("title") or "" for d in docs}
+        # emby 的深链要 serverId（recon/emby.md）；拿不到就退化为不带 serverId 的链接
+        server = ""
+        try:
+            from .adapters.emby import get_server_id as emby_server_id
+
+            server = await emby_server_id(settings)
+        except Exception:  # noqa: BLE001
+            server = ""
+
+        hits: list[SearchHit] = []
+        for h in raw:
+            title = by_id.get(h["knowledge_id"], "")
+            source, item_id, display = weknora.parse_ref_title(title)
+            if not source or source not in SEARCHABLE or not display:
+                continue
+            base = getattr(settings, f"{source}_public", "") or getattr(settings, f"{source}_url", "")
+            link = ""
+            if source == "emby":
+                link = f"{base}/web/index.html?appstart=item-{item_id}"
+                if server:
+                    link += f"_{server}"
+            elif source == "abs":
+                link = f"{base}/audiobookshelf/item/{item_id}"
+            else:
+                link = f"{base}/book/{item_id}"
+            hits.append(
+                SearchHit(
+                    source=source,
+                    kind=KIND_OF.get(source, ""),
+                    title=display,
+                    deep_link=link,
+                    id=item_id,
+                )
+            )
+        return hits, note
+    except Exception as exc:  # noqa: BLE001 - 语义层挂了不算整页失败
+        note = f"语义检索不可用（{type(exc).__name__}），退回字面搜索"
+        return [], note
+
+
+async def search_all(query: str, limit: int = 10, source: str | None = None, mode: str = "auto") -> dict[str, Any]:
+    """跨库搜索。任一库失败只影响该库，其余照常返回（AGENTS.md 硬规则 3）。
+
+    `mode`（decisions/0020）：
+    - "auto"（默认）：先按意思搜（语义索引可用就上）；没命中/不可用时
+      自动退回字面搜，并把退回原因写进 `mode_note`；
+    - "rule"：只用字面搜（0007 的原行为）；
+    - "semantic"：只要语义结果，没有给空计数（不回落）。
+    """
     query = (query or "").strip()
+    empty = {"ok": True, "query": query, "count": 0, "hits": [], "errors": [], "mode": mode, "note": ""}
     if not query:
-        return {"ok": True, "query": query, "count": 0, "hits": [], "errors": [], "note": "关键词为空"}
+        empty["note"] = "关键词为空"
+        return empty
 
     if source:
         if source not in SEARCHABLE:
@@ -36,6 +114,25 @@ async def search_all(query: str, limit: int = 10, source: str | None = None) -> 
     else:
         names = list(SEARCHABLE)
 
+    mode = mode if mode in ("auto", "rule", "semantic") else "auto"
+    mode_note = ""
+    if mode in ("auto", "semantic"):
+        sem_hits, mode_note = await search_semantic(query, limit)
+        if source:
+            sem_hits = [h for h in sem_hits if h.source == source]
+        if sem_hits:
+            return {
+                "ok": True,
+                "query": query,
+                "mode": "semantic",
+                "count": len(sem_hits),
+                "hits": [h.to_dict() for h in sem_hits],
+                "errors": [],
+            }
+        if mode == "semantic":
+            return empty  # mode_note 已含原因
+        mode_note = mode_note or "语义搜索没命中这个词，退回字面搜索"
+
     adapters = {name: SEARCHABLE[name](settings) for name in names}
     raw = await asyncio.gather(
         *(adapters[name].search(query, limit) for name in names), return_exceptions=True
@@ -49,11 +146,15 @@ async def search_all(query: str, limit: int = 10, source: str | None = None) -> 
             continue
         hits.extend(item)
 
-    return {
+    out = {
         "ok": True,
         "query": query,
+        "mode": "rule",
         "count": len(hits),
         "limit_per_source": limit,
         "hits": [h.to_dict() for h in hits],
         "errors": errors,
     }
+    if mode_note:
+        out["mode_note"] = mode_note
+    return out

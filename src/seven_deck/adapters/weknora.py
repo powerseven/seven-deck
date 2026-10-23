@@ -64,3 +64,225 @@ async def check_token(st: object, token: str, user_id: str = "") -> bool:
     except Exception:  # noqa: BLE001 - 抖动按「未知」处理
         return True
     return resp.status_code == 200
+
+
+# ── 知识库客户端（Phase 3 跨库语义搜，decisions/0020）──────────────────────
+# 实测（recon/weknora.md，2026-10）：API key 走 X-API-Key 头；
+# 建库必须显式带 embedding_model_id（否则文档解析卡在
+# EMBEDDING_PROVIDER_FAIL「model ID cannot be empty」）；
+# 跨库语义检索是 POST /api/v1/knowledge-search，body 里必须给
+# knowledge_base_ids，回包只有 knowledge_id + score + content 没有 title，
+# 所以下面多带一个 docs_by_ids 兜回来。
+
+DECK_KB_NAME = "deck-library"
+DECK_REF_PREFIX = "deck-item::"
+
+
+def _api_headers(st: object) -> dict[str, str]:
+    key = getattr(st, "weknora_api_key", "")
+    if not key:
+        raise WriteError("未配置 WEKNORA_API_KEY（到 WeKnora 后台建一个 API Key 填进 .env）")
+    return {"X-API-Key": key}
+
+
+def _base(st: object) -> str:
+    url = getattr(st, "weknora_url", "")
+    if not url:
+        raise WriteError("未配置 WEKNORA_URL")
+    return url
+
+
+async def list_models(st: object) -> list[dict[str, str]]:
+    """模型配置列表，统一成 {id, name, type}。"""
+    async with make_client(st) as client:
+        resp = await client.get(f"{_base(st)}/api/v1/models", headers=_api_headers(st))
+    resp.raise_for_status()
+    return [
+        {
+            "id": m.get("id") or "",
+            "name": m.get("name") or "",
+            "type": (m.get("type") or m.get("model_type") or "").capitalize(),
+        }
+        for m in (resp.json().get("data") or [])
+        if isinstance(m, dict) and m.get("id")
+    ]
+
+
+async def pick_embedding_model(st: object) -> str:
+    """挑租户里第一个「嵌入」模型；这是建库的硬前提（实测缺了必挂）。"""
+    for m in await list_models(st):
+        if m["type"].lower() == "embedding":
+            return m["id"]
+    raise WriteError("WeKnora 里没有配置嵌入模型，先到 WeKnora 设置里加一个")
+
+
+async def list_knowledge_bases(st: object) -> list[dict[str, str]]:
+    """知识库列表，统一成 {id, name, embedding_model_id}。"""
+    async with make_client(st) as client:
+        resp = await client.get(f"{_base(st)}/api/v1/knowledge-bases", headers=_api_headers(st))
+    resp.raise_for_status()
+    return [
+        {
+            "id": kb.get("id") or "",
+            "name": kb.get("name") or "",
+            "embedding_model_id": kb.get("embedding_model_id") or "",
+        }
+        for kb in (resp.json().get("data") or [])
+        if isinstance(kb, dict) and kb.get("id")
+    ]
+
+
+async def ensure_deck_kb(st: object) -> dict[str, str]:
+    """确保 deck 的知识库存在。没有就建（这是同步 apply 的一部分，唯一出口）。"""
+    for kb in await list_knowledge_bases(st):
+        if kb["name"] == DECK_KB_NAME:
+            return kb
+    model_id = await pick_embedding_model(st)
+    async with make_client(st) as client:
+        resp = await client.post(
+            f"{_base(st)}/api/v1/knowledge-bases",
+            headers=_api_headers(st),
+            json={"name": DECK_KB_NAME, "description": "Seven's Deck 的三库条目索引（emby/abs/calibre）",
+                  "embedding_model_id": model_id},
+        )
+    if resp.status_code not in (200, 201):
+        raise WriteError(f"WeKnora 建知识库返回 HTTP {resp.status_code}")
+    data = resp.json().get("data") or {}
+    kb_id = data.get("id") or ""
+    if not kb_id:
+        raise WriteError("WeKnora 建知识库回包里没有 id")
+    return {"id": kb_id, "name": DECK_KB_NAME, "embedding_model_id": model_id}
+
+
+async def kb_documents(st: object, kb_id: str) -> list[dict[str, str]]:
+    """某个库下的文档列表，统一成 {id, title, parse_status, content}。
+
+    manual 型文档的正文在 metadata.content 里（实测），同步的 diff 靠它比对。
+    """
+    async with make_client(st) as client:
+        resp = await client.get(
+            f"{_base(st)}/api/v1/knowledge-bases/{kb_id}/knowledge", headers=_api_headers(st)
+        )
+    resp.raise_for_status()
+    out = []
+    for d in resp.json().get("data") or []:
+        if not isinstance(d, dict) or not d.get("id"):
+            continue
+        meta = d.get("metadata") or {}
+        out.append(
+            {
+                "id": d["id"],
+                "title": d.get("title") or "",
+                "parse_status": d.get("parse_status") or "",
+                "content": meta.get("content") if isinstance(meta, dict) else None,
+            }
+        )
+    return out
+
+
+def doc_title(source: str, item_id: str, title: str) -> str:
+    """文档标题三段式：`deck-item::来源::id::显示名`。
+
+    检索命中回包没有 title（recon/weknora.md），deck 靠 id 反查文档拿回
+    标题与人眼的名字；显示名放标题里也让嵌入多一层语义。
+    """
+    return f"{DECK_REF_PREFIX}{source}::{item_id}::{title}"
+
+
+def doc_content(title: str, overview: str, facts: list[str]) -> str:
+    """给 WeKnora 吃的文档正文：第一行是显示标题，简介与标签随后。"""
+    lines = [title]
+    if overview:
+        lines.append(overview.strip())
+    if facts:
+        lines.append("、".join(f for f in facts if f))
+    return "\n".join(lines)
+
+
+def parse_ref_title(full: str) -> tuple[str, str, str]:
+    """把三段式标题拆回 (source, item_id, display_title)。不像我们格式的返回空。"""
+    if not full.startswith(DECK_REF_PREFIX):
+        return "", "", ""
+    parts = full[len(DECK_REF_PREFIX):].split("::", 2)
+    if len(parts) != 3 or not parts[0] or not parts[1]:
+        return "", "", ""
+    return parts[0], parts[1], parts[2]
+
+
+async def create_manual_doc(st: object, kb_id: str, title: str, content: str) -> str:
+    """建一篇 manual 文档（status=publish 才进索引，draft 不搜不到）。"""
+    async with make_client(st) as client:
+        resp = await client.post(
+            f"{_base(st)}/api/v1/knowledge-bases/{kb_id}/knowledge/manual",
+            headers=_api_headers(st),
+            json={"title": title, "content": content, "status": "publish"},
+        )
+    if resp.status_code != 200:
+        raise WriteError(f"WeKnora 建文档返回 HTTP {resp.status_code}")
+    data = resp.json().get("data") or {}
+    kid = data.get("id") or ""
+    if not kid:
+        raise WriteError("WeKnora 建文档回包里没有 id")
+    return kid
+
+
+async def update_manual_doc(st: object, kid: str, title: str, content: str) -> None:
+    """改一篇 manual 文档。"""
+    async with make_client(st) as client:
+        resp = await client.put(
+            f"{_base(st)}/api/v1/knowledge/manual/{kid}",
+            headers=_api_headers(st),
+            json={"title": title, "content": content, "status": "publish"},
+        )
+    if resp.status_code != 200:
+        raise WriteError(f"WeKnora 更新文档返回 HTTP {resp.status_code}")
+
+
+async def delete_doc(st: object, kid: str) -> None:
+    """删一篇文档。只用于 deck 自己知识库里的陈旧条目（decisions/0020）。"""
+    async with make_client(st) as client:
+        resp = await client.delete(f"{_base(st)}/api/v1/knowledge/{kid}", headers=_api_headers(st))
+    if resp.status_code != 200:
+        raise WriteError(f"WeKnora 删文档返回 HTTP {resp.status_code}")
+
+
+async def semantic_search(st: object, query: str, limit: int, kb_ids: list[str]) -> list[dict[str, Any]]:
+    """跨库语义检索，统一成 [{knowledge_id, score}]。
+
+    请求里必须给 knowledge_base_ids（实测不给直接 400）；
+    回包命中没有 title，title 由 docs_by_ids 兜底解析。
+    """
+    if not (kb_ids):
+        raise WriteError("语义检索要 knowledge_base_ids，先同步一次建 deck-library 库")
+    async with make_client(st) as client:
+        resp = await client.post(
+            f"{_base(st)}/api/v1/knowledge-search",
+            headers=_api_headers(st),
+            json={"query": query, "limit": int(limit), "knowledge_base_ids": kb_ids},
+        )
+    if resp.status_code != 200:
+        raise WriteError(f"WeKnora 语义检索返回 HTTP {resp.status_code}")
+    data = resp.json().get("data") or []
+    out = []
+    for hit in data:
+        if isinstance(hit, dict) and hit.get("knowledge_id"):
+            out.append({"knowledge_id": hit["knowledge_id"], "score": hit.get("score") or 0.0})
+    return out
+
+
+async def docs_by_ids(st: object, ids: list[str]) -> list[dict[str, str]]:
+    """按 id 批量取文档（解析成 {id, title, knowledge_base_id}）。"""
+    if not ids:
+        return []
+    param = ",".join(ids)
+    async with make_client(st) as client:
+        resp = await client.get(
+            f"{_base(st)}/api/v1/knowledge/batch", headers=_api_headers(st), params={"ids": param}
+        )
+    if resp.status_code != 200:
+        raise WriteError(f"WeKnora 文档批量读取返回 HTTP {resp.status_code}")
+    return [
+        {"id": d.get("id") or "", "title": d.get("title") or "", "knowledge_base_id": d.get("knowledge_base_id") or ""}
+        for d in (resp.json().get("data") or [])
+        if isinstance(d, dict) and d.get("id")
+    ]

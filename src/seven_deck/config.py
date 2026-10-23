@@ -76,6 +76,9 @@ class Settings:
         self.octop_url = _url("OCTOP_URL")           # Octop
         self.weknora_url = _url("WEKNORA_URL")       # WeKnora（登录名是邮箱）
         self.hermes_url = _url("HERMES_URL")         # Hermes
+        # Phase 3 语义搜的钥匙（decisions/0020）：管理员在 WeKnora 后台建的长令牌，
+        # 和 EMBY_API_KEY 同一模式。没配 = 语义搜自动退回字面搜。
+        self.weknora_api_key = os.getenv("WEKNORA_API_KEY", "")
 
         self.calibre_metadata_db = os.getenv("CALIBRE_METADATA_DB", "/data/calibre/metadata.db")
         self.calibre_app_db = os.getenv("CALIBRE_APP_DB", "/data/calibre/app.db")

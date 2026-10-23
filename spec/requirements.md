@@ -53,7 +53,6 @@ Phase 1 的首页只服务人眼。agent（OpenCode / Claude 等）想知道「N
 
 - 写工具：改播放进度、删种子、刷新元数据、触发扫描（需要确认、重复执行结果一样、留痕审计，另开记录）
 - 意图条的自然语言执行、任务流（依赖写工具）
-- 跨库按意思搜、向量化（Phase 3，依赖 WeKnora）
 - OAuth / 对外第三方授权（家里人自绑应用账号见 decisions/0012，不涉及对外 IDP）
 - 音乐秒级续播（**服务端不支持**，Emby 音频 `PlaybackPositionTicks` 恒 0，见 `recon/emby.md` 坑 5）
 - Calibre 阅读百分比（**服务端无数据**，`book_read_link` 只有已读/未读，见 `recon/calibre.md`）
@@ -201,10 +200,23 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H33 | dsh 不在免登录清单里（Basic 认证门，浏览器原生框代不了），原因留档 | 契约 | `/api/sso-apps` 无 dsh + decisions/0019 |
 | H34 | Octop 被滑块验证码拦下时报「deck 代不了」而不是静默失败或反复硬试 | 语义 | 适配器对 CAPTCHA 类错误码的映射（单元可测） |
 
+## 验收标准（第十二版：跨库按意思搜，decisions/0020）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H35 | `sync_library_index` 默认只预览：回报「现在 → 会变成什么样」但不建库不写一个字节；`apply=true` 才建/改/删，且是绝对值（重跑一遍 created/updated/deleted 全 0） | 契约 | MockTransport 上预览回包 `applied:false` 且知识库列表未变；apply 后重复执行计数为 0 |
+| H36 | 同步只动 `deck-item::` 前缀的文档与 deck 专属知识库，用户在 WeKnora 里的其他库（现有「生技配电」）一个字节不碰 | 安全 | diff 断言非前缀文档永不进 deletes；`ensure_deck_kb` 只按名字处理 `deck-library` |
+| H37 | 语义检索命中能回到「是什么、点开是哪条」：命中（只有 `knowledge_id`+`score`，无 title）→ 反查文档拿三段式标题 → `SearchHit` 与字面命中同形状、deep_link 同规则（emby 带 serverId） | 契约 | `tests/test_library_semantic.py` 全链路回放（实测形状：knowledge-search / knowledge/batch） |
+| H38 | `search_library` 的 `mode` 三态：`auto`（默认，语义没命中/不可用 → 退回字面搜并把原因写 `mode_note`）、`rule`、`semantic`；响应带 `mode` 说明实际用了哪种；响应缺 key 时 `auto` 行为与 0007 完全一致 | 契约 | 三种模式的单测 + 语义不可用回退断言 |
+| H39 | 索引滞后是已知特性：文档说明语义搜的是上次同步时的状态，字面搜永远实时；同步幂等可随时重跑补齐 | 文档 | decisions/0020 后果段 + requirements 本行 |
+| H40 | 建知识库必须显式带 `embedding_model_id`（从 `/api/v1/models` 挑第一个 Embedding 型），否则文档解析必挂 EMBEDDING_PROVIDER_FAIL | 契约 | 实测回执（recon/weknora.md）+ `ensure_deck_kb` 单测断言创建体带模型 id |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
 `decisions/0006`–`0014` 与实现一致；`uv run pytest -q` 全绿；
 公网 `/mcp` 与 `/api/ask` 在 NAS 上实测可用；页面上能用一个家用账号登录并看到自己的进度；
 免登录（0012/0013/0014）的 H1–H12 有直接证据（其中 H5/H6/H9/H10/H11 在 NAS 本机与公网取证）；
-外网收藏与摘要（0015）的 H13–H18 有直接证据。
+外网收藏与摘要（0015）的 H13–H18 有直接证据；
+一站式登录与其余入表应用（0017/0018/0019）的 H23–H34 有直接证据；
+跨库按意思搜（0020）的 H35–H40 有直接证据（其中 H37/H38 在 NAS 上用真实 WeKnora 取证）。

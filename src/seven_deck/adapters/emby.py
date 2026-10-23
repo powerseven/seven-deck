@@ -237,6 +237,65 @@ class EmbyAdapter(Adapter):
                 hits.append(hit)
         return hits[:limit]
 
+    async def list_items(self, limit: int = 2000) -> list[dict]:
+        """全库条目清单，给语义索引用（decisions/0020）。
+
+        统一内部形状 {id,title,subtitle,overview,year}；服务端字段名
+        （Overview/Genres/ProductionYear…）只活在这个函数里。
+        """
+        st = self.st
+        if not (st.emby_url and st.emby_key):
+            return []
+        base = (
+            f"{st.emby_url}/Users/{self.user_id('emby', st.emby_user)}/Items"
+            if st.emby_user
+            else f"{st.emby_url}/Items"
+        )
+        try:
+            async with make_client(st) as client:
+                resp = await get_retry(
+                    client,
+                    base,
+                    params={
+                        "Recursive": "true",
+                        "Limit": limit,
+                        "IncludeItemTypes": "Movie,Series,Episode",
+                        "Fields": "Overview,Genres,ProductionYear",
+                        "SortBy": "SortName",
+                        "api_key": st.emby_key,
+                    },
+                )
+                resp.raise_for_status()
+                items = resp.json().get("Items") or []
+        except Exception as exc:  # noqa: BLE001
+            raise SearchError(f"Emby 全库清单失败：{type(exc).__name__}: {exc}") from exc
+        out = []
+        for raw in items:
+            if not isinstance(raw, dict) or not (raw.get("Id") and raw.get("Name")):
+                continue
+            itype = raw.get("Type") or ""
+            subtitle = ""
+            if itype == "Episode":
+                subtitle = " · ".join(
+                    str(raw.get(k) or "") for k in ("SeriesName",) if raw.get(k)
+                )
+            elif itype == "Series":
+                subtitle = "剧集"
+            else:
+                subtitle = "电影"
+            out.append(
+                {
+                    "id": str(raw["Id"]),
+                    "title": str(raw["Name"]),
+                    "subtitle": subtitle,
+                    "overview": str(raw.get("Overview") or ""),
+                    "year": raw.get("ProductionYear") if isinstance(raw.get("ProductionYear"), int) else None,
+                    "genres": [str(g) for g in (raw.get("Genres") or [])][:6],
+                    "server_id": str(raw.get("ServerId") or ""),
+                }
+            )
+        return out
+
     # ── 写操作（decisions/0008）────────────────────────────────────────
     # 路由来自 Emby 自带的 API 规范：/emby/openapi.json，
     # 写接口分别是 POST /Users/{uid}/Items/{id}/UserData、

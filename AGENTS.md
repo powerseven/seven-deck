@@ -74,6 +74,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 一站式登录（一张表驱动） | `spec/decisions/0017-*.md` |
 | DSM 系全家（Photos/Drive 入表） | `spec/decisions/0018-*.md` |
 | Dockge/Lucky 配方勘误、Octop/WeKnora/Hermes 入表、dsh 不做 | `spec/decisions/0019-*.md` |
+| 跨库按意思搜（三库进 WeKnora 索引、sync_library_index、search mode） | `spec/decisions/0020-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
