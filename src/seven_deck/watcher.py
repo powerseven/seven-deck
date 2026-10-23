@@ -247,6 +247,25 @@ async def run_checks(st: Settings) -> list[dict[str, Any]]:
         log.exception("巡检：服务状态检查失败")
 
     try:
+        from . import reminders as rem
+
+        overdue = rem.due()
+        for r in overdue:
+            push(
+                state,
+                evs,
+                kind="reminder",
+                severity="info",
+                title=f"提醒：{r['text']}",
+                body=f"定在 {rem.fmt_due(str(r.get('due') or ''))}",
+                key=f"reminder:{r.get('id')}",
+                cooldown=0,
+            )
+        rem.mark_fired([str(r.get("id")) for r in overdue])
+    except Exception:  # noqa: BLE001 - 提醒坏了不影响别的检查
+        log.exception("巡检：提醒检查失败")
+
+    try:
         facts = await QBittorrentAdapter(st).facts()
         if facts:
             disk_torrent_events(state, evs, facts, st.watch_free_gb)

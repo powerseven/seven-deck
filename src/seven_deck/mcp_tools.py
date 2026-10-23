@@ -12,6 +12,7 @@ from .registry import health_targets, load_services
 from .search import search_all
 from .snapshot import get_snapshot
 from . import bookmarks
+from . import reminders
 from . import summaries
 from . import users as users_mod
 from .writes import (
@@ -26,6 +27,15 @@ READ_ONLY = ToolAnnotations(
     destructiveHint=False,
     idempotentHint=True,
     openWorldHint=True,
+)
+
+# 本地数据的写（提醒）：不碰外部服务，也不破坏东西；但确实会改东西，
+# 所以 readOnly 是 False。不幂等——同样一句话加两次就是两条提醒（decisions/0029）。
+LOCAL_WRITE = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=False,
+    idempotentHint=False,
+    openWorldHint=False,
 )
 
 # 写工具：会改动外部服务。destructiveHint 标 True，是让客户端知道该先问用户。
@@ -181,6 +191,31 @@ async def tool_set_torrent_paused(
 async def tool_recent_writes(limit: int = 20) -> dict[str, Any]:
     rows = recent_write_log(limit=max(1, min(limit, 100)))
     return {"ok": True, "count": len(rows), "writes": rows}
+
+
+async def tool_add_reminder(text: str, due: str, actor: str = "") -> dict[str, Any]:
+    """加一条提醒（decisions/0029）。
+
+    这是 deck 本地数据，不是外部服务状态：用户亲口要的提醒，直接落盘，
+    不再多一步确认；到点由巡检产出通知（0026 的铃铛）。
+    """
+    try:
+        row = reminders.add(text, due, user=actor)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+    return {"ok": True, "reminder": row, "note": "到点会出现在页面铃铛里。"}
+
+
+async def tool_list_reminders(actor: str = "") -> dict[str, Any]:
+    rows = reminders.pending(actor)
+    return {
+        "ok": True,
+        "count": len(rows),
+        "reminders": [
+            {"text": r.get("text"), "due": r.get("due"), "due_text": reminders.fmt_due(str(r.get("due") or ""))}
+            for r in rows
+        ],
+    }
 
 
 async def tool_get_deck(force_refresh: bool = False, binding: Binding = None) -> dict[str, Any]:
@@ -465,6 +500,28 @@ def build_mcp_server() -> MCPServer:
     )
     async def recent_writes(limit: int = 20) -> dict[str, Any]:
         return await tool_recent_writes(limit=limit)
+
+    @server.tool(
+        name="add_reminder",
+        title="加一条提醒",
+        description=(
+            "给用户加一条到点提醒。due 必须是带时区的 ISO 8601 时间"
+            "（如 2026-10-24T08:30:00+08:00），由你根据用户的话换算成绝对时间；"
+            "说不清时间就先问用户，别猜。到点后提醒会出现在页面铃铛里。"
+        ),
+        annotations=LOCAL_WRITE,
+    )
+    async def add_reminder_tool(text: str, due: str) -> dict[str, Any]:
+        return await tool_add_reminder(text, due)
+
+    @server.tool(
+        name="list_reminders",
+        title="待触发的提醒",
+        description="列出还没到点的提醒（只列这个人自己的）。",
+        annotations=READ_ONLY,
+    )
+    async def list_reminders_tool() -> dict[str, Any]:
+        return await tool_list_reminders()
 
     @server.tool(
         name="list_bookmarks",

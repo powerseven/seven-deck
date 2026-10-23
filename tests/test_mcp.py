@@ -78,7 +78,10 @@ READ_TOOLS = {
     "search_library",
     "recent_writes",
     "list_bookmarks",
+    "list_reminders",
 }
+#: 本地数据的写（提醒）：会改东西但不破坏、也不碰外部服务（decisions/0029）
+LOCAL_WRITE_TOOLS = {"add_reminder"}
 WRITE_TOOLS = {
     "set_emby_progress",
     "mark_emby_watched",
@@ -100,7 +103,11 @@ def test_mcp_tools_are_read_only():
     for tool in tools:
         assert tool.annotations is not None
         assert tool.description, f"{tool.name} 缺少描述"
-        if tool.name in WRITE_TOOLS:
+        if tool.name in LOCAL_WRITE_TOOLS:
+            assert tool.annotations.read_only_hint is False
+            assert tool.annotations.destructive_hint is False
+            assert tool.annotations.idempotent_hint is False
+        elif tool.name in WRITE_TOOLS:
             # 写工具必须自报「会改东西」，客户端才能先问用户
             assert tool.annotations.read_only_hint is False
             assert tool.annotations.destructive_hint is True

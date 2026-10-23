@@ -26,6 +26,7 @@ from .llm import chat as llm_chat
 from .llm import enabled as llm_enabled
 from .mcp_tools import build_mcp_server
 from .probe import probe_health
+from . import reminders
 from .registry import health_targets, load_services
 from .search import search_all
 from .snapshot import get_snapshot
@@ -126,6 +127,12 @@ def parse_intent(text: str) -> dict[str, Any]:
     t = (text or "").strip()
     if not t:
         return {"kind": "empty"}
+
+    # 提醒（decisions/0029）：先认这两句，别让「提醒」掉进别的模式
+    if t in ("我的提醒", "提醒列表", "有哪些提醒", "还有什么提醒"):
+        return {"kind": "reminders", "text": t}
+    if t.startswith("提醒") or "提醒我" in t:
+        return {"kind": "remind", "text": t}
 
     # 写：标记已看 / 未看
     m = re.search(
@@ -355,6 +362,8 @@ HELP = (
     "· 我上次看到哪了\n"
     "· 有哪些服务 / 谁挂了\n"
     "· 搜一下 三体 / 找 黑客帝国\n"
+    "· 10 分钟后提醒我 关火 / 明天 8:30 提醒我 交房租\n"
+    "· 我的提醒\n"
     "· 把 黑客帝国 标记为已看（会先给你看预览，再等你点头）\n"
     "· 把 第2期 看到 40 分钟\n"
     "· 收藏 黑客帝国\n"
@@ -491,6 +500,37 @@ async def ask_rules(
         reply = f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》\n状态：{result['before']['state']} → {result['after']['state']}\n\n确认要改吗？"
         return {"ok": True, "reply": reply, "pending": token}
 
+    if intent["kind"] == "remind":
+        got = reminders.parse_when(text)
+        if not got:
+            return {
+                "ok": True,
+                "reply": "什么时候提醒？常见说法：「10 分钟后」「明天 8:30」「今晚 9 点」。",
+                "pending": None,
+            }
+        rest, due = got
+        rest = re.sub(r"^提醒我?\s*", "", rest).strip(" ：:，,。")
+        if not rest:
+            return {"ok": True, "reply": "提醒我做什么？再说一句。", "pending": None}
+        try:
+            row = reminders.add(rest, due, user=user_name)
+        except ValueError as exc:
+            return {"ok": True, "reply": str(exc), "pending": None}
+        return {
+            "ok": True,
+            "reply": f"好，{reminders.fmt_due(str(row['due']))} 提醒你：{rest}。\n到点会出现在铃铛里。",
+            "pending": None,
+        }
+
+    if intent["kind"] == "reminders":
+        rows = reminders.pending(user_name)
+        if not rows:
+            return {"ok": True, "reply": "没有待触发的提醒。说「10 分钟后提醒我…」就能加一条。", "pending": None}
+        lines = ["待触发的提醒："]
+        for r in rows[:10]:
+            lines.append(f"· {reminders.fmt_due(str(r.get('due') or ''))}　{r['text']}")
+        return {"ok": True, "reply": "\n".join(lines), "pending": None}
+
     return {"ok": True, "reply": HELP, "pending": None}
 
 
@@ -621,6 +661,8 @@ LLM_SYSTEM = """\
   不要为了凑格式硬做表，也不要编造数据填表。
 - 要改东西（标记已看、收藏、设进度、暂停种子）时，调用写工具后**只会拿到预览**。
   这时要告诉用户「会变成什么样」，并让用户在页面上点「确认执行」——你不能自己确认。
+- 用户说「X 分钟后 / 明天 8 点 提醒我…」时，先把相对时间换算成带 +08:00 的
+  ISO 时间，再调 add_reminder；换算不出来（没说清时间）就直接问，别猜。
 - 一次最多调 3 个工具，别循环。要改好几样东西时，把写工具**一次都点出来**：
   页面会把它们合成一次预览、一次确认，用户点头后按顺序一起执行。
 
@@ -732,6 +774,12 @@ async def _run_tool(
             ),
             None,
         )
+    if name == "add_reminder":
+        return await mcp_tools.tool_add_reminder(
+            str(args.get("text", "")), str(args.get("due", "")), actor=actor
+        ), None
+    if name in ("list_reminders",):
+        return await mcp_tools.tool_list_reminders(actor=actor), None
     if name == "recent_writes":
         return await mcp_tools.tool_recent_writes(limit=int(args.get("limit", 20) or 20)), None
 

@@ -261,6 +261,14 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H59 | 有直播说直播（含场次数与对阵），只有未开赛说最早一场；服务挂了只降级这一条 | 契约 | 单测断言文案与 `down()` 路径 |
 | H60 | 适配器注册进快照；测试套件不打真网（NBA 的兜底地址在单测里被钉成离线） | 契约 | `test_nba_adapter_registered` + conftest 的 `no_real_adapters` |
 
+## 验收标准（第十九版：提醒，decisions/0029）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H61 | 规则层认得「N 分钟/小时/天后」「今天/明天/后天 H:MM」「早上/下午/晚上 H 点」；没说哪天且已过点算明天；认不出就反问，不瞎猜 | 契约 | `tests/test_reminders.py` 的时间解析断言 |
+| H62 | 提醒落盘 `.data/reminders.json`；到点由巡检产出 `kind=reminder` 事件（走 0026 铃铛）并标记已触发，**只响一次** | 契约 | `test_watcher_emits_reminder_once` |
+| H63 | `add_reminder` 注解为 `LOCAL_WRITE`（read_only=false / destructive=false / idempotent=false），不要求预览确认；`list_reminders` 只列本人 | 契约 | `tests/test_mcp.py` 的注解断言 + 单测 |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -275,4 +283,5 @@ Hermes 多 bot（0024）的 H45–H46 有直接证据；PWA（0025）的 H47–H
 （「加到主屏实际长什么样」在 iOS/Android 上人工验一次）；页面内通知（0026）的
 H51–H54 有直接证据（铃铛红点的实际观感在手机上人工看一眼）；任务链（0027）的
 H55–H57 有直接证据（「两步一起办」的真实模型链路在部署后人工试一次）；NBA 赛程
-（0028）的 H58–H60 有直接证据。
+（0028）的 H58–H60 有直接证据；提醒（0029）的 H61–H63 有直接证据
+（「到点真的响」在 NAS 上等一个巡检间隔人工验一次）。
