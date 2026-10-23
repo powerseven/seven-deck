@@ -30,6 +30,7 @@ from .registry import health_targets, load_services
 from .search import search_all
 from .snapshot import get_snapshot
 from .writes import (
+    WriteError,
     mark_emby_favorite,
     mark_emby_watched,
     set_emby_progress,
@@ -43,17 +44,51 @@ _pending: dict[str, dict[str, Any]] = {}
 
 # ── 待确认的写操作 ──────────────────────────────────────────────────────
 
-def _store_pending(tool: str, args: dict[str, Any], summary: str, user: str = "", binding: dict[str, str] | None = None) -> str:
+def _store_pending(
+    steps: list[dict[str, Any]],
+    summary: str,
+    user: str = "",
+    binding: dict[str, str] | None = None,
+) -> str:
+    """存一组待确认的写步骤（decisions/0027）。
+
+    单步就是长度 1 的链——确认、留痕、页面按钮全走同一条路，
+    不用为「多步」再维护一套流程。
+    """
     token = uuid.uuid4().hex[:12]
     _pending[token] = {
-        "tool": tool,
-        "args": args,
+        "steps": steps,
         "summary": summary,
         "ts": time.time(),
         "user": user,
         "binding": dict(binding or {}),
     }
     return token
+
+
+def _store_chain(tokens: list[str], user: str = "", binding: dict[str, str] | None = None) -> str | None:
+    """把模型这一轮点出的多个写操作合成一次确认（decisions/0027）。"""
+    steps: list[dict[str, Any]] = []
+    summaries: list[str] = []
+    for t in tokens:
+        item = _pending.pop(t, None)
+        if not item:
+            continue
+        steps.extend(item.get("steps") or [])
+        if item.get("summary"):
+            summaries.append(str(item["summary"]))
+    if not steps:
+        return None
+    return _store_pending(steps, "；".join(summaries), user=user, binding=binding)
+
+
+def _merge_pending(tokens: list[str], user: str, binding: dict[str, str] | None) -> str | None:
+    """模型一轮点出多个写操作 → 合成一个令牌，页面只出现一次「确认执行」（0027）。"""
+    if not tokens:
+        return None
+    if len(tokens) == 1:
+        return tokens[0]
+    return _store_chain(tokens, user=user, binding=binding)
 
 
 def _take_pending(token: str) -> dict[str, Any] | None:
@@ -298,7 +333,7 @@ async def _preview_write(
         result = await set_emby_progress(args["item_id"], args["seconds"], apply=False, emby_user=emby_user, actor=actor)
     else:
         raise ValueError(f"未知的写操作：{tool}")
-    token = _store_pending(tool, args, summary, user=actor, binding=binding)
+    token = _store_pending([{"tool": tool, "args": args, "summary": summary}], summary, user=actor, binding=binding)
     return {"preview": result, "pending": token, "summary": summary}
 
 
@@ -447,10 +482,10 @@ async def ask_rules(
             return {"ok": True, "reply": "\n".join(lines), "pending": None}
         row = rows[0]
         result = await _preview_torrent(row["hash"], intent["paused"])
+        summary = f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》"
         token = _store_pending(
-            "set_torrent_paused",
-            {"torrent_hash": row["hash"], "paused": intent["paused"]},
-            f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》",
+            [{"tool": "set_torrent_paused", "args": {"torrent_hash": row["hash"], "paused": intent["paused"]}, "summary": summary}],
+            summary,
             user=user_name,
         )
         reply = f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》\n状态：{result['before']['state']} → {result['after']['state']}\n\n确认要改吗？"
@@ -501,25 +536,77 @@ async def confirm(token: str, user_name: str = "") -> dict[str, Any]:
             "reply": f"这条操作是「{item['user']}」发起的，只有他能确认。让他自己点头，或者重新说一遍。",
         }
 
-    tool, args = item["tool"], item["args"]
+    steps = item.get("steps") or []
     binding = item.get("binding") or {}
-    emby_user = binding.get("emby") or None
-    if tool == "mark_emby_watched":
-        result = await mark_emby_watched(args["item_id"], args["watched"], apply=True, emby_user=emby_user, actor=item.get("user", ""))
-    elif tool == "mark_emby_favorite":
-        result = await mark_emby_favorite(args["item_id"], args["favorite"], apply=True, emby_user=emby_user, actor=item.get("user", ""))
-    elif tool == "set_emby_progress":
-        result = await set_emby_progress(args["item_id"], args["seconds"], apply=True, emby_user=emby_user, actor=item.get("user", ""))
-    elif tool == "set_torrent_paused":
-        result = await set_torrent_paused(args["torrent_hash"], args["paused"], apply=True, actor=item.get("user", ""))
-    else:
-        return {"ok": False, "reply": f"未知的写操作：{tool}"}
+    chain_id = uuid.uuid4().hex[:8]
+    done: list[tuple[int, str, dict[str, Any]]] = []
 
-    return {
-        "ok": True,
-        "reply": f"改好了：{item['summary']}\n{_describe(result['before'], result['after'])}",
-        "pending": None,
-    }
+    for idx, step in enumerate(steps, 1):
+        try:
+            result = await _apply_step(
+                step["tool"], step["args"], binding, item.get("user", ""), chain_id, idx
+            )
+        except WriteError as exc:
+            return {"ok": False, "reply": _chain_failure(done, idx, step.get("summary", ""), str(exc)), "pending": None}
+        except Exception as exc:  # noqa: BLE001 - 一步炸了要如实说，别假装整链成功
+            return {
+                "ok": False,
+                "reply": _chain_failure(done, idx, step.get("summary", ""), f"{type(exc).__name__}: {exc}"),
+                "pending": None,
+            }
+        done.append((idx, step.get("summary", step["tool"]), result))
+
+    if len(done) == 1:
+        idx, summary, result = done[0]
+        reply = f"改好了：{summary}\n{_describe(result['before'], result['after'])}"
+    else:
+        lines = [f"{i}. {s}\n   {_describe(r['before'], r['after'])}" for i, s, r in done]
+        reply = f"{len(done)} 步都改好了：\n" + "\n".join(lines)
+
+    return {"ok": True, "reply": reply, "pending": None}
+
+
+async def _apply_step(
+    tool: str,
+    args: dict[str, Any],
+    binding: dict[str, str],
+    actor: str,
+    chain: str,
+    step: int,
+) -> dict[str, Any]:
+    """真的执行一步写操作（只在 confirm 里调用）。"""
+    emby_user = (binding or {}).get("emby") or None
+    if tool == "mark_emby_watched":
+        return await mark_emby_watched(
+            args["item_id"], args["watched"], apply=True,
+            emby_user=emby_user, actor=actor, chain=chain, step=step,
+        )
+    if tool == "mark_emby_favorite":
+        return await mark_emby_favorite(
+            args["item_id"], args["favorite"], apply=True,
+            emby_user=emby_user, actor=actor, chain=chain, step=step,
+        )
+    if tool == "set_emby_progress":
+        return await set_emby_progress(
+            args["item_id"], args["seconds"], apply=True,
+            emby_user=emby_user, actor=actor, chain=chain, step=step,
+        )
+    if tool == "set_torrent_paused":
+        return await set_torrent_paused(
+            args["torrent_hash"], args["paused"], apply=True,
+            actor=actor, chain=chain, step=step,
+        )
+    raise ValueError(f"未知的写操作：{tool}")
+
+
+def _chain_failure(done: list[tuple[int, str, dict[str, Any]]], failed_at: int, summary: str, error: str) -> str:
+    """链断了要说清：哪几步已经生效、哪步失败、后面还做没做。"""
+    parts = [f"做到第 {failed_at} 步停下了：「{summary}」没成功——{error}"]
+    if done:
+        parts.append("已经生效的：")
+        parts.extend(f"· {s}（{_describe(r['before'], r['after'])}）" for _, s, r in done)
+    parts.append("后面的步骤没有执行。修好问题重新说一遍就行。")
+    return "\n".join(parts)
 
 
 # ── LLM 那一路 ──────────────────────────────────────────────────────────
@@ -534,7 +621,8 @@ LLM_SYSTEM = """\
   不要为了凑格式硬做表，也不要编造数据填表。
 - 要改东西（标记已看、收藏、设进度、暂停种子）时，调用写工具后**只会拿到预览**。
   这时要告诉用户「会变成什么样」，并让用户在页面上点「确认执行」——你不能自己确认。
-- 一次最多调 3 个工具，别循环。
+- 一次最多调 3 个工具，别循环。要改好几样东西时，把写工具**一次都点出来**：
+  页面会把它们合成一次预览、一次确认，用户点头后按顺序一起执行。
 
 可用工具：get_brief（今日简报）、list_resume（继续卡）、search_library（跨库搜索，
 结果里的 id 是写工具要用的）、list_services（服务清单）、check_health（谁在线）、
@@ -619,7 +707,7 @@ async def _run_tool(
                 apply=False, actor=actor,
             )
         summary = _write_summary(name, forced, preview)
-        token = _store_pending(name, forced, summary, user=actor, binding=binding)
+        token = _store_pending([{"tool": name, "args": forced, "summary": summary}], summary, user=actor, binding=binding)
         result = dict(preview)
         result["note"] = "这只是预览。请用户在页面上点「确认执行」，才会真的写入。"
         return result, token
@@ -660,7 +748,7 @@ async def ask_llm(
         {"role": "system", "content": LLM_SYSTEM},
         {"role": "user", "content": text},
     ]
-    pending: str | None = None
+    pending_tokens: list[str] = []
     cards: list[dict[str, str]] = []
 
     for _ in range(4):
@@ -669,6 +757,7 @@ async def ask_llm(
         calls = msg.get("tool_calls") or []
         if not calls:
             reply = (msg.get("content") or "").strip()
+            pending = _merge_pending(pending_tokens, user_name, binding)
             out = {"ok": True, "reply": reply or "（没回话）", "pending": pending}
             if cards:
                 out["cards"] = cards  # 模型点过 search_library 就带上封面卡（0021）
@@ -705,7 +794,7 @@ async def ask_llm(
         )
         for call, (result, token) in zip(calls, results):
             if token:
-                pending = token
+                pending_tokens.append(token)
             # 模型调了搜索就攒下封面卡（0021）：hits 的字典已是展示形状，
             # 只取展示四字段，不带 id——页面上的卡不该成为写操作取数路径
             name = (call.get("function") or {}).get("name") or ""

@@ -20,7 +20,14 @@ def data_dir() -> Path:
     return d
 
 
-def record(tool: str, params: dict[str, Any], result: dict[str, Any], user: str = "") -> str:
+def record(
+    tool: str,
+    params: dict[str, Any],
+    result: dict[str, Any],
+    user: str = "",
+    chain: str = "",
+    step: int = 0,
+) -> str:
     """把一次写操作记到 `.data/writes.log`，一行一条 JSON。
 
     写操作必须留痕：谁（哪个工具）、改了什么、改完是什么样子。
@@ -34,6 +41,10 @@ def record(tool: str, params: dict[str, Any], result: dict[str, Any], user: str 
     }
     if user:
         line["user"] = user
+    if chain:
+        # 任务链（decisions/0027）：同一条链的每一步共用 chain，step 是第几步
+        line["chain"] = chain
+        line["step"] = step
     path = data_dir() / "writes.log"
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(line, ensure_ascii=False) + "\n")

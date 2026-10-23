@@ -245,6 +245,14 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H53 | `GET /api/notifications` / `POST /api/notifications/read` 认成员 cookie 或 `MCP_TOKEN`；已读按人存，甲读了乙仍有红点 | 安全 | 单测断言 401 与 token 路径、已读后 unread=0 |
 | H54 | 页面顶栏有铃铛与未读红点，面板打开即标已读，每 60s 轮询且 `document.hidden` 时跳过；不往站外推送 | 契约 | 单测断言页面元素与轮询条件；公网页面 grep |
 
+## 验收标准（第十七版：任务链，decisions/0027）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H55 | 一次请求里的多个写操作合成**一个**待确认令牌：预览阶段一次都不写，确认后按 steps 顺序执行，单步与多步走同一路径 | 契约 | `test_llm_multiple_writes_merge_into_one_confirm`、`test_chain_confirm_runs_steps_in_order` |
+| H56 | 链中某步失败即停：回复说清第几步失败、哪些已生效、后面不执行，`ok=false`；令牌一次性、仅发起人可确认 | 契约 | `test_chain_stops_at_failure_and_reports_partial` + 原有令牌/发起人断言 |
+| H57 | `writes.log` 每步带同一 `chain`、递增 `step`；普通单次写入不写这两个字段（形状兼容） | 契约 | `test_chain_fields_in_writes_log` |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -257,4 +265,5 @@ B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据�
 网页聊 Hermes 网关 bot（0023）的 H41–H44 有直接证据（H43/H44 在 NAS 上取）；
 Hermes 多 bot（0024）的 H45–H46 有直接证据；PWA（0025）的 H47–H50 有直接证据
 （「加到主屏实际长什么样」在 iOS/Android 上人工验一次）；页面内通知（0026）的
-H51–H54 有直接证据（铃铛红点的实际观感在手机上人工看一眼）。
+H51–H54 有直接证据（铃铛红点的实际观感在手机上人工看一眼）；任务链（0027）的
+H55–H57 有直接证据（「两步一起办」的真实模型链路在部署后人工试一次）。

@@ -84,7 +84,7 @@ def test_ask_read_intent_uses_snapshot(monkeypatch):
 def test_ask_write_intent_only_previews(monkeypatch):
     calls = []
 
-    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor=""):
+    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor="", chain="", step=0):
         calls.append((item_id, watched, apply, emby_user, actor))
         return {
             "ok": True,
@@ -279,7 +279,7 @@ def test_llm_write_tool_only_previews(monkeypatch):
     """模型调写工具时，也只能拿到预览 + 待确认令牌，不能直接写。"""
     applied = []
 
-    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor=""):
+    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor="", chain="", step=0):
         applied.append((item_id, watched, apply))
         return {
             "ok": True,
@@ -325,3 +325,132 @@ def test_llm_write_tool_only_previews(monkeypatch):
     result = asyncio.run(ask_mod.ask_llm("把 37689 标记为已看"))
     assert applied == [("37689", True, False)], "写工具只能预览"
     assert result["pending"], "应该给出待确认令牌"
+
+
+# ── 任务链（decisions/0027）─────────────────────────────────────────
+
+def test_chain_confirm_runs_steps_in_order(monkeypatch):
+    from seven_deck.writes import WriteError
+
+    calls: list[tuple] = []
+
+    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor="", chain="", step=0):
+        calls.append(("watch", item_id, watched, apply, chain, step))
+        return {"ok": True, "applied": apply, "before": {"played": False}, "after": {"played": watched}}
+
+    async def fake_pause(torrent_hash, paused, apply=False, actor="", chain="", step=0):
+        calls.append(("pause", torrent_hash, paused, apply, chain, step))
+        return {"ok": True, "applied": apply, "before": {"state": "uploading"}, "after": {"state": "stopped"}}
+
+    monkeypatch.setattr(ask_mod, "mark_emby_watched", fake_mark)
+    monkeypatch.setattr(ask_mod, "set_torrent_paused", fake_pause)
+
+    token = ask_mod._store_pending(
+        [
+            {"tool": "mark_emby_watched", "args": {"item_id": "e1", "watched": True}, "summary": "标记已看"},
+            {"tool": "set_torrent_paused", "args": {"torrent_hash": "abc123", "paused": True}, "summary": "暂停种子"},
+        ],
+        "标记已看；暂停种子",
+        user="七七",
+    )
+    out = asyncio.run(ask_mod.confirm(token, user_name="七七"))
+    assert out["ok"] is True
+    assert "2 步都改好了" in out["reply"]
+
+    # 顺序 + 同一条 chain + step 从 1 开始 + 全部 apply=True
+    assert [c[0] for c in calls] == ["watch", "pause"]
+    assert all(c[3] is True for c in calls)
+    assert calls[0][4] == calls[1][4] and calls[0][4], "同一条链共用 chain id"
+    assert [calls[0][5], calls[1][5]] == [1, 2]
+
+    # 令牌一次性
+    assert asyncio.run(ask_mod.confirm(token, user_name="七七"))["ok"] is False
+
+
+def test_chain_stops_at_failure_and_reports_partial(monkeypatch):
+    from seven_deck.writes import WriteError
+
+    applied: list[str] = []
+
+    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor="", chain="", step=0):
+        applied.append(item_id)
+        return {"ok": True, "applied": apply, "before": {"played": False}, "after": {"played": True}}
+
+    async def fake_pause(torrent_hash, paused, apply=False, actor="", chain="", step=0):
+        raise WriteError("qBittorrent 登录失败")
+
+    monkeypatch.setattr(ask_mod, "mark_emby_watched", fake_mark)
+    monkeypatch.setattr(ask_mod, "set_torrent_paused", fake_pause)
+
+    token = ask_mod._store_pending(
+        [
+            {"tool": "mark_emby_watched", "args": {"item_id": "e1", "watched": True}, "summary": "标记已看"},
+            {"tool": "set_torrent_paused", "args": {"torrent_hash": "abc", "paused": True}, "summary": "暂停种子"},
+        ],
+        "两步",
+        user="七七",
+    )
+    out = asyncio.run(ask_mod.confirm(token, user_name="七七"))
+    assert out["ok"] is False
+    assert "做到第 2 步停下了" in out["reply"]
+    assert "已经生效的" in out["reply"]
+    assert "后面的步骤没有执行" in out["reply"]
+    assert applied == ["e1"]  # 第二步没有执行
+
+
+def test_llm_multiple_writes_merge_into_one_confirm(monkeypatch):
+    """模型一轮点出两个写工具 → 页面只出现一个 pending，确认后一起执行。"""
+    from seven_deck.writes import WriteError
+
+    from seven_deck import mcp_tools
+
+    applied: list[str] = []
+
+    async def fake_mark(item_id, watched, apply=False, emby_user=None, actor="", chain="", step=0):
+        applied.append(("watch", item_id, apply))
+        return {"ok": True, "applied": apply, "before": {"played": False}, "after": {"played": True}, "item": {"name": "x"}}
+
+    async def fake_fav(item_id, favorite, apply=False, emby_user=None, actor="", chain="", step=0):
+        applied.append(("fav", item_id, apply))
+        return {"ok": True, "applied": apply, "before": {"favorite": False}, "after": {"favorite": True}, "item": {"name": "x"}}
+
+    monkeypatch.setattr(mcp_tools, "mark_emby_watched", fake_mark)
+    monkeypatch.setattr(mcp_tools, "mark_emby_favorite", fake_fav)
+    monkeypatch.setattr(ask_mod, "mark_emby_watched", fake_mark)
+    monkeypatch.setattr(ask_mod, "mark_emby_favorite", fake_fav)
+
+    server = _FakeServer()
+    monkeypatch.setattr(ask_mod, "build_mcp_server", lambda: server)
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
+
+    async def fake_chat(messages, tools=None, timeout=90.0):
+        if len(messages) == 2:
+            return {
+                "choices": [{"message": {
+                    "role": "assistant", "content": "",
+                    "tool_calls": [
+                        {"id": "c1", "type": "function", "function": {
+                            "name": "mark_emby_watched", "arguments": '{"item_id":"e1","watched":true}'}},
+                        {"id": "c2", "type": "function", "function": {
+                            "name": "mark_emby_favorite", "arguments": '{"item_id":"e1","favorite":true}'}},
+                    ],
+                }}]
+            }
+        return {"choices": [{"message": {"role": "assistant", "content": "两件事一起，点头就做。"}}]}
+
+    monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
+
+    out = asyncio.run(ask_mod.ask_llm("把 e1 标记已看并收藏"))
+    assert out["pending"]
+    item = ask_mod._pending[out["pending"]]
+    assert len(item["steps"]) == 2, "两个写操作合成一条链"
+    assert all(s["tool"] in ("mark_emby_watched", "mark_emby_favorite") for s in item["steps"])
+
+    # 预览阶段一次都没写
+    assert all(a[2] is False for a in applied)
+
+    # 确认后两步都写，共用一个 chain
+    done = asyncio.run(ask_mod.confirm(out["pending"], user_name=""))
+    assert done["ok"] is True
+    writes = [a for a in applied if a[2] is True]  # 只数真的写入，预览不算
+    assert [a[:2] for a in writes] == [("watch", "e1"), ("fav", "e1")]

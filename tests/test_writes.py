@@ -201,3 +201,24 @@ def test_missing_user_data_is_not_treated_as_zero(monkeypatch):
 
     with pytest.raises(WriteError):
         asyncio.run(emby_mod.EmbyAdapter(_St()).get_user_data("123"))
+
+
+def test_chain_fields_in_writes_log(tmp_path, monkeypatch):
+    """任务链的每一步在 writes.log 里共享 chain、区分 step（decisions/0027）。"""
+    import json
+
+    from seven_deck import audit
+
+    monkeypatch.setenv("DECK_DATA_DIR", str(tmp_path))
+    audit.record("mark_emby_watched", {"item_id": "e1"}, {"played": True}, user="七七", chain="abc123", step=1)
+    audit.record("set_torrent_paused", {"hash": "h1"}, {"state": "stopped"}, user="七七", chain="abc123", step=2)
+
+    lines = [json.loads(x) for x in (tmp_path / "writes.log").read_text(encoding="utf-8").splitlines()]
+    assert [ln["chain"] for ln in lines] == ["abc123", "abc123"]
+    assert [ln["step"] for ln in lines] == [1, 2]
+    assert lines[0]["user"] == "七七"
+
+    # 普通单次写入不写 chain 字段，日志形状保持兼容
+    audit.record("mark_emby_favorite", {"item_id": "e1"}, {"favorite": True}, user="七七")
+    last = json.loads((tmp_path / "writes.log").read_text(encoding="utf-8").splitlines()[-1])
+    assert "chain" not in last

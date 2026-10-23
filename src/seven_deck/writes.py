@@ -52,7 +52,13 @@ def _preview(tool: str, before: dict[str, Any], after: dict[str, Any], item: dic
 
 
 async def set_emby_progress(
-    item_id: str, position_sec: float, apply: bool = False, emby_user: str | None = None, actor: str = ""
+    item_id: str,
+    position_sec: float,
+    apply: bool = False,
+    emby_user: str | None = None,
+    actor: str = "",
+    chain: str = "",
+    step: int = 0,
 ) -> dict[str, Any]:
     """把播放位置设成第几秒。`emby_user` 传某个人的绑定账号，写的就是那个人的进度。"""
     adapter = EmbyAdapter(settings, {"emby": emby_user} if emby_user else None)
@@ -83,6 +89,8 @@ async def set_emby_progress(
         {"item_id": item_id, "position_sec": position_sec},
         {"position_sec": state["position_sec"], "played": state["played"]},
         user=actor,
+        chain=chain,
+        step=step,
     )
     return {
         "ok": True,
@@ -95,7 +103,13 @@ async def set_emby_progress(
 
 
 async def mark_emby_watched(
-    item_id: str, watched: bool, apply: bool = False, emby_user: str | None = None, actor: str = ""
+    item_id: str,
+    watched: bool,
+    apply: bool = False,
+    emby_user: str | None = None,
+    actor: str = "",
+    chain: str = "",
+    step: int = 0,
 ) -> dict[str, Any]:
     """标记已看 / 未看。`emby_user` 传某个人的绑定账号，写的就是那个人的进度。"""
     adapter = EmbyAdapter(settings, {"emby": emby_user} if emby_user else None)
@@ -118,6 +132,8 @@ async def mark_emby_watched(
         {"item_id": item_id, "watched": watched},
         {"played": state["played"]},
         user=actor,
+        chain=chain,
+        step=step,
     )
     return {
         "ok": True,
@@ -130,7 +146,13 @@ async def mark_emby_watched(
 
 
 async def mark_emby_favorite(
-    item_id: str, favorite: bool, apply: bool = False, emby_user: str | None = None, actor: str = ""
+    item_id: str,
+    favorite: bool,
+    apply: bool = False,
+    emby_user: str | None = None,
+    actor: str = "",
+    chain: str = "",
+    step: int = 0,
 ) -> dict[str, Any]:
     """收藏 / 取消收藏。`emby_user` 传某个人的绑定账号，写的就是那个人的进度。"""
     adapter = EmbyAdapter(settings, {"emby": emby_user} if emby_user else None)
@@ -153,6 +175,8 @@ async def mark_emby_favorite(
         {"item_id": item_id, "favorite": favorite},
         {"favorite": state["favorite"]},
         user=actor,
+        chain=chain,
+        step=step,
     )
     return {
         "ok": True,
@@ -164,7 +188,14 @@ async def mark_emby_favorite(
     }
 
 
-async def set_torrent_paused(torrent_hash: str, paused: bool, apply: bool = False) -> dict[str, Any]:
+async def set_torrent_paused(
+    torrent_hash: str,
+    paused: bool,
+    apply: bool = False,
+    actor: str = "",
+    chain: str = "",
+    step: int = 0,
+) -> dict[str, Any]:
     """暂停 / 恢复做种。"""
     adapter = QBittorrentAdapter(settings)
     current = await adapter.get_torrent(torrent_hash)
@@ -184,7 +215,14 @@ async def set_torrent_paused(torrent_hash: str, paused: bool, apply: bool = Fals
         raise WriteError(f"暂停没有生效，当前状态是 {state.get('state')}")
     if not paused and stopped:
         raise WriteError(f"恢复没有生效，当前状态是 {state.get('state')}")
-    record("set_torrent_paused", {"hash": torrent_hash, "paused": paused}, {"action": action, "state": state.get("state")})
+    record(
+        "set_torrent_paused",
+        {"hash": torrent_hash, "paused": paused},
+        {"action": action, "state": state.get("state")},
+        user=actor,
+        chain=chain,
+        step=step,
+    )
     return {
         "ok": True,
         "applied": True,
