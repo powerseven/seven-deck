@@ -36,3 +36,25 @@ def no_real_adapters(monkeypatch):
 
     monkeypatch.setattr(NbaAdapter, "run", _offline)
     yield
+
+
+@pytest.fixture(autouse=True)
+def no_real_services(monkeypatch):
+    """单测不打真网：清空各服务的取数地址，适配器会立刻 down()。
+
+    开发机上仓库根目录有 `.env`（会被加载），不清的话 `/api/deck` 会真的
+    去连 NAS，一次 8 秒，还依赖网络。
+    """
+    from seven_deck import config
+
+    # 指向一个必定连不上的端口：请求会立刻失败而不是等 8 秒，
+    # 同时这些字段仍然「已配置」，不影响 search/sso 那些只关心配置形状的测试。
+    for name in (
+        "emby_url", "emby_public",
+        "abs_url", "abs_public",
+        "calibre_url", "calibre_public",
+        "qb_url", "nba_url",
+    ):
+        monkeypatch.setattr(config.settings, name, "http://127.0.0.1:9")
+    yield
+

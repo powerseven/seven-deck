@@ -1224,7 +1224,7 @@ async function renderUsers(){
             <option value="">管理员缺省（自己看）</option>${opt(SU.abs || [], (u.bindings||{}).abs)}</select>
         </div>
         <div>
-          <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">重设密码（可留空）</div>
+          <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">重设密码（可留空；≥8 位，重置后此人所有设备会退出）</div>
           <div style="display:flex;gap:6px">
             <input id="p-${esc(u.id)}" type="password" placeholder="新密码" autocomplete="new-password"
               style="flex:1;min-width:0;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
@@ -1245,7 +1245,7 @@ async function saveUser(uid){
   if (pw) body.password = pw;
   const r = await fetch('/api/users/' + uid, {method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
   const d = await r.json();
-  alertOnce(r.ok ? '已保存' : ('保存失败：' + (d.hint || d.error)), r.ok);
+  alertOnce(r.ok ? (pw ? '已保存；此人的旧登录已全部退出' : '已保存') : ('保存失败：' + (d.hint || d.error)), r.ok);
   if (r.ok){ document.getElementById('p-' + uid).value = ''; load(true); }
 }
 

@@ -209,7 +209,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                     {"error": "unauthorized", "hint": "姓名或密码不对"}, status_code=401
                 )
 
-        session = users.make_session(user["id"])
+        session = users.make_session(user["id"], users.session_epoch(user))
         saved = users.parse_saved(request.cookies.get(users.SAVED_COOKIE, ""))
         saved = [v for v in saved if users.session_uid(v) != user["id"]] + [session]
 
@@ -291,7 +291,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             if users.session_uid(value) != want:
                 continue
             user = users.find_user_by_id(want)
-            if not user:
+            if not user or not users.session_ok(user, value):
                 continue
             resp = JSONResponse({"ok": True, "user": users.public_view(user)})
             resp.set_cookie(
@@ -415,9 +415,14 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         password = body.get("password")
         bindings = body.get("bindings")
         try:
+            if password:
+                # 管理员重置：会 +1 会话代数，这个人的旧会话全部作废（decisions/0032）
+                user = users.reset_password(uid, str(password))
+                if user is None:
+                    return JSONResponse({"error": "not_found"}, status_code=404)
             user = users.update_user(
                 uid,
-                password=str(password) if password is not None else None,
+                password=None,  # 密码只走 reset_password，别绕过代数
                 bindings=bindings if isinstance(bindings, dict) else None,
             )
         except (ValueError, TypeError) as exc:

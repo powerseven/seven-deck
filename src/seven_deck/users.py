@@ -179,6 +179,24 @@ def update_user(uid: str, password: str | None = None, bindings: dict | None = N
     return public_view(user)
 
 
+def reset_password(uid: str, password: str) -> dict[str, Any] | None:
+    """管理员重置成员密码（decisions/0032）。
+
+    和自助改密码的区别：**这里会 +1 会话代数**，这个人所有设备上的旧会话
+    立刻作废——重置密码本来就是「怀疑号被人用了」时的动作。
+    """
+    if len(password or "") < 8:
+        raise ValueError("密码至少 8 位")
+    data = _load()
+    user = next((u for u in data["users"] if u.get("id") == uid), None)
+    if not user:
+        return None
+    user["password_hash"] = hash_password(password)
+    user["session_epoch"] = session_epoch(user) + 1
+    _save(data)
+    return public_view(user)
+
+
 def delete_user(uid: str) -> bool:
     data = _load()
     users = [u for u in data["users"] if u.get("id") != uid]
@@ -203,21 +221,34 @@ def _secret() -> bytes:
         return secrets.token_bytes(32)
 
 
-def make_session(uid: str) -> str:
-    """`uid.到期秒.hmac(uid.到期秒)`。签名对了且没到期才算数。"""
+def make_session(uid: str, epoch: int = 0) -> str:
+    """`uid.到期秒.代数.hmac(...)`。签名对了、没到期、代数对得上才算数。
+
+    `epoch` 是「密码代数」：管理员重置密码时 +1，旧会话立刻作废（decisions/0032）。
+    老格式（三段、没有代数）按代数 0 认，升级当次不会把所有人踢下线。
+    """
     exp = str(int(time.time()) + SESSION_TTL)
-    body = f"{uid}.{exp}"
+    body = f"{uid}.{exp}.{int(epoch)}"
     sig = hmac.new(_secret(), body.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{body}.{sig}"
 
 
-def read_session(value: str) -> str | None:
-    """验一块会话。合法且没到期 → 返回 uid；否则 None。"""
+def read_session_full(value: str) -> tuple[str, int] | None:
+    """验一块会话，返回 (uid, 代数)。签名不对 / 过期 / 格式坏 → None。"""
     parts = (value or "").split(".")
-    if len(parts) != 3:
+    if len(parts) == 3:
+        uid, exp, sig = parts
+        epoch = 0
+        body = f"{uid}.{exp}"
+    elif len(parts) == 4:
+        uid, exp, epoch_s, sig = parts
+        try:
+            epoch = int(epoch_s)
+        except ValueError:
+            return None
+        body = f"{uid}.{exp}.{epoch}"
+    else:
         return None
-    uid, exp, sig = parts
-    body = f"{uid}.{exp}"
     good = hmac.new(_secret(), body.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, good):
         return None
@@ -226,7 +257,26 @@ def read_session(value: str) -> str | None:
             return None
     except ValueError:
         return None
-    return uid
+    return uid, epoch
+
+
+def read_session(value: str) -> str | None:
+    """只要 uid（不校验代数）。要判断会话是否仍然有效用 `session_ok`。"""
+    got = read_session_full(value)
+    return got[0] if got else None
+
+
+def session_epoch(user: dict[str, Any] | None) -> int:
+    return int((user or {}).get("session_epoch") or 0)
+
+
+def session_ok(user: dict[str, Any] | None, value: str) -> bool:
+    """会话签名有效、且代数与当前用户一致。密码重置后旧会话到这里就失效。"""
+    got = read_session_full(value)
+    if not got or not user:
+        return False
+    uid, epoch = got
+    return uid == user.get("id") and epoch == session_epoch(user)
 
 
 def session_uid(value: str) -> str:
@@ -248,12 +298,15 @@ def parse_saved(value: str) -> list[str]:
 
 
 def from_request(cookies: dict[str, str]) -> dict[str, Any] | None:
-    """从 cookie 里恢复当前用户。没有 / 坏了 / 人被删了 → None。"""
-    uid = read_session(cookies.get(COOKIE_NAME, ""))
+    """从 cookie 里恢复当前用户。没有 / 坏了 / 被人删了 / 密码被重置过 → None。"""
+    value = cookies.get(COOKIE_NAME, "")
+    uid = read_session(value)
     if not uid:
         return None
     user = find_user_by_id(uid)
-    return public_view(user) if user else None
+    if not user or not session_ok(user, value):
+        return None
+    return public_view(user)
 
 
 def binding_of(user: dict[str, Any] | None) -> dict[str, str]:
