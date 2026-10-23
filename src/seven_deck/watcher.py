@@ -26,7 +26,6 @@ from typing import Any
 from .adapters.qbittorrent import QBittorrentAdapter
 from .audit import data_dir
 from .config import Settings, settings
-from .probe import probe_health
 from .registry import health_targets, load_services
 
 log = logging.getLogger("seven_deck.watcher")
@@ -54,7 +53,6 @@ def _read_json(path, default):
     except Exception:  # noqa: BLE001 - 文件坏了就当没有，巡检不能因此停摆
         return default
 
-
 def _write_json(path, data) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -66,6 +64,34 @@ def events() -> list[dict[str, Any]]:
     raw = _read_json(_events_path(), {"events": []})
     out = raw.get("events") if isinstance(raw, dict) else None
     return out if isinstance(out, list) else []
+
+
+async def _probe_targets(st: Settings, targets: dict[str, str]) -> dict[str, bool]:
+    """巡检专用探测：别用页面那套（4s 超时 + 16 个并发）。
+
+    实测：一轮里偶尔有 2 个服务超时，下一轮换成另外两个——是并发 + 公网
+    回环造成的抖动，不是真挂。所以这里限并发、给 8 秒、失败再试一次；
+    401/403 仍然算在线（活着只是要身份）。两轮防抖在外面。
+    """
+    from .adapters.base import make_client
+
+    sem = asyncio.Semaphore(6)
+
+    async def one(url: str) -> bool:
+        async with sem:
+            for attempt in (1, 2):
+                try:
+                    resp = await client.get(url, timeout=8.0)
+                    return resp.status_code < 500
+                except Exception:  # noqa: BLE001
+                    if attempt == 1:
+                        await asyncio.sleep(1.0)
+            return False
+
+    async with make_client(st) as client:
+        ids = list(targets)
+        results = await asyncio.gather(*(one(targets[i]) for i in ids))
+    return dict(zip(ids, results))
 
 
 def _now_iso() -> str:
@@ -214,7 +240,7 @@ async def run_checks(st: Settings) -> list[dict[str, Any]]:
     before_ids = {str(e.get("id")) for e in evs}
 
     try:
-        up = await probe_health(st, health_targets())
+        up = await _probe_targets(st, health_targets())
         names = {c.id: c.name for c in load_services()}
         service_events(state, evs, up, names)
     except Exception:  # noqa: BLE001 - 探测炸了只少一条检查

@@ -119,7 +119,7 @@ def test_run_checks_persists_and_dedupes(monkeypatch):
         async def facts(self):
             return {"completed": {"h1": "剧集一"}, "free_space": 999 * GB}
 
-    monkeypatch.setattr(watcher, "probe_health", fake_probe)
+    monkeypatch.setattr(watcher, "_probe_targets", fake_probe)
     monkeypatch.setattr(watcher, "health_targets", lambda: {"emby": "http://x"})
     monkeypatch.setattr(watcher, "load_services", lambda: [_card("emby", "Emby")])
     monkeypatch.setattr(watcher, "QBittorrentAdapter", FakeQB)
@@ -150,9 +150,49 @@ def test_run_checks_survives_broken_source(monkeypatch):
         async def facts(self):
             raise RuntimeError("qb died")
 
-    monkeypatch.setattr(watcher, "probe_health", boom)
+    monkeypatch.setattr(watcher, "_probe_targets", boom)
     monkeypatch.setattr(watcher, "QBittorrentAdapter", BrokenQB)
     assert asyncio.run(watcher.run_checks(config.settings)) == []  # 不抛、不写脏事件
+
+
+def test_probe_retries_once(monkeypatch):
+    """单次超时重试一次；401/403 算在线；都失败才算离线。"""
+    import types
+
+    import seven_deck.adapters.base as base
+
+    calls: dict[str, int] = {}
+
+    class Flaky:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, timeout=None):
+            calls[url] = calls.get(url, 0) + 1
+            if url.endswith("/auth") and calls[url] == 1:
+                raise RuntimeError("blip")
+            if url.endswith("/forbidden"):
+                return types.SimpleNamespace(status_code=403)
+            if url.endswith("/dead"):
+                raise RuntimeError("dead")
+            return types.SimpleNamespace(status_code=200)
+
+    async def noop(_):
+        return None
+
+    monkeypatch.setattr(base, "make_client", lambda st, **kw: Flaky())
+    monkeypatch.setattr(watcher.asyncio, "sleep", noop)
+
+    out = asyncio.run(
+        watcher._probe_targets(
+            config.settings,
+            {"ok": "http://x/ok", "auth": "http://x/auth", "forbidden": "http://x/forbidden", "dead": "http://x/dead"},
+        )
+    )
+    assert out == {"ok": True, "auth": True, "forbidden": True, "dead": False}
 
 
 # ── 接口 ─────────────────────────────────────────────────────────
