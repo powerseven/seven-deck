@@ -115,9 +115,34 @@ async def search_all(query: str, limit: int = 10, source: str | None = None, mod
         names = list(SEARCHABLE)
 
     mode = mode if mode in ("auto", "rule", "semantic") else "auto"
+
+    async def _rule_pass() -> tuple[list[SearchHit], list[dict[str, str]]]:
+        adapters = {name: SEARCHABLE[name](settings) for name in names}
+        results = await asyncio.gather(
+            *(adapters[name].search(query, limit) for name in names), return_exceptions=True
+        )
+        hits_r: list[SearchHit] = []
+        errors_r: list[dict[str, str]] = []
+        for name, item in zip(names, results):
+            if isinstance(item, Exception):
+                errors_r.append({"source": name, "error": f"{type(item).__name__}: {item}"})
+                continue
+            hits_r.extend(item)
+        return hits_r, errors_r
+
     mode_note = ""
     if mode in ("auto", "semantic"):
-        sem_hits, mode_note = await search_semantic(query, limit)
+        # auto 时语义和字面一起跑（语义 ~2s 是大头，字面 0.02s 几乎免费，
+        # 串行等两次 miss 白亏 2s+）；角度不同，最后按 mode 说用了哪路
+        coro = asyncio.gather(_rule_pass(), search_semantic(query, limit), return_exceptions=True)
+        try:
+            (hits, errors), sem = await coro
+        except Exception as exc:  # noqa: BLE001 - 整体挂了按失败处理
+            return {**empty, "ok": False, "errors": [{"error": f"{type(exc).__name__}: {exc}"}]}
+        if isinstance(sem, Exception):
+            sem_hits, sem_note = [], f"语义检索不可用（{type(sem).__name__}）"
+        else:
+            sem_hits, sem_note = sem
         if source:
             sem_hits = [h for h in sem_hits if h.source == source]
         if sem_hits:
@@ -131,20 +156,10 @@ async def search_all(query: str, limit: int = 10, source: str | None = None, mod
             }
         if mode == "semantic":
             return empty  # mode_note 已含原因
-        mode_note = mode_note or "语义搜索没命中这个词，退回字面搜索"
+        mode_note = sem_note or "语义搜索没命中这个词，按字面返回结果"
 
-    adapters = {name: SEARCHABLE[name](settings) for name in names}
-    raw = await asyncio.gather(
-        *(adapters[name].search(query, limit) for name in names), return_exceptions=True
-    )
-
-    hits: list[SearchHit] = []
-    errors: list[dict[str, str]] = []
-    for name, item in zip(names, raw):
-        if isinstance(item, Exception):
-            errors.append({"source": name, "error": f"{type(item).__name__}: {item}"})
-            continue
-        hits.extend(item)
+    if mode == "rule":
+        hits, errors = await _rule_pass()
 
     out = {
         "ok": True,
