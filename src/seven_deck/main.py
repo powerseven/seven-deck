@@ -10,6 +10,8 @@ import uvicorn
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp
 
 from . import proxy as abs_proxy
 from . import users, vault, handoff as sso
@@ -667,6 +669,25 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         log.info("MCP HTTP disabled (set MCP_TOKEN to enable)")
     # 始终安装：未启用时 `/mcp` 明确 404，而不是落到静态目录的 405。
     app.add_middleware(McpHttpMiddleware, mcp_app=mcp_app, token=token)
+
+    # HTML 不缓存：前端是单文件随代码走，别让浏览器拿旧 JS 渲染新后端的数据
+    class _NoCacheHtml:
+        def __init__(self, app: ASGIApp) -> None:
+            self.app = app
+
+        async def __call__(self, scope, receive, send) -> None:
+            if scope.get("type") == "http" and scope.get("path") in ("/", "/index.html", "/login.html"):
+                async def _send(message) -> None:
+                    if message.get("type") == "http.response.start":
+                        headers = MutableHeaders(scope=message)
+                        headers["Cache-Control"] = "no-cache"
+                    await send(message)
+
+                await self.app(scope, receive, _send)
+            else:
+                await self.app(scope, receive, send)
+
+    app.add_middleware(_NoCacheHtml)
 
     web_dir = ROOT / "web"
     if web_dir.exists():

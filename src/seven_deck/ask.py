@@ -659,6 +659,7 @@ async def ask_llm(
         {"role": "user", "content": text},
     ]
     pending: str | None = None
+    cards: list[dict[str, str]] = []
 
     for _ in range(4):
         resp = await llm_chat(messages, tools)
@@ -666,7 +667,10 @@ async def ask_llm(
         calls = msg.get("tool_calls") or []
         if not calls:
             reply = (msg.get("content") or "").strip()
-            return {"ok": True, "reply": reply or "（没回话）", "pending": pending}
+            out = {"ok": True, "reply": reply or "（没回话）", "pending": pending}
+            if cards:
+                out["cards"] = cards  # 模型点过 search_library 就带上封面卡（0021）
+            return out
 
         messages.append(
             {
@@ -700,6 +704,20 @@ async def ask_llm(
         for call, (result, token) in zip(calls, results):
             if token:
                 pending = token
+            # 模型调了搜索就攒下封面卡（0021）：hits 的字典已是展示形状，
+            # 只取展示四字段，不带 id——页面上的卡不该成为写操作取数路径
+            name = (call.get("function") or {}).get("name") or ""
+            if name == "search_library" and isinstance(result, dict):
+                cards = [
+                    {
+                        "title": h.get("title") or "",
+                        "subtitle": h.get("subtitle") or "",
+                        "deep_link": h.get("deep_link") or "",
+                        "image_url": h.get("image_url") or "",
+                    }
+                    for h in (result.get("hits") or [])[:8]
+                    if isinstance(h, dict) and h.get("title")
+                ]
             messages.append(
                 {
                     "role": "tool",
