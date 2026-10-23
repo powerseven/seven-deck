@@ -188,6 +188,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H25 | File Station（DSM 系）绑定后点卡片直接看到文件（浏览器侧登录拿到会话） | 端到端 | 浏览器点卡片看文件列表 |
 | H26 | MoviePilot 注入令牌的同时也注入用户档案，界面显示的是绑定那个人 | 端到端 | 读 `localStorage["user"]` 的 `userName`/`superUser` |
 | H27 | 七个应用域的 `/deck-go` 都落到 deck（分流前置生效） | 契约 | 逐个域请求 `/deck-go?ticket=x`，都出 deck 的「票据不存在」 |
+| H28 | DSM 系全家（File Station/Photos/Drive）同一套口令绑定后各自点卡片直达、绑定面板不因应用多而截断 | 端到端 | 浏览器点 photos/drive 卡片看内容；面板列表可滚动且底部提示可见 |
 
 ## 本期完成定义
 

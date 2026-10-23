@@ -72,6 +72,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 外网收藏 + AI 摘要 | `spec/decisions/0015-*.md` |
 | MoviePilot 免登录配方 | `spec/decisions/0016-*.md` |
 | 一站式登录（一张表驱动） | `spec/decisions/0017-*.md` |
+| DSM 系全家（Photos/Drive 入表） | `spec/decisions/0018-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
@@ -124,10 +125,10 @@ uv run pytest -q
 部署：`compose.yaml`，dockge stack，Lucky 反代 `deck.tinyseven.cc:7777`。
 
 栈里有两个容器：`seven-deck`（FastAPI，9100）与 `seven-deck-web-front`（nginx，
-8397–8404）——后者只做一件事：把 `<应用域>/deck-go` 交给 deck，其余原样转给应用
+8397–8406）——后者只做一件事：把 `<应用域>/deck-go` 交给 deck，其余原样转给应用
 （Lucky 只能按域名分流，同域按路径得自己分，见 `spec/decisions/0013`、`0014`、`0016`）。
 Lucky 里对应的规则分别指这些端口（emby 8397、book 8398、mp 8399、qb 8401、
-pdf 8402、file 8403、docker 8404）。
+pdf 8402、file 8403、docker 8404、photo 8405、drive 8406）。
 
 **加一个应用的免登录，只写两处**（`spec/decisions/0017`）：
 
