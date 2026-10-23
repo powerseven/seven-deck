@@ -248,7 +248,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6"/></svg></button>
     <button class="iconbtn" id="btnUsers" onclick="openUsers()" title="成员管理" hidden>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 13.6c2.9.2 5.5 2 5.5 5"/></svg></button>
-    <div class="health" id="me" onclick="logout()" title="点击退出登录" style="cursor:pointer">
+    <div class="health" id="me" onclick="openSwitch()" title="谁在用（切换成员）" style="cursor:pointer">
       <span class="dot"></span><span id="meName">…</span></div>
   </div>
 
@@ -335,6 +335,22 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <input id="nuName" placeholder="姓名" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
       <input id="nuPass" type="password" placeholder="初始密码" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
       <button class="btn ok" onclick="addMember()">添加成员</button>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="sov" onclick="if(event.target===this)closeSwitch()">
+  <div class="pal" style="width:min(420px,92vw)">
+    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
+      <strong style="font-weight:500">谁在用</strong>
+      <span style="font-size:11.5px;color:var(--tx3)">这台设备上登录过的人，点一下直接切</span>
+    </div>
+    <div class="pal-list" id="slist" style="max-height:50vh;padding:8px 10px"></div>
+    <div class="pal-foot" style="align-items:center;gap:8px">
+      <button class="btn" onclick="location.href='/login'">添加成员</button>
+      <span style="flex:1"></span>
+      <button class="btn" onclick="logout()">退出当前</button>
+      <button class="btn" onclick="logoutAll()">全部退出</button>
     </div>
   </div>
 </div>
@@ -1023,6 +1039,33 @@ async function openUsers(){
   renderUsers();
 }
 function closeUsers(){ document.getElementById('uov').classList.remove('on'); }
+
+/* ── 谁在用（decisions/0031）：一台设备多个人，点一下切换 ─────── */
+async function openSwitch(){
+  const box = document.getElementById('slist');
+  box.innerHTML = '<div style="padding:10px;color:var(--tx3);font-size:12px">读取中…</div>';
+  document.getElementById('sov').classList.add('on');
+  let rows = [];
+  try{ const r = await fetch('/api/sessions'); if(r.ok) rows = (await r.json()).sessions || []; }catch(e){}
+  box.innerHTML = rows.length ? rows.map(u => `
+    <div class="pi ${u.active ? 'sel' : ''}" style="padding:10px 11px" onclick="${u.active ? '' : `switchUser('${esc(u.id)}')`}">
+      <span class="lg" style="background:linear-gradient(135deg,var(--acc),#9a6bff)">${esc((u.name || '?').slice(0,1))}</span>
+      <span style="flex:1">${esc(u.name)}${u.role === 'admin' ? ' <span style="color:var(--tx3);font-size:11px">管理员</span>' : ''}</span>
+      ${u.active ? '<span style="font-size:11px;color:var(--ok)">当前</span>' : '<span style="font-size:11px;color:var(--tx3)">切换</span>'}
+    </div>`).join('')
+    : '<div style="padding:10px;color:var(--tx3);font-size:12px">这台设备只记住了当前这个人。点「添加成员」登录另一个账号，以后就能一键切换。</div>';
+}
+function closeSwitch(){ document.getElementById('sov').classList.remove('on'); }
+
+async function switchUser(id){
+  const r = await fetch('/api/switch', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id})});
+  if(!r.ok){ alert('切不过去：这个人还没在这台设备上登录过'); return; }
+  location.reload();
+}
+async function logoutAll(){
+  await fetch('/api/logout/all', {method:'POST'});
+  location.href = '/login';
+}
 
 /* ── 我的账号（decisions/0030）────────────────────────────────── */
 async function openAccount(){

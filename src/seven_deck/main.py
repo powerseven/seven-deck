@@ -209,10 +209,23 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                     {"error": "unauthorized", "hint": "姓名或密码不对"}, status_code=401
                 )
 
+        session = users.make_session(user["id"])
+        saved = users.parse_saved(request.cookies.get(users.SAVED_COOKIE, ""))
+        saved = [v for v in saved if users.session_uid(v) != user["id"]] + [session]
+
         resp = JSONResponse({"ok": True, "user": user})
         resp.set_cookie(
             COOKIE_NAME,
-            users.make_session(user["id"]),
+            session,
+            max_age=SESSION_TTL,
+            httponly=True,
+            samesite="lax",
+            path="/",
+        )
+        # 这台设备记住这个人，之后「谁在用」可以直接切（decisions/0031）
+        resp.set_cookie(
+            users.SAVED_COOKIE,
+            ",".join(saved),
             max_age=SESSION_TTL,
             httponly=True,
             samesite="lax",
@@ -221,10 +234,75 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         return resp
 
     @app.post("/api/logout")
-    async def api_logout() -> JSONResponse:
+    async def api_logout(request: Request) -> JSONResponse:
+        """退出当前这个人的登录态；设备上记住的其他人还在（decisions/0031）。"""
+        current = request.cookies.get(COOKIE_NAME, "")
+        uid = users.session_uid(current)
+        saved = [v for v in users.parse_saved(request.cookies.get(users.SAVED_COOKIE, "")) if users.session_uid(v) != uid]
         resp = JSONResponse({"ok": True})
         resp.delete_cookie(COOKIE_NAME, path="/")
+        if saved:
+            resp.set_cookie(
+                users.SAVED_COOKIE, ",".join(saved),
+                max_age=SESSION_TTL, httponly=True, samesite="lax", path="/",
+            )
+        else:
+            resp.delete_cookie(users.SAVED_COOKIE, path="/")
         return resp
+
+    @app.post("/api/logout/all")
+    async def api_logout_all() -> JSONResponse:
+        """这台设备上所有人一起退出。"""
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(COOKIE_NAME, path="/")
+        resp.delete_cookie(users.SAVED_COOKIE, path="/")
+        return resp
+
+    @app.get("/api/sessions")
+    async def api_sessions(request: Request) -> JSONResponse:
+        """这台设备上登录过的人（「谁在用」列表，decisions/0031）。
+
+        不需要当前登录态：退出后还要能选人。凭据就是 httponly 的 deck_saved，
+        设备上已经存着这些会话——列出名字不增加新的访问能力。
+        """
+        active = users.session_uid(request.cookies.get(COOKIE_NAME, ""))
+        rows = []
+        for value in users.parse_saved(request.cookies.get(users.SAVED_COOKIE, "")):
+            user = users.find_user_by_id(users.session_uid(value))
+            if not user:
+                continue
+            view = users.public_view(user)
+            view["active"] = users.session_uid(value) == active
+            rows.append(view)
+        return JSONResponse({"sessions": rows})
+
+    @app.post("/api/switch")
+    async def api_switch(request: Request) -> JSONResponse:
+        """切到这台设备上登录过的另一个成员。没登录过的人切不过去。
+
+        同样不需要当前登录态（退出后直接选人）；白名单就是 deck_saved。
+        """
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        want = str((body or {}).get("id") or "")
+        for value in users.parse_saved(request.cookies.get(users.SAVED_COOKIE, "")):
+            if users.session_uid(value) != want:
+                continue
+            user = users.find_user_by_id(want)
+            if not user:
+                continue
+            resp = JSONResponse({"ok": True, "user": users.public_view(user)})
+            resp.set_cookie(
+                COOKIE_NAME, value,
+                max_age=SESSION_TTL, httponly=True, samesite="lax", path="/",
+            )
+            return resp
+        return JSONResponse(
+            {"error": "not_saved", "hint": "这个人还没在这台设备上登录过，先点「添加成员」"},
+            status_code=404,
+        )
 
     @app.get("/api/me")
     async def api_me(request: Request) -> JSONResponse:

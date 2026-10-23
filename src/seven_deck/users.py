@@ -23,6 +23,8 @@ from typing import Any
 from .audit import data_dir
 
 COOKIE_NAME = "deck_session"
+#: 这台设备上登录过的成员（逗号分隔的会话值），供「谁在用」快速切换（decisions/0031）
+SAVED_COOKIE = "deck_saved"
 SESSION_TTL = 30 * 24 * 3600  # 30 天
 PBKDF2_ITERS = 200_000
 
@@ -225,6 +227,24 @@ def read_session(value: str) -> str | None:
     except ValueError:
         return None
     return uid
+
+
+def session_uid(value: str) -> str:
+    return (value or "").split(".")[0]
+
+
+def parse_saved(value: str) -> list[str]:
+    """解析「本设备登录过的人」cookie：只留签名有效、未过期的会话，同一人保留最新。"""
+    seen: dict[str, str] = {}
+    for part in (value or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        uid = read_session(part)
+        if uid:
+            seen.pop(uid, None)
+            seen[uid] = part
+    return list(seen.values())
 
 
 def from_request(cookies: dict[str, str]) -> dict[str, Any] | None:
