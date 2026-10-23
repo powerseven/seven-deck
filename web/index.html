@@ -100,6 +100,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 /* 流式输出时的光标 */
 .cur{display:inline-block;width:6px;height:14px;margin-left:2px;vertical-align:-2px;
   background:var(--acc);border-radius:1px;animation:blink 1s steps(2,start) infinite}
+.muted{color:var(--tx3)}
 @keyframes blink{to{visibility:hidden}}
 .send{width:30px;height:30px;border-radius:9px;border:none;background:var(--line2);color:var(--tx3);
   display:grid;place-items:center;flex:none}
@@ -811,7 +812,12 @@ async function askAgent(text, agent){
   div.className = 'msg bot md';
   const reader = r.body.getReader();
   const dec = new TextDecoder();
-  let out = '', err = '', buf = '', last = 0;
+  let out = '', err = '', buf = '', last = 0, first = false;
+  let secs = 0;
+  const thinking = () => { div.innerHTML = '<span class="muted">正在思考… ' + secs + 's</span><span class="cur"></span>'; };
+  thinking();
+  const timer = setInterval(() => { if(!first){ secs++; thinking(); } }, 1000);
+  const stopTimer = () => clearInterval(timer);
   const paint = (force) => {
     const now = Date.now();
     if(!force && now - last < 80) return;
@@ -819,7 +825,6 @@ async function askAgent(text, agent){
     div.innerHTML = mdToHtml(out) + (err ? '' : '<span class="cur"></span>');
     chatBox().scrollIntoView({block:'nearest'});
   };
-  div.innerHTML = '<span class="cur"></span>';
   while(true){
     const {done, value} = await reader.read();
     if(done) break;
@@ -834,12 +839,13 @@ async function askAgent(text, agent){
         if(!payload) continue;
         let obj;
         try{ obj = JSON.parse(payload); }catch(e){ continue; }
-        if(obj.t) out += obj.t;
+        if(obj.t){ out += obj.t; first = true; stopTimer(); }
         if(obj.error) err = obj.error;
       }
-      paint(false);
+      if(out) paint(false);
     }
   }
+  stopTimer();
   if(err && !out){
     div.textContent = err;
     div.classList.add('err');

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import secrets
@@ -653,16 +654,39 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         session_key = f"deck:{who}:{settings.hermes_agent}"
 
         async def gen():
+            # 上游可能在跑工具、几十秒才吐第一个字。中间没字节的话代理会掐断，
+            # 页面也像死了一样——所以每 10s 发一行 SSE 注释当心跳（decisions/0023）。
+            queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
+
+            async def pump() -> None:
+                try:
+                    async for piece in hermes_agents.chat_stream(text, session_key):
+                        await queue.put(("t", piece))
+                    await queue.put(("done", ""))
+                except hermes_agents.AgentError as exc:
+                    await queue.put(("error", str(exc)))
+                except Exception as exc:  # noqa: BLE001 - 网络抖动也要让人看到一句话
+                    await queue.put(("error", f"网关没回话（{type(exc).__name__}）"))
+
+            task = asyncio.create_task(pump())
+            yield 'data: {"start": true}\n\n'
             try:
-                async for piece in hermes_agents.chat_stream(text, session_key):
-                    yield "data: " + json.dumps({"t": piece}, ensure_ascii=False) + "\n\n"
-                yield 'data: {"done": true}\n\n'
-            except hermes_agents.AgentError as exc:
-                yield "data: " + json.dumps({"error": str(exc)}, ensure_ascii=False) + "\n\n"
-            except Exception as exc:  # noqa: BLE001 - 网络抖动也要让人看到一句话
-                yield "data: " + json.dumps(
-                    {"error": f"网关没回话（{type(exc).__name__}）"}, ensure_ascii=False
-                ) + "\n\n"
+                while True:
+                    try:
+                        kind, value = await asyncio.wait_for(queue.get(), timeout=10)
+                    except asyncio.TimeoutError:
+                        yield ": ping\n\n"
+                        continue
+                    if kind == "t":
+                        yield "data: " + json.dumps({"t": value}, ensure_ascii=False) + "\n\n"
+                    elif kind == "done":
+                        yield 'data: {"done": true}\n\n'
+                        return
+                    else:
+                        yield "data: " + json.dumps({"error": value}, ensure_ascii=False) + "\n\n"
+                        return
+            finally:
+                task.cancel()
 
         return StreamingResponse(
             gen(),
