@@ -73,36 +73,37 @@ def test_ensure_deck_kb_reuses_existing(monkeypatch):
     assert not posts  # 已存在就不建
 
 
-def test_semantic_search_shape_and_docs_by_ids(monkeypatch):
+def test_semantic_search_hybrid_shape(monkeypatch):
+    """semantic_search 走单库 hybrid-search 快路：query_text 字段、带 knowledge_title、
+    0.60 卡尾巴、按分排序取前 limit（实测 2026-10-23：1.2s 回 50 候选）。"""
     from seven_deck.adapters import weknora as mod
 
     def handler(request: httpx.Request) -> httpx.Response:
         p = request.url.path
-        if p == "/api/v1/knowledge-search" and request.method == "POST":
+        if p == "/api/v1/knowledge-bases/dk/hybrid-search" and request.method == "POST":
             body = json.loads(request.read().decode())
-            assert body["knowledge_base_ids"] == ["dk"]  # 实测：不给直接 400
+            assert "query_text" in body  # 实测：这个端点的字段名（跨库版才叫 query）
             assert request.headers.get("X-API-Key") == "sk-test"
             return httpx.Response(200, json={"data": [
-                {"knowledge_id": "k1", "score": 0.91},
-                {"knowledge_id": "k2", "score": 0.55},
-                # 分数 0 的（database 相同位移）就不该出现——上层过滤
+                {"knowledge_id": "k1", "score": "0.9999", "knowledge_title": "deck-item::emby::42::黑客帝国"},
+                {"knowledge_id": "k2", "score": "0.726", "knowledge_title": "deck-item::emby::7::银翼杀手"},
+                {"knowledge_id": "k3", "score": "0.55", "knowledge_title": "deck-item::calibre::9::杂音"},  # 卡掉
+                {"knowledge_id": "k4", "score": "0.88", "knowledge_title": ""},
             ], "success": True})
+        # k4 标题缺失才反查
         if p == "/api/v1/knowledge/batch":
-            # 实测：ids 必须重复参数（?ids=a&ids=b），逗号串会静默回 0
             got = list(request.url.params.get_list("ids"))
-            assert got == ["k1", "k2"], got
+            assert got == ["k4"], got
             return httpx.Response(200, json={"data": [
-                {"id": "k1", "title": "deck-item::emby::42::黑客帝国", "knowledge_base_id": "dk"},
-                {"id": "k2", "title": "deck-item::abs::88::沙丘有声书", "knowledge_base_id": "dk"},
+                {"id": "k4", "title": "deck-item::abs::88::沙丘有声书", "knowledge_base_id": "dk"},
             ]})
         return httpx.Response(404, text="no")
 
     patch_make_client(monkeypatch, mod, handler)
     hits = asyncio.run(mod.semantic_search(ST, "赛博朋克科幻片", 5, ["dk"]))
-    assert len(hits) == 2
-    assert hits[0]["score"] > 0.9
-    docs = asyncio.run(mod.docs_by_ids(ST, ["k1", "k2"]))
-    assert mod.parse_ref_title(docs[0]["title"]) == ("emby", "42", "黑客帝国")
+    assert [h["knowledge_id"] for h in hits] == ["k1", "k4", "k2"]  # 按分排，杂音被卡
+    assert hits[0]["title"] == "deck-item::emby::42::黑客帝国"  # 自带标题，不用反查
+    assert len(hits) == 3 and hits[0]["score"] > 0.9
 
 
 def test_kb_documents_paginates_to_the_end(monkeypatch):
@@ -236,10 +237,9 @@ def test_search_semantic_maps_hits_and_links(monkeypatch):
         p = request.url.path
         if p == "/api/v1/knowledge-bases":
             return httpx.Response(200, json={"data": [{"id": "dk", "name": "deck-library", "embedding_model_id": "e"}]})
-        if p == "/api/v1/knowledge-search":
-            return httpx.Response(200, json={"data": [{"knowledge_id": "k1", "score": 0.8}]})
-        if p == "/api/v1/knowledge/batch":
-            return httpx.Response(200, json={"data": [{"id": "k1", "title": "deck-item::abs::88::沙丘", "knowledge_base_id": "dk"}]})
+        if p == "/api/v1/knowledge-bases/dk/hybrid-search":
+            return httpx.Response(200, json={"data": [
+                {"knowledge_id": "k1", "score": "0.8", "knowledge_title": "deck-item::abs::88::沙丘"}]})
         return httpx.Response(404)
 
     patch_make_client(monkeypatch, mod, handler)

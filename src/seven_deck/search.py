@@ -43,9 +43,11 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
         raw = raw[:limit]
         if not raw:
             return [], ""
-        ids = [h["knowledge_id"] for h in raw]
-        docs = await weknora.docs_by_ids(settings, ids)
-        by_id = {d["id"]: d.get("title") or "" for d in docs}
+        # hybrid 快路命中自带 title；缺了才反查一次（旧路径兜底）
+        by_id: dict[str, str] = {}
+        if any(not h.get("title") for h in raw):
+            docs = await weknora.docs_by_ids(settings, [h["knowledge_id"] for h in raw])
+            by_id = {d["id"]: d.get("title") or "" for d in docs}
         # emby 的深链要 serverId（recon/emby.md）；拿不到就退化为不带 serverId 的链接
         server = ""
         try:
@@ -57,7 +59,7 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
 
         hits: list[SearchHit] = []
         for h in raw:
-            title = by_id.get(h["knowledge_id"], "")
+            title = h.get("title") or by_id.get(h["knowledge_id"], "")
             source, item_id, display = weknora.parse_ref_title(title)
             if not source or source not in SEARCHABLE or not display:
                 continue

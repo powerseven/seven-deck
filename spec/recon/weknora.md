@@ -55,6 +55,9 @@
 
 ## 语义检索 API
 
+> 0021 起语义层已切到下面的单库 hybrid-search（1.2s vs 6–18s），跨库
+> knowledge-search 保留事实供回退。
+
 | 请求 | 结果 |
 |---|---|
 | `POST /api/v1/knowledge-search` 体 `{"query","limit"}`（不带库 id） | **400**：「At least one knowledge_base_id, knowledge_base_ids, knowledge_ids, or scoped tag must be provided」 |
@@ -68,6 +71,16 @@
 `query="有哪些赛博朋克风格的科幻电影"`，两篇测试文档（黑客帝国/三体），
 命中「黑客帝国」`score=0.909`，rerank `top_score=0.848`，「三体」没进前 5——
 语义是真实生效的，不是关键词匹配。
+
+### 单库 hybrid-search（0021 实测）
+
+| 请求 | 结果 |
+|---|---|
+| `POST /api/v1/knowledge-bases/{id}/hybrid-search` `{"query_text": q}` | 200，**0.9–1.4s**；一次回全量候选（~50 条，`limit` 不生效），按 `score` 降序 |
+| 命中字段 | `knowledge_id`、`score`（**字符串数字**）、**`knowledge_title`**（自带标题，不用反查）、`content/matched_content`、`match_type` |
+| `{"query_text", "enable_rerank": true, "rerank_model_id": …}` | ~4.7s，重排生效（score 1.0/0.984…），默认不重排 |
+| 分数量级 | 关键词精确 ≈1.0；概念命中聚 0.65–0.86；杂音 <0.62（deck 卡 0.60） |
+| 跨库 knowledge-search 同场景 | 6–18s 波动，`enable_rerank:false` 等开关被服务端忽略 |
 
 ## 结论
 

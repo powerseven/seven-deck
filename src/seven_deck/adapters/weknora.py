@@ -261,28 +261,43 @@ async def delete_doc(st: object, kid: str) -> None:
 
 
 async def semantic_search(st: object, query: str, limit: int, kb_ids: list[str]) -> list[dict[str, Any]]:
-    """跨库语义检索，统一成 [{knowledge_id, score}]。
+    """单库混合检索，统一成 [{knowledge_id, score, title}]。
 
-    请求里必须给 knowledge_base_ids（实测不给直接 400）；
-    回包命中没有 title，title 由 docs_by_ids 兜底解析。
+    走 `POST /knowledge-bases/{id}/hybrid-search`（body 字段 `query_text`）：
+    实测它比跨库 knowledge-search 快一个数量级（1.2s vs 6–18s），命中里
+    自带 `knowledge_title`（多数情况不用再反查 docs_by_ids）。
+    分数量级（实测）：关键词精确 ≈1.0，概念命中聚在 0.65–0.86，
+    杂音 <0.62，下面 0.60 卡掉尾巴；top-N 自己按分排（服务端回全量候选）。
+    服务端开着 rerank 会再 +3.5s，快路不开——质量不满意再议。
     """
     if not (kb_ids):
         raise WriteError("语义检索要 knowledge_base_ids，先同步一次建 deck-library 库")
-    # 检索耗时随库大小有抖动（实测 2–8s），8s 默认超时会把慢查询掐死
+    # 检索耗时随库大小有抖动（实测 1–6s），8s 默认超时会把慢查询掐死
     async with make_client(st, timeout=httpx.Timeout(25.0, connect=4.0)) as client:
         resp = await client.post(
-            f"{_base(st)}/api/v1/knowledge-search",
+            f"{_base(st)}/api/v1/knowledge-bases/{kb_ids[0]}/hybrid-search",
             headers=_api_headers(st),
-            json={"query": query, "limit": int(limit), "knowledge_base_ids": kb_ids},
+            json={"query_text": query},
         )
     if resp.status_code != 200:
-        raise WriteError(f"WeKnora 语义检索返回 HTTP {resp.status_code}")
+        raise WriteError(f"WeKnora 混合检索返回 HTTP {resp.status_code}")
     data = resp.json().get("data") or []
     out = []
     for hit in data:
-        if isinstance(hit, dict) and hit.get("knowledge_id"):
-            out.append({"knowledge_id": hit["knowledge_id"], "score": hit.get("score") or 0.0})
-    return out
+        if not (isinstance(hit, dict) and hit.get("knowledge_id")):
+            continue
+        score = float(hit.get("score") or 0.0)
+        if score < 0.60:
+            continue
+        out.append(
+            {
+                "knowledge_id": hit["knowledge_id"],
+                "score": score,
+                "title": hit.get("knowledge_title") or "",
+            }
+        )
+    out.sort(key=lambda h: -h["score"])
+    return out[: max(1, int(limit))]
 
 
 async def docs_by_ids(st: object, ids: list[str]) -> list[dict[str, str]]:
