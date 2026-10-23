@@ -76,6 +76,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | Dockge/Lucky 配方勘误、Octop/WeKnora/Hermes 入表、dsh 不做 | `spec/decisions/0019-*.md` |
 | 跨库按意思搜（三库进 WeKnora 索引、sync_library_index、search mode） | `spec/decisions/0020-*.md` |
 | 语义检索换 hybrid 快路（1.2s、自带标题、0.60 阈值） | `spec/decisions/0021-*.md` |
+| 聊天回复的富文本渲染（Markdown 子集） | `spec/decisions/0022-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

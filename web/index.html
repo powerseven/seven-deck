@@ -105,6 +105,26 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 
 .chat{margin-top:11px;border-top:1px solid var(--line);padding-top:11px;display:grid;gap:9px}
 .msg{font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+/* 机器人回复的 Markdown（decisions/0022）：块级元素自己管换行 */
+.msg.md{white-space:normal}
+.msg.md p{margin:5px 0}
+.msg.md h3,.msg.md h4,.msg.md h5,.msg.md h6{margin:9px 0 4px;font-size:13.5px;font-weight:600}
+.msg.md a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(107,124,255,.35)}
+.msg.md a:hover{border-bottom-color:var(--acc)}
+.msg.md ul,.msg.md ol{margin:5px 0;padding-left:19px}
+.msg.md li{margin:2px 0}
+.msg.md code{background:var(--bg2);border:1px solid var(--line);border-radius:4px;
+  padding:1px 4px;font-size:12px;font-family:ui-monospace,Menlo,monospace}
+.msg.md pre{background:var(--bg2);border:1px solid var(--line);border-radius:9px;
+  padding:9px 11px;overflow:auto;margin:7px 0}
+.msg.md pre code{background:none;border:0;padding:0;font-size:12px}
+.msg.md blockquote{margin:6px 0;padding-left:10px;border-left:2px solid var(--line2);color:var(--tx2)}
+.msg.md hr{border:0;border-top:1px solid var(--line);margin:9px 0}
+.msg.md img{max-width:100%;border-radius:9px;display:block;margin:7px 0;border:1px solid var(--line)}
+.msg.md table{border-collapse:collapse;margin:7px 0;font-size:12.5px;display:block;overflow-x:auto;max-width:100%}
+.msg.md th,.msg.md td{border:1px solid var(--line);padding:4px 9px;text-align:left;vertical-align:top}
+.msg.md th{background:var(--bg2);font-weight:500;white-space:nowrap}
+.msg.md tr:nth-child(even) td{background:rgba(127,127,127,.04)}
 .cards{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px}
 .card{flex:none;width:88px;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;
   overflow:hidden;text-decoration:none;color:var(--tx)}
@@ -551,12 +571,108 @@ function refresh(){ load(true); }
 let LAST_ASK = '';
 
 const chatBox = () => document.getElementById('chat');
+
+// ---- 回复的 Markdown 渲染（decisions/0022）----------------------------
+// 只认回复里真会出现的子集：标题 / 粗斜体 / 删除线 / 行内代码 / 围栏代码 /
+// 链接 / 图片 / 有序无序列表 / 表格 / 引用 / 分隔线。
+// 顺序是「先转义、再拼标签」：任何用户/模型给的字符都先变成实体，
+// 所以生成串里不可能出现未转义的可执行标记；链接只放行 http(s)、mailto、/。
+function mdEsc(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function mdHref(u){
+  u = String(u || '').trim();
+  return /^(https?:\/\/|mailto:|\/)/i.test(u) ? u : '#';
+}
+function mdInline(s){
+  const keep = [];
+  const hold = (html) => { keep.push(html); return '\u0001' + (keep.length - 1) + '\u0001'; };
+  s = s.replace(/`([^`\n]+)`/g, (m, c) => hold('<code>' + c + '</code>'));
+  s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,
+    (m, alt, u) => hold('<img src="' + mdHref(u) + '" alt="' + alt + '" loading="lazy">'));
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,
+    (m, t, u) => hold('<a href="' + mdHref(u) + '" target="_blank" rel="noopener">' + t + '</a>'));
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+  s = s.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+  // 裸链接（模型常直接贴 https://…）；前面可能是空格、括号或中英文冒号
+  s = s.replace(/(^|[\s(（:：])(https?:\/\/[^\s<）)」]+)/g,
+    (m, pre, u) => pre + hold('<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>'));
+  return s.replace(/\u0001(\d+)\u0001/g, (m, i) => keep[+i] || '');
+}
+function mdToHtml(src){
+  const lines = String(src || '').replace(/\r\n?/g,'\n').split('\n');
+  const out = [];
+  const sep = (l) => /^\s*\|?[\s:|-]+\|?\s*$/.test(l) && l.includes('|') && l.includes('-');
+  const cells = (l) => l.trim().replace(/^\|/,'').replace(/\|$/,'').split('|').map(x => x.trim());
+  let i = 0;
+  while (i < lines.length){
+    const line = lines[i];
+    if (/^\s*$/.test(line)){ i++; continue; }
+    if (/^\s*```/.test(line)){                       // 围栏代码块
+      const buf = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])){ buf.push(lines[i]); i++; }
+      i++;
+      out.push('<pre><code>' + mdEsc(buf.join('\n')) + '</code></pre>');
+      continue;
+    }
+    const h = line.match(/^\s*(#{1,6})\s+(.*)$/);     // 标题（压到 h3–h6，别抢页面层级）
+    if (h){
+      const lv = Math.min(h[1].length + 2, 6);
+      out.push('<h' + lv + '>' + mdInline(mdEsc(h[2])) + '</h' + lv + '>');
+      i++; continue;
+    }
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)){ out.push('<hr>'); i++; continue; }
+    if (line.includes('|') && i + 1 < lines.length && sep(lines[i+1])){  // 表格
+      const head = cells(line); i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes('|') && lines[i].trim()){ rows.push(cells(lines[i])); i++; }
+      let html = '<table><thead><tr>' + head.map(c => '<th>' + mdInline(mdEsc(c)) + '</th>').join('') + '</tr></thead><tbody>';
+      for (const r of rows) html += '<tr>' + r.map(c => '<td>' + mdInline(mdEsc(c)) + '</td>').join('') + '</tr>';
+      out.push(html + '</tbody></table>');
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)){                       // 引用
+      const buf = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])){ buf.push(lines[i].replace(/^\s*>\s?/,'')); i++; }
+      out.push('<blockquote>' + buf.map(b => mdInline(mdEsc(b))).join('<br>') + '</blockquote>');
+      continue;
+    }
+    if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)){       // 列表（有序/无序分开收，不混装）
+      const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const sameType = ordered ? /^\s*\d+[.)]\s+(.*)$/ : /^\s*[-*+]\s+(.*)$/;
+      const items = [];
+      while (i < lines.length){
+        const m = lines[i].match(sameType);
+        if (!m) break;
+        items.push(mdInline(mdEsc(m[1]))); i++;
+      }
+      const tag = ordered ? 'ol' : 'ul';
+      out.push('<' + tag + '>' + items.map(x => '<li>' + x + '</li>').join('') + '</' + tag + '>');
+      continue;
+    }
+    const buf = [];                                   // 段落（行内软换行保留）
+    while (i < lines.length && !/^\s*$/.test(lines[i])
+           && !/^\s*```/.test(lines[i]) && !/^\s*#{1,6}\s+/.test(lines[i])
+           && !/^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[i]) && !/^\s*>/.test(lines[i])
+           && !/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i])){ buf.push(lines[i]); i++; }
+    out.push('<p>' + buf.map(b => mdInline(mdEsc(b))).join('<br>') + '</p>');
+  }
+  return out.join('\n');
+}
+
 function addMsg(text, who, err){
   const chat = chatBox();
   chat.hidden = false;
   const div = document.createElement('div');
   div.className = 'msg ' + who + (err ? ' err' : '');
-  div.textContent = text;
+  if (who === 'bot' && !err){
+    // 机器人回复按 Markdown 渲染：表格、图片、代码块、可点链接（decisions/0022）
+    div.className += ' md';
+    div.innerHTML = mdToHtml(text);
+  } else {
+    div.textContent = text;
+  }
   chat.appendChild(div);
   // 聊天记录最多留 120 条，太长 DOM 变卡、上下文也乱
   while (chat.children.length > 120) chat.firstChild.remove();
