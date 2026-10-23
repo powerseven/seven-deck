@@ -103,6 +103,30 @@ def test_semantic_search_shape_and_docs_by_ids(monkeypatch):
     assert mod.parse_ref_title(docs[0]["title"]) == ("emby", "42", "黑客帝国")
 
 
+def test_kb_documents_paginates_to_the_end(monkeypatch):
+    """实测：列表接口一页默认 20 条——不翻页就会把 2276 条当成 20 条，
+    幂等判断烂掉、重跑建出几千条重复（线上真踩过）。"""
+    from seven_deck.adapters import weknora as mod
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = dict(request.url.params)
+        calls.append(params)
+        page = int(params.get("page", "1"))
+        size = int(params.get("page_size", "20"))
+        # 模拟服务端把页大小钉在 20（total=25 → 两页），验证真的会翻页
+        eff = min(size, 20)
+        rows = [{"id": f"k{i}", "title": f"t{i}", "parse_status": "completed", "metadata": {"content": "c"}}
+                for i in range(min(eff, 25 - (page - 1) * eff))]
+        return httpx.Response(200, json={"data": rows, "meta": {"total": 25, "page": page, "page_size": eff}})
+
+    patch_make_client(monkeypatch, mod, handler)
+    docs = asyncio.run(mod.kb_documents(ST, "dk"))
+    assert len(docs) == 25  # 两页拼到底，不是 20
+    assert [dict(c).get("page") for c in calls] == ["1", "2"]
+
+
 # ── 同步 diff ───────────────────────────────────────────────────────────
 
 def test_diff_creates_updates_deletes():

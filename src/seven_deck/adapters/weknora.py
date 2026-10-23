@@ -155,28 +155,42 @@ async def ensure_deck_kb(st: object) -> dict[str, str]:
 
 
 async def kb_documents(st: object, kb_id: str) -> list[dict[str, str]]:
-    """某个库下的文档列表，统一成 {id, title, parse_status, content}。
+    """某个库下的**全部**文档列表，统一成 {id, title, parse_status, content}。
 
-    manual 型文档的正文在 metadata.content 里（实测），同步的 diff 靠它比对。
+    实测列表接口一页默认只回 20 条（meta.total 是全量数），必须按
+    page/page_size 翻到底——同步的对账拿半截清单会把已存在的文档再建一遍。
+    manual 型文档的正文在 metadata.content 里，同步 diff 靠它比对。
     """
+    out: list[dict[str, str]] = []
     async with make_client(st) as client:
-        resp = await client.get(
-            f"{_base(st)}/api/v1/knowledge-bases/{kb_id}/knowledge", headers=_api_headers(st)
-        )
-    resp.raise_for_status()
-    out = []
-    for d in resp.json().get("data") or []:
-        if not isinstance(d, dict) or not d.get("id"):
-            continue
-        meta = d.get("metadata") or {}
-        out.append(
-            {
-                "id": d["id"],
-                "title": d.get("title") or "",
-                "parse_status": d.get("parse_status") or "",
-                "content": meta.get("content") if isinstance(meta, dict) else None,
-            }
-        )
+        page, size = 1, 200  # 2276 条库 → 12 页；页越大来回越少
+        while True:
+            resp = await client.get(
+                f"{_base(st)}/api/v1/knowledge-bases/{kb_id}/knowledge",
+                headers=_api_headers(st),
+                params={"page": page, "page_size": size},
+            )
+            resp.raise_for_status()
+            rows = resp.json().get("data") or []
+            for d in rows:
+                if not isinstance(d, dict) or not d.get("id"):
+                    continue
+                meta = d.get("metadata") or {}
+                out.append(
+                    {
+                        "id": d["id"],
+                        "title": d.get("title") or "",
+                        "parse_status": d.get("parse_status") or "",
+                        "content": meta.get("content") if isinstance(meta, dict) else None,
+                    }
+                )
+            meta = resp.json().get("meta") or {}
+            total, eff = meta.get("total"), (meta.get("page_size") or size)
+            # 三重终止：翻够 total / 空页 / 这页短于服务端报告的页大小。
+            # 页大小看服务端回的（它可能自设上限），不看我们请求的。
+            if not rows or (total and len(out) >= total) or len(rows) < eff:
+                break
+            page += 1
     return out
 
 

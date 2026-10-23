@@ -30,7 +30,15 @@
 | `POST /api/v1/knowledge-bases` 体加 `embedding_model_id` | 201；模型 id 取 `GET /api/v1/models` 里 `type=Embedding` 的第一条（实例里是 BAAI/bge-m3 `57e4c744-…`） |
 | `POST /api/v1/knowledge-bases/{id}/knowledge/manual` | 200 `{data:{id,…,parse_status:"p?"}}` |
 | `PUT /api/v1/knowledge/manual/{id}` 同体 | 200 |
-| `GET /api/v1/knowledge-bases/{id}/knowledge` | 200 `{"data":[{id,title,parse_status,metadata:{content,}}]}`；manual 的正文原样在 `metadata.content`，diff 靠它 |
+| `GET /api/v1/knowledge-bases/{id}/knowledge` | 200 `{"data":[{id,title,parse_status,metadata:{content,}}]}`；**一页默认只回 20 条**（`meta.total` 是全量），要 `?page=&page_size=` 翻到底；manual 的正文原样在 `metadata.content`，diff 靠它 |
+| `GET /api/v1/knowledge-bases/{id}/knowledge?page=2&page_size=50` | 200 按发给；`page_size` 可放大（50 实测有效），`meta.page_size` 回显服务端实际页大小 |
+
+## 坑
+
+0. **列表不翻页会把长库截成 20 条**：deck-library 第一次同步 2276 条时
+   只回看了 20 条，复查/幂等判断全烂，复跑又建出 2256 条重复（真踩）。
+   `kb_documents` 现在 `page/page_size` 翻到底，页大小以 `meta.page_size`
+   为准（服务端可能自设上限，不能拿自己请求的 size 当判据）。
 | `GET /api/v1/knowledge/batch?ids=a,b` | 200 `{"data":[{id,title,knowledge_base_id,…}]}`（给命中回指用） |
 | `DELETE /api/v1/knowledge/{id}` | 200 |
 | `DELETE /api/v1/knowledge-bases/{id}` | 200 |
