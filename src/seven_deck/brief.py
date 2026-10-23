@@ -13,6 +13,7 @@ DISPLAY_NAME = {
     "abs": "Audiobookshelf",
     "calibre": "Calibre-Web",
     "qbittorrent": "qBittorrent",
+    "nba": "NBA",
 }
 
 

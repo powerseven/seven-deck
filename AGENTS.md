@@ -82,6 +82,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | PWA（manifest / 图标 / SW 边界） | `spec/decisions/0025-*.md` |
 | 页面内通知中心（巡检、事件仓、已读） | `spec/decisions/0026-*.md` |
 | 任务链（多步写操作一次确认） | `spec/decisions/0027-*.md` |
+| NBA 赛程进简报 | `spec/decisions/0028-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

@@ -115,6 +115,9 @@ class Settings:
             "LLM_CLIENT_ID", "https://opencode.ai/oauth/opencode/client.json"
         )
 
+        # NBA 赛程（decisions/0028）：缺省从服务清单的 nba 条目取，单独配可覆盖
+        self.nba_url = _url("NBA_URL")
+
         # 主动巡检（decisions/0026）：页面开着就有铃铛，不往站外推
         self.watch_off = _flag("WATCH_OFF")
         self.watch_interval = int(os.getenv("WATCH_INTERVAL", "300") or 300)

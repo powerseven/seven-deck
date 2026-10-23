@@ -17,3 +17,21 @@ def isolated_users(tmp_path, monkeypatch):
     monkeypatch.setattr(vault, "_VAULT_FILE", tmp_path / "vault.json")
     monkeypatch.setattr(vault, "_KEY_FILE", tmp_path / "vault.key")
     yield
+
+
+@pytest.fixture(autouse=True)
+def no_real_adapters(monkeypatch):
+    """单测不打真网。
+
+    其余适配器没配置时会立刻 `down()`（不发请求），但 NBA 有服务清单里的兜底
+    地址（decisions/0028），在开发机上会真的去连 192.168.31.231——所以这里
+    统一把它钉成离线。要测解析逻辑就走纯函数（tests/test_nba.py）。
+    """
+    from seven_deck.adapters.nba import NbaAdapter
+    from seven_deck.models import AdapterResult
+
+    async def _offline(self):
+        return AdapterResult(name="nba", ok=False, error="unit tests: no network")
+
+    monkeypatch.setattr(NbaAdapter, "run", _offline)
+    yield

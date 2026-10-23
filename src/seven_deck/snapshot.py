@@ -7,13 +7,14 @@ from typing import Any
 from .adapters.abs import AbsAdapter
 from .adapters.calibre import CalibreAdapter
 from .adapters.emby import EmbyAdapter
+from .adapters.nba import NbaAdapter
 from .adapters.qbittorrent import QBittorrentAdapter
 from .brief import build_brief, display
 from .config import settings
 from .models import AdapterResult, ResumeItem
 from .registry import load_services
 
-ADAPTERS = (EmbyAdapter, AbsAdapter, CalibreAdapter, QBittorrentAdapter)
+ADAPTERS = (EmbyAdapter, AbsAdapter, CalibreAdapter, QBittorrentAdapter, NbaAdapter)
 
 # 按「绑定」分开缓存：key 是绑定的指纹。全局（管理员默认）固定为 "default"。
 _state: dict[str, dict[str, Any]] = {}
