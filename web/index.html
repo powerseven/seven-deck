@@ -244,6 +244,8 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
     <button class="iconbtn" id="btnBind" onclick="openBind()" title="应用绑定（免登录用）" hidden>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="14" r="4"/><path d="M11 11l9-9"/><path d="M16 6l3 3"/><path d="M13.5 8.5l2.5 2.5"/></svg></button>
+    <button class="iconbtn" id="btnAccount" onclick="openAccount()" title="我的账号（个人令牌 / 改密码）">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6"/></svg></button>
     <button class="iconbtn" id="btnUsers" onclick="openUsers()" title="成员管理" hidden>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 13.6c2.9.2 5.5 2 5.5 5"/></svg></button>
     <div class="health" id="me" onclick="logout()" title="点击退出登录" style="cursor:pointer">
@@ -333,6 +335,31 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <input id="nuName" placeholder="姓名" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
       <input id="nuPass" type="password" placeholder="初始密码" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
       <button class="btn ok" onclick="addMember()">添加成员</button>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="aov" onclick="if(event.target===this)closeAccount()">
+  <div class="pal" style="width:min(560px,94vw)">
+    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
+      <strong style="font-weight:500">我的账号</strong>
+      <span style="font-size:11.5px;color:var(--tx3)">个人令牌给手机快捷指令/脚本用；撤销只影响自己这一枚</span>
+    </div>
+    <div class="pal-list" style="max-height:58vh;padding:12px 14px">
+      <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">个人令牌</div>
+      <div id="tokList" style="font-size:12.5px"></div>
+      <div style="display:flex;gap:8px;margin:8px 0 10px">
+        <input id="tokLabel" placeholder="用途（如 手机快捷指令）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
+        <button class="btn ok" onclick="addToken()">生成</button>
+      </div>
+      <div id="tokFresh" style="display:none;font-size:11.5px;color:var(--warn);word-break:break-all;margin-bottom:14px"></div>
+      <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">改密码</div>
+      <div style="display:flex;gap:8px">
+        <input id="pwOld" type="password" placeholder="旧密码" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
+        <input id="pwNew" type="password" placeholder="新密码（至少 8 位）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
+        <button class="btn" onclick="savePassword()">保存</button>
+      </div>
+      <div id="accMsg" style="font-size:11.5px;color:var(--tx3);margin-top:8px"></div>
     </div>
   </div>
 </div>
@@ -996,6 +1023,50 @@ async function openUsers(){
   renderUsers();
 }
 function closeUsers(){ document.getElementById('uov').classList.remove('on'); }
+
+/* ── 我的账号（decisions/0030）────────────────────────────────── */
+async function openAccount(){
+  document.getElementById('aov').classList.add('on');
+  document.getElementById('tokFresh').style.display = 'none';
+  document.getElementById('accMsg').textContent = '';
+  await loadTokens();
+}
+function closeAccount(){ document.getElementById('aov').classList.remove('on'); }
+
+async function loadTokens(){
+  const box = document.getElementById('tokList');
+  let rows = [];
+  try{ const r = await fetch('/api/tokens'); if(r.ok) rows = (await r.json()).tokens || []; }catch(e){}
+  box.innerHTML = rows.length ? rows.map(t => `
+    <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)">
+      <span style="flex:1;min-width:0">${esc(t.label || '未命名')}
+        <span style="color:var(--tx3);font-size:11px;font-family:ui-monospace,Menlo,monospace">…${esc(t.id)}</span></span>
+      <button class="btn" onclick="delToken('${esc(t.id)}')">撤销</button>
+    </div>`).join('')
+    : '<div style="color:var(--tx3);font-size:12px;padding:4px 0">还没有个人令牌</div>';
+}
+async function addToken(){
+  const label = document.getElementById('tokLabel').value.trim();
+  const r = await fetch('/api/tokens', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({label})});
+  if(!r.ok){ document.getElementById('accMsg').textContent = '生成失败'; return; }
+  const d = await r.json();
+  const fresh = document.getElementById('tokFresh');
+  fresh.style.display = 'block';
+  fresh.textContent = '这枚令牌只显示一次，现在复制走：' + d.token;
+  document.getElementById('tokLabel').value = '';
+  await loadTokens();
+}
+async function delToken(id){
+  await fetch('/api/tokens/' + encodeURIComponent(id), {method:'DELETE'});
+  await loadTokens();
+}
+async function savePassword(){
+  const r = await fetch('/api/me/password', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({old: document.getElementById('pwOld').value, new: document.getElementById('pwNew').value})});
+  const d = await r.json().catch(() => ({}));
+  document.getElementById('accMsg').textContent = r.ok ? '密码改好了。' : (d.hint || '改不了，检查一下旧密码');
+  if(r.ok){ document.getElementById('pwOld').value = ''; document.getElementById('pwNew').value = ''; }
+}
 
 /* ── 应用绑定（decisions/0012：登录 deck 之后，点卡片不见应用的登录框） ── */
 async function loadSSOApps(){

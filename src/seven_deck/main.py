@@ -99,10 +99,21 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     # ── 账号与会话（decisions/0011）─────────────────────────────────────
 
     def _current_user(request: Request) -> dict | None:
+        """cookie 优先；没有就试个人令牌（decisions/0030，手机快捷指令用）。"""
         try:
-            return users.from_request(dict(request.cookies))
+            user = users.from_request(dict(request.cookies))
+            if user:
+                return user
         except Exception:  # noqa: BLE001 - 会话坏掉就当没登录
-            return None
+            pass
+        header = request.headers.get("authorization", "")
+        scheme, _, value = header.partition(" ")
+        if scheme.lower() == "bearer":
+            try:
+                return users.token_user(value.strip())
+            except Exception:  # noqa: BLE001 - 令牌文件坏了也不该 500
+                return None
+        return None
 
     def _denied_user() -> JSONResponse:
         return JSONResponse(
@@ -232,6 +243,51 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 {"error": "forbidden", "hint": "只有管理员能做这件事"}, status_code=403
             )
         return user
+
+    @app.post("/api/me/password")
+    async def api_change_password(request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        try:
+            users.change_password(str(user["id"]), str(body.get("old") or ""), str(body.get("new") or ""))
+        except ValueError as exc:
+            return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+        return JSONResponse({"ok": True})
+
+    @app.get("/api/tokens")
+    async def api_tokens(request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        return JSONResponse({"tokens": users.list_tokens(str(user["id"]))})
+
+    @app.post("/api/tokens")
+    async def api_token_create(request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        try:
+            row = users.issue_token(str(user["id"]), str((body or {}).get("label") or ""))
+        except ValueError as exc:
+            return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+        return JSONResponse({"ok": True, "token": row["token"], "id": row["id"], "label": row["label"]})
+
+    @app.delete("/api/tokens/{token_id}")
+    async def api_token_revoke(token_id: str, request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        ok = users.revoke_token(str(user["id"]), token_id)
+        return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
 
     @app.get("/api/service-users")
     async def api_service_users(request: Request) -> JSONResponse:

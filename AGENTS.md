@@ -84,6 +84,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 任务链（多步写操作一次确认） | `spec/decisions/0027-*.md` |
 | NBA 赛程进简报 | `spec/decisions/0028-*.md` |
 | 提醒（一句话定时间，到点进铃铛） | `spec/decisions/0029-*.md` |
+| 个人令牌与自助改密码 | `spec/decisions/0030-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

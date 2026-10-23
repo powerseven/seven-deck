@@ -269,6 +269,14 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H62 | 提醒落盘 `.data/reminders.json`；到点由巡检产出 `kind=reminder` 事件（走 0026 铃铛）并标记已触发，**只响一次** | 契约 | `test_watcher_emits_reminder_once` |
 | H63 | `add_reminder` 注解为 `LOCAL_WRITE`（read_only=false / destructive=false / idempotent=false），不要求预览确认；`list_reminders` 只列本人 | 契约 | `tests/test_mcp.py` 的注解断言 + 单测 |
 
+## 验收标准（第二十版：个人令牌，decisions/0030）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H64 | 个人令牌明文只发一次、存 SHA-256；只认 `deck_` 前缀；撤销只影响本人那一枚 | 安全 | `tests/test_tokens.py` 的签发/列表/撤销断言 |
+| H65 | 带个人令牌的请求等价于该成员登录：`/api/me`、`/api/deck` 都认；撤销后立刻 401 | 安全 | `test_api_token_works_as_login` |
+| H66 | 自助改密码要旧密码、新密码至少 8 位；改完旧密码失效 | 契约 | `test_change_password` + `test_api_change_password` |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -284,4 +292,5 @@ Hermes 多 bot（0024）的 H45–H46 有直接证据；PWA（0025）的 H47–H
 H51–H54 有直接证据（铃铛红点的实际观感在手机上人工看一眼）；任务链（0027）的
 H55–H57 有直接证据（「两步一起办」的真实模型链路在部署后人工试一次）；NBA 赛程
 （0028）的 H58–H60 有直接证据；提醒（0029）的 H61–H63 有直接证据
-（「到点真的响」在 NAS 上等一个巡检间隔人工验一次）。
+（「到点真的响」在 NAS 上等一个巡检间隔人工验一次）；个人令牌（0030）的
+H64–H66 有直接证据（页面上生成一枚、用手机快捷指令调一次即可确认）。

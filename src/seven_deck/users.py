@@ -246,3 +246,115 @@ def binding_of(user: dict[str, Any] | None) -> dict[str, str]:
 
 def data_file() -> Path:
     return _USERS_FILE
+
+
+# ── 个人令牌（decisions/0030）───────────────────────────────────────────
+# 全家共用一个 MCP_TOKEN 的痛点：谁调的都记成「token」，也没法单独撤销。
+# 每人可以在页面上给自己发一枚，用在手机快捷指令/脚本上；撤销只影响自己。
+
+_TOKENS_FILE = data_dir() / "tokens.json"
+TOKEN_PREFIX = "deck_"
+
+
+def _load_tokens() -> dict[str, Any]:
+    if not _TOKENS_FILE.exists():
+        return {"tokens": {}}
+    try:
+        raw = json.loads(_TOKENS_FILE.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {"tokens": {}}
+    rows = raw.get("tokens")
+    return {"tokens": rows if isinstance(rows, dict) else {}}
+
+
+def _save_tokens(data: dict[str, Any]) -> None:
+    _TOKENS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = _TOKENS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(_TOKENS_FILE)
+
+
+def _token_hash(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def issue_token(uid: str, label: str = "") -> dict[str, Any]:
+    """给某个成员发一枚个人令牌。明文只在这一次返回，存盘只有哈希。"""
+    user = find_user_by_id(uid)
+    if not user:
+        raise ValueError("没有这个成员")
+    raw = TOKEN_PREFIX + secrets.token_urlsafe(24)
+    digest = _token_hash(raw)
+    data = _load_tokens()
+    data["tokens"][digest] = {
+        "user": uid,
+        "label": (label or "").strip()[:40],
+        "created": time.time(),
+        "last_used": 0.0,
+    }
+    _save_tokens(data)
+    return {"token": raw, "id": digest[:12], "label": (label or "").strip()[:40]}
+
+
+def token_user(value: str) -> dict[str, Any] | None:
+    """用个人令牌换回成员。不是 `deck_` 开头直接不认（那是 MCP_TOKEN 的地盘）。"""
+    value = (value or "").strip()
+    if not value.startswith(TOKEN_PREFIX):
+        return None
+    digest = _token_hash(value)
+    data = _load_tokens()
+    row = data["tokens"].get(digest)
+    if not isinstance(row, dict):
+        return None
+    user = find_user_by_id(str(row.get("user") or ""))
+    if not user:
+        return None
+    # 最近使用时间：最多每分钟落盘一次，别每个请求都写文件
+    now = time.time()
+    if now - float(row.get("last_used") or 0) > 60:
+        row["last_used"] = now
+        data["tokens"][digest] = row
+        _save_tokens(data)
+    return user
+
+
+def list_tokens(uid: str) -> list[dict[str, Any]]:
+    rows = _load_tokens()["tokens"]
+    out = []
+    for digest, row in rows.items():
+        if not isinstance(row, dict) or row.get("user") != uid:
+            continue
+        out.append(
+            {
+                "id": digest[:12],
+                "label": row.get("label") or "",
+                "created": row.get("created") or 0,
+                "last_used": row.get("last_used") or 0,
+            }
+        )
+    return sorted(out, key=lambda r: float(r["created"]), reverse=True)
+
+
+def revoke_token(uid: str, token_id: str) -> bool:
+    """撤销自己的某枚令牌。前缀匹配即可（页面只给前 12 位，别让人记全哈希）。"""
+    data = _load_tokens()
+    for digest, row in list(data["tokens"].items()):
+        if not isinstance(row, dict) or row.get("user") != uid:
+            continue
+        if digest.startswith(token_id):
+            data["tokens"].pop(digest)
+            _save_tokens(data)
+            return True
+    return False
+
+
+def change_password(uid: str, old: str, new: str) -> None:
+    """自助改密码：必须旧密码正确，新密码至少 8 位。"""
+    user = find_user_by_id(uid)
+    if not user:
+        raise ValueError("没有这个成员")
+    if not verify_password(old or "", str(user.get("password_hash") or "")):
+        raise ValueError("旧密码不对")
+    if len(new or "") < 8:
+        raise ValueError("新密码至少 8 位")
+    update_user(uid, password=new)

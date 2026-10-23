@@ -14,6 +14,7 @@ def isolated_users(tmp_path, monkeypatch):
     """
     monkeypatch.setattr(users, "_USERS_FILE", tmp_path / "users.json")
     monkeypatch.setattr(users, "_SESSION_FILE", tmp_path / "session.key")
+    monkeypatch.setattr(users, "_TOKENS_FILE", tmp_path / "tokens.json")
     monkeypatch.setattr(vault, "_VAULT_FILE", tmp_path / "vault.json")
     monkeypatch.setattr(vault, "_KEY_FILE", tmp_path / "vault.key")
     yield
