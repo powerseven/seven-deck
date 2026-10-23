@@ -277,6 +277,7 @@ class CalibreAdapter(Adapter):
                     subtitle=author or (sort or ""),
                     deep_link=f"{base}/book/{book_id}",
                     id=str(book_id),
+                    image_url=f"{base}/cover/{book_id}",  # 实测要会话，前端 onerror 降级占位
                 )
             )
         return hits

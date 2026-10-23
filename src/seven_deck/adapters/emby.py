@@ -118,6 +118,11 @@ def search_hit(item: dict, base: str) -> SearchHit | None:
         deep_link=deep,
         year=year if isinstance(year, int) else None,
         id=str(item.get("Id") or ""),
+        image_url=(
+            f"{base}/Items/{item.get('Id')}/Images/Primary?maxHeight=300"
+            + (f"&tag={(item.get('ImageTags') or {}).get('Primary', '')}"
+               if (item.get("ImageTags") or {}).get("Primary") else "")
+        ),
     )
 
 

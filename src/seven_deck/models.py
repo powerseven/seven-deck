@@ -40,6 +40,9 @@ class SearchHit:
     year: int | None = None
     # 该条目在源服务里的 id。写工具要用它，所以搜索结果必须带（decisions/0008）。
     id: str = ""
+    # 封面直链（decisions/0021)。emby/abs 免鉴权可行（recon），calibre 要
+    # 会话，前端 onerror 降级占位块。
+    image_url: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

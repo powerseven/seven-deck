@@ -73,6 +73,13 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
                 link = f"{base}/audiobookshelf/item/{item_id}"
             else:
                 link = f"{base}/book/{item_id}"
+            # 0021：封面直链，emby/abs 免鉴权，calibre 要会话（前端降级）
+            if source == "emby":
+                image = f"{base}/Items/{item_id}/Images/Primary?maxHeight=300"
+            elif source == "abs":
+                image = f"{base}/api/items/{item_id}/cover?width=300"
+            else:
+                image = f"{base}/cover/{item_id}"
             hits.append(
                 SearchHit(
                     source=source,
@@ -80,6 +87,7 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
                     title=display,
                     deep_link=link,
                     id=item_id,
+                    image_url=image,
                 )
             )
         return hits, note

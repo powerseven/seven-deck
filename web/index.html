@@ -105,6 +105,15 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 
 .chat{margin-top:11px;border-top:1px solid var(--line);padding-top:11px;display:grid;gap:9px}
 .msg{font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.cards{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px}
+.card{flex:none;width:88px;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;
+  overflow:hidden;text-decoration:none;color:var(--tx)}
+.card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:var(--bg)}
+.card.nocover{aspect-ratio:2/3;display:flex;align-items:center;justify-content:center;font-size:30px}
+.card.nocover::before{content:'🎬'}
+.card .cap{font-size:10px;line-height:1.35;padding:4px 5px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card:hover{border-color:var(--acc)}
 .msg.me{color:var(--tx2);border-left:2px solid var(--line2);padding-left:9px}
 .msg.bot{color:var(--tx);border-left:2px solid var(--acc);padding-left:9px}
 .msg.bot.err{border-left-color:var(--bad);color:var(--bad)}
@@ -554,6 +563,39 @@ function addMsg(text, who, err){
   chat.scrollIntoView({block:'nearest'});
   return div;
 }
+// 搜索结果的封面卡（decisions/0021）——可点击直达，封面加载失败降级占位
+function addCards(cards){
+  if(!cards || !cards.length) return;
+  const chat = chatBox();
+  const row = document.createElement('div');
+  row.className = 'cards';
+  for(const c of cards){
+    const a = document.createElement('a');
+    a.className = 'card';
+    a.href = c.deep_link || '#';
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.title = c.title + (c.subtitle ? ' · ' + c.subtitle : '');
+    if (c.image_url){
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.src = c.image_url;
+      img.alt = c.title;
+      img.onerror = () => { img.remove(); a.classList.add('nocover'); };
+      a.appendChild(img);
+    } else {
+      a.classList.add('nocover');
+    }
+    const cap = document.createElement('div');
+    cap.className = 'cap';
+    cap.textContent = c.title;
+    a.appendChild(cap);
+    row.appendChild(a);
+  }
+  chat.appendChild(row);
+  while (chat.children.length > 120) chat.firstChild.remove();
+  chat.scrollIntoView({block:'nearest'});
+}
 function relogin(){ location.href = '/login'; }
 function showConfirm(token, summary){
   const chat = chatBox();
@@ -591,6 +633,7 @@ async function doAsk(text){
   if (r.status === 401) return relogin();
   const d = await r.json();
   addMsg(d.reply || d.error || '没结果', 'bot', !d.ok);
+  addCards(d.cards);
   if(d.pending) showConfirm(d.pending, d.summary);
 }
 document.getElementById('askSend').onclick = () => doAsk(document.getElementById('ask').value);

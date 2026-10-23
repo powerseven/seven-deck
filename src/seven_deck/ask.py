@@ -258,16 +258,30 @@ async def _reply_writes() -> str:
     )
 
 
-async def _reply_search(query: str) -> str:
-    result = await search_all(query, limit=6)
+async def _reply_search_cards(query: str) -> tuple[str, list[dict[str, str]]]:
+    """搜索回复：文字行照旧，另外给前端一份封面卡（0021）。
+
+    卡片只带展示所需字段（title/subtitle/deep_link/image_url），无 id——
+    页面上的对话不该成为写操作的取数路径（写工具的 id 走 MCP / 绑定面板）。
+    """
+    result = await search_all(query, limit=8)
     if not result["hits"]:
         errs = "；".join(e["error"] for e in result["errors"])
-        return f"没搜到「{query}」。" + (f"（{errs}）" if errs else "")
+        return f"没搜到「{query}」。" + (f"（{errs}）" if errs else ""), []
     lines = []
+    cards: list[dict[str, str]] = []
     for h in result["hits"]:
         kind = {"video": "影音", "audio": "有声书", "book": "电子书"}.get(h["kind"], h["kind"])
         lines.append(f"· {h['title']}（{kind}｜{h['subtitle']}）\n  {h['deep_link']}")
-    return "\n".join(lines)
+        cards.append(
+            {
+                "title": h["title"],
+                "subtitle": h["subtitle"] or "",
+                "deep_link": h["deep_link"],
+                "image_url": h.get("image_url") or "",
+            }
+        )
+    return "\n".join(lines), cards
 
 
 async def _preview_write(
@@ -373,7 +387,7 @@ async def ask_rules(
     if kind == "writes":
         return {"ok": True, "reply": await _reply_writes(), "pending": None}
     if kind == "search":
-        reply = await _reply_search(intent["query"])
+        reply, cards = await _reply_search_cards(intent["query"])
         # 「赛博朋克风格的科幻电影」这类自然问法，索引里没有 Gerne char 就地没救了，
         # 让 AI 用它自己的知识补一手——仅 soft 且两路搜索都空时，代价只有 miss 那几秒
         if intent.get("soft") and llm_enabled() and reply.startswith("没搜到"):
@@ -383,7 +397,7 @@ async def ask_rules(
                     reply += "\n\n—— 上面是库里直接的结果；AI 这样说：\n" + got["reply"]
             except Exception:  # noqa: BLE001 - AI 兜底挂了不影响搜索答复
                 pass
-        return {"ok": True, "reply": reply, "pending": None}
+        return {"ok": True, "reply": reply, "pending": None, "cards": cards}
 
     # ── 写意图：先解析目标，再只做预览 ──
     if kind in ("mark_watched", "mark_favorite", "set_progress"):
