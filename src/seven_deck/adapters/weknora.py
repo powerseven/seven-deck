@@ -29,7 +29,10 @@ async def authenticate(st: object, username: str, password: str) -> dict[str, An
             resp = await client.post(f"{url}{LOGIN_PATH}", json={"email": username, "password": password})
     except Exception as exc:  # noqa: BLE001
         raise WriteError(f"连不上 WeKnora：{type(exc).__name__}: {exc}") from exc
-    if resp.status_code == 401:
+    if resp.status_code in (400, 401):
+        # 400 是字段校验（登录名必须是邮箱）；401 是真凭据错了
+        if resp.status_code == 400:
+            raise AuthError("WeKnora 的登录名必须是**邮箱**，请填邮箱再试")
         raise AuthError("WeKnora 的邮箱或密码不对（登录名填邮箱）")
     if resp.status_code != 200:
         raise WriteError(f"WeKnora 登录返回 HTTP {resp.status_code}")

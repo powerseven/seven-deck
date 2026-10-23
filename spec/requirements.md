@@ -190,6 +190,17 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H27 | 七个应用域的 `/deck-go` 都落到 deck（分流前置生效） | 契约 | 逐个域请求 `/deck-go?ticket=x`，都出 deck 的「票据不存在」 |
 | H28 | DSM 系全家（File Station/Photos/Drive）同一套口令绑定后各自点卡片直达、绑定面板不因应用多而截断 | 端到端 | 浏览器点 photos/drive 卡片看内容；面板列表可滚动且底部提示可见 |
 
+## 验收标准（第十一版：0019 补全，decisions/0019）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H29 | Dockge 的登录事件第一个参数是对象 `{username,password,token}`（帮手页 JS 与服务端代登同形状），真服务哑凭据回 `authIncorrectCreds` 而不是形状错 | 契约 | `tests/test_sso_apps.py` 形状断言 + 容器内哑凭据烟雾 |
+| H30 | Lucky 代登录请求体是 `Account/Password/TwoFA`（大写），成功回 `ret=0,token`；验会话走 `Lucky-Admin-Token` 头 | 契约 | 测试回放断言字段名 |
+| H31 | Octop / WeKnora / Hermes 绑定后点卡片直达：`auth_token` / `weknora_token` / `hermes_api_key` 注入、令牌来源与回包形状来自实测（拨号+前端拆包记录） | 契约 | `GET /api/sso-apps` 列 14 个 + MockTransport 回放各适配器 |
+| H32 | WeKnora 登录名必须是邮箱：400（邮箱格式校验）与 401（凭据错）都给出明确人话报错，不硬试 | 语义 | 哑凭据烟雾：非邮箱户名报「登录名必须是邮箱」 |
+| H33 | dsh 不在免登录清单里（Basic 认证门，浏览器原生框代不了），原因留档 | 契约 | `/api/sso-apps` 无 dsh + decisions/0019 |
+| H34 | Octop 被滑块验证码拦下时报「deck 代不了」而不是静默失败或反复硬试 | 语义 | 适配器对 CAPTCHA 类错误码的映射（单元可测） |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
