@@ -90,6 +90,7 @@ def set_credential(
     token: str,
     token_user_id: str = "",
     server_id: str = "",
+    refresh: str = "",
 ) -> None:
     """存某个成员在某个应用的登录凭据（加密）。重复执行 = 覆盖为最新。
 
@@ -100,7 +101,10 @@ def set_credential(
     if svc not in SERVICES:
         raise ValueError(f"不认识的应用：{svc}")
     blob = _fernet().encrypt(
-        json.dumps({"password": password, "token": token}, ensure_ascii=False).encode("utf-8")
+        json.dumps(
+            {"password": password, "token": token, "refresh": refresh},
+            ensure_ascii=False,
+        ).encode("utf-8")
     ).decode("ascii")
     data = _load()
     row = data.setdefault(uid, {})
@@ -127,6 +131,7 @@ def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
         "username": row.get("username") or "",
         "password": secret.get("password") or "",
         "token": secret.get("token") or "",
+        "refresh": secret.get("refresh") or "",
         "token_user_id": row.get("token_user_id") or "",
         "server_id": row.get("server_id") or "",
     }
@@ -154,8 +159,19 @@ def clear(uid: str, svc: str) -> bool:
     return True
 
 
-def update_token(uid: str, svc: str, token: str, token_user_id: str = "", server_id: str = "") -> None:
-    """只换 token 不动密码（ensure_token 静默重登之后调用）。"""
+def update_token(
+    uid: str,
+    svc: str,
+    token: str,
+    token_user_id: str = "",
+    server_id: str = "",
+    refresh: str = "",
+) -> None:
+    """只换 token 不动密码（ensure_token 静默重登之后调用）。
+
+    `refresh` 是可选的刷新令牌（WeKnora 这类给了刷新令牌的应用存一份，
+    注入时一起写进浏览器，避免短命 access_token 到期就掉登录）。
+    """
     data = _load()
     row = (data.get(uid) or {}).get(svc)
     if not row or not row.get("secret_enc"):
@@ -165,6 +181,8 @@ def update_token(uid: str, svc: str, token: str, token_user_id: str = "", server
     except (InvalidToken, ValueError):
         return
     secret["token"] = token
+    if refresh:
+        secret["refresh"] = refresh
     row["secret_enc"] = _fernet().encrypt(json.dumps(secret, ensure_ascii=False).encode("utf-8")).decode("ascii")
     row["token_user_id"] = token_user_id or row.get("token_user_id") or ""
     row["server_id"] = server_id or row.get("server_id") or ""
@@ -322,7 +340,7 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
         if not cred["password"]:
             raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
         cred = await auth(settings, cred["username"], cred["password"])
-        update_token(uid, svc, cred["token"], cred.get("user_id", ""), cred.get("server_id", ""))
+        update_token(uid, svc, cred["token"], cred.get("user_id", ""), cred.get("server_id", ""), cred.get("refresh", ""))
     if svc == "emby" and not cred.get("server_id"):
         from .adapters.emby import get_server_id as emby_server_id
 

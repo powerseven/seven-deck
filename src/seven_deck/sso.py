@@ -143,21 +143,48 @@ def _dsm_login_js() -> str:
 
 
 def _dockge_login_js() -> str:
-    """Dockge：登录走 socket.io（emit 'login'），拿到 JWT 存进 storage().token。"""
+    """Dockge：登录走 socket.io。
+
+    实测（服务端源码 backend/socket-handlers/main-socket-handler.ts）：
+    socket.on("login", async (data, callback) —— **第一个参数是对象**
+    {username, password, token}（不能按位置发），成功回调 {ok, token}；
+    JWT 存进 storage()（键 "token"，remember 决定 local 还是 session，两个都写）。
+    """
     return (
-        "var c={username:{username},password:{password}};"
         "var s=document.createElement('script');s.src='/socket.io/socket.io.js';"
-        "s.onload=function(){"
-        "try{var io=window.io();var sk=io();"
-        "sk.on('connect',function(){sk.emit('login',c.username,c.password,'',function(res){"
+        "s.onload=function(){try{"
+        "var sock=io({path:'/socket.io/'});"
+        "sock.on('connect',function(){"
+        "sock.emit('login',{username:{username},password:{password},token:''},function(res){"
         "if(res&&res.ok){try{localStorage.setItem('token',res.token);"
-        "sessionStorage.setItem('token',res.token)}catch(e){}location.replace({then})}"
-        "else{location.replace('/login')}})});"
-        "sk.on('connect_error',function(){location.replace('/login')});"
+        "sessionStorage.setItem('token',res.token)}catch(e){}location.replace({then})}else{"
+        "location.replace('/login')}})});"
+        "sock.on('connect_error',function(){location.replace('/login')});"
         "}catch(e){location.replace('/login')}};"
         "s.onerror=function(){location.replace('/login')};"
         "document.head.appendChild(s);"
     )
+
+
+def _octop_inject() -> str:
+    """Octop：登录回 {access_token}，前端存 localStorage["auth_token"]，
+    后续请求带 X-Octop-Access-Token 头。"""
+    return "try{localStorage.setItem('auth_token',{token})}catch(e){}"
+
+
+def _weknora_inject() -> str:
+    """WeKnora：登录回 {token, refresh_token, user}；前端存
+    localStorage["weknora_token"]（刷新令牌有就一起写）。"""
+    return (
+        "try{localStorage.setItem('weknora_token',{token});"
+        "if({refresh})localStorage.setItem('weknora_refresh_token',{refresh})}catch(e){}"
+    )
+
+
+def _hermes_inject() -> str:
+    """Hermes：登录回 {token, userId, theme}；前端存
+    localStorage["hermes_api_key"]，后续请求 Authorization: Bearer。"""
+    return "try{localStorage.setItem('hermes_api_key',{token})}catch(e){}"
 
 
 #: 所有支持免登录的应用。顺序 = 绑定面板里的顺序。
@@ -229,7 +256,25 @@ APPS: tuple[AppSpec, ...] = (
         key="dockge", label="Dockge", host="docker.",
         public_url="https://docker.tinyseven.cc:7777", internal_url="http://192.168.31.231:8765",
         kind="browser_login", then_prefix="/", default_then="/",
-        login_js=_dockge_login_js(), auth="", check="",
+        login_js=_dockge_login_js(), auth="dockge:authenticate", check="dockge:check_token",
+    ),
+    AppSpec(
+        key="octop", label="Octop", host="octop.",
+        public_url="https://octop.tinyseven.cc:7777", internal_url="http://192.168.31.231:8088",
+        kind="localstorage", then_prefix="/", default_then="/",
+        inject=_octop_inject(), auth="octop:authenticate", check="octop:check_token",
+    ),
+    AppSpec(
+        key="weknora", label="WeKnora", host="weknora.",
+        public_url="https://weknora.tinyseven.cc:7777", internal_url="http://192.168.31.231:18800",
+        kind="localstorage", then_prefix="/", default_then="/",
+        inject=_weknora_inject(), auth="weknora:authenticate", check="weknora:check_token",
+    ),
+    AppSpec(
+        key="hermes", label="Hermes", host="hermes.",
+        public_url="https://hermes.tinyseven.cc:7777", internal_url="http://192.168.31.231:6060",
+        kind="localstorage", then_prefix="/hermes/", default_then="/hermes/chat",
+        inject=_hermes_inject(), auth="hermes:authenticate", check="hermes:check_token",
     ),
 )
 

@@ -323,6 +323,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 "level": js(cred.get("level") or 2),
                 "super_user": js(bool(cred.get("super_user"))),
                 "permissions": js(cred.get("permissions") or {}),
+                "refresh": js(cred.get("refresh") or ""),
             }
             body_js = sso.render(spec.inject, values)
             nav = "try{location.replace(then)}catch(e){location.replace('/')}"
@@ -441,6 +442,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             token=info["token"],
             token_user_id=info.get("user_id", ""),
             server_id=info.get("server_id", ""),
+            refresh=info.get("refresh", ""),
         )
         if svc == "emby" and not info.get("server_id"):
             try:

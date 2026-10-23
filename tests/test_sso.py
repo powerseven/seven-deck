@@ -42,7 +42,7 @@ def test_vault_roundtrip_and_status():
     got = vault.get_credential(uid, "emby")
     assert got == {
         "username": "kiwi_emby", "password": "pw-secret-123", "token": "tok3-secret-456",
-        "token_user_id": "e111", "server_id": "srv1",
+        "refresh": "", "token_user_id": "e111", "server_id": "srv1",
     }
     assert vault.status(uid)["emby"] == {"username": "kiwi_emby"}
     assert vault.has(uid, "emby") is True
