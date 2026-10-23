@@ -293,6 +293,14 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H71 | 重置仅管理员可用（成员 403）、新密码至少 8 位；自助改密码不踢自己 | 安全 | `test_reset_requires_admin_and_length`、`test_self_change_keeps_own_session` |
 | H72 | 老格式三段会话按代数 0 继续有效（升级当次不踢人）；设备切换同时校验代数 | 兼容 | `test_legacy_three_part_session_still_valid` + `session_ok` 断言 |
 
+## 验收标准（第二十三版：对话记忆，decisions/0033）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H73 | LLM 消息 = 系统提示 + 最近 8 轮 + 当前问题；按人隔离，换成员看不到别人的历史 | 契约 | `test_llm_sees_history`、`test_llm_does_not_see_other_user_history` |
+| H74 | 每人最多 40 条、正文截断 400 字；「新话题」立即清空自己的记忆 | 契约 | `test_recent_and_cap`、`test_reset_topic_clears_memory` |
+| H75 | 规则层问答也入记忆；记忆读写失败不影响回答 | 韧性 | `test_ask_remembers_rule_answers` + try/except 路径 |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -310,4 +318,5 @@ H55–H57 有直接证据（「两步一起办」的真实模型链路在部署�
 （0028）的 H58–H60 有直接证据；提醒（0029）的 H61–H63 有直接证据
 （「到点真的响」在 NAS 上等一个巡检间隔人工验一次）；个人令牌（0030）的
 H64–H66 有直接证据（页面上生成一枚、用手机快捷指令调一次即可确认）；「谁在用」
-（0031）的 H67–H69 有直接证据；重置密码（0032）的 H70–H72 有直接证据。
+（0031）的 H67–H69 有直接证据；重置密码（0032）的 H70–H72 有直接证据；对话记忆（0033）的 H73–H75 有直接证据
+（公网连着问两句、第二句用「它」验证一次）。

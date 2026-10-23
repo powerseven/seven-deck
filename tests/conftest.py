@@ -12,6 +12,8 @@ def isolated_users(tmp_path, monkeypatch):
     vault 的读写全在调用时取 `_VAULT_FILE`/`_KEY_FILE` 模块属性，patch 两个
     文件属性即可整体隔离；懒生成的密钥也会落在 tmp_path。
     """
+    # 通知、提醒、对话记忆、写日志都落在 DECK_DATA_DIR，单测一律用临时目录
+    monkeypatch.setenv("DECK_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(users, "_USERS_FILE", tmp_path / "users.json")
     monkeypatch.setattr(users, "_SESSION_FILE", tmp_path / "session.key")
     monkeypatch.setattr(users, "_TOKENS_FILE", tmp_path / "tokens.json")

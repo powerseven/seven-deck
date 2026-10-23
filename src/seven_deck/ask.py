@@ -26,7 +26,7 @@ from .llm import chat as llm_chat
 from .llm import enabled as llm_enabled
 from .mcp_tools import build_mcp_server
 from .probe import probe_health
-from . import reminders
+from . import chatlog, reminders
 from .registry import health_targets, load_services
 from .search import search_all
 from .snapshot import get_snapshot
@@ -129,6 +129,8 @@ def parse_intent(text: str) -> dict[str, Any]:
         return {"kind": "empty"}
 
     # 提醒（decisions/0029）：先认这两句，别让「提醒」掉进别的模式
+    if t in ("新话题", "清空对话", "重新开始", "忘掉刚才"):
+        return {"kind": "reset_chat", "text": t}
     if t in ("我的提醒", "提醒列表", "有哪些提醒", "还有什么提醒"):
         return {"kind": "reminders", "text": t}
     if t.startswith("提醒") or "提醒我" in t:
@@ -367,7 +369,8 @@ HELP = (
     "· 把 黑客帝国 标记为已看（会先给你看预览，再等你点头）\n"
     "· 把 第2期 看到 40 分钟\n"
     "· 收藏 黑客帝国\n"
-    "· 刚才改过什么"
+    "· 刚才改过什么\n"
+    "· 新话题（清掉刚才的对话记忆）"
 )
 
 
@@ -385,26 +388,41 @@ async def ask(
     """
     intent = parse_intent(text)
     if intent["kind"] not in ("unknown", "empty"):
-        return await ask_rules(text, binding, user_name)
-
-    if llm_enabled():
+        result = await ask_rules(text, binding, user_name)
+    elif llm_enabled():
         try:
-            return await ask_llm(text, binding, user_name)
+            result = await ask_llm(text, binding, user_name)
         except LLMError as exc:
             fallback = await ask_rules(text, binding, user_name)
-            return {
+            result = {
                 "ok": True,
                 "reply": f"（AI 暂时用不了：{exc}）\n{fallback['reply']}",
                 "pending": fallback.get("pending"),
             }
         except Exception as exc:  # noqa: BLE001 - LLM 的任何毛病都不该影响页面
             fallback = await ask_rules(text, binding, user_name)
-            return {
+            result = {
                 "ok": True,
                 "reply": f"（AI 出了点问题：{type(exc).__name__}: {exc}）\n{fallback['reply']}",
                 "pending": fallback.get("pending"),
             }
-    return await ask_rules(text, binding, user_name)
+    else:
+        result = await ask_rules(text, binding, user_name)
+
+    _remember(user_name, text, result)
+    return result
+
+
+def _remember(user: str, question: str, result: dict[str, Any]) -> None:
+    """记一问一答（decisions/0033）。写不进去不能影响回答。"""
+    reply = str(result.get("reply") or "")
+    if not reply:
+        return
+    try:
+        chatlog.append(user, "user", question)
+        chatlog.append(user, "assistant", reply)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 async def ask_rules(
@@ -499,6 +517,10 @@ async def ask_rules(
         )
         reply = f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》\n状态：{result['before']['state']} → {result['after']['state']}\n\n确认要改吗？"
         return {"ok": True, "reply": reply, "pending": token}
+
+    if intent["kind"] == "reset_chat":
+        chatlog.clear(user_name)
+        return {"ok": True, "reply": "好，之前聊的我不记着了。想问什么？", "pending": None}
 
     if intent["kind"] == "remind":
         got = reminders.parse_when(text)
@@ -794,6 +816,7 @@ async def ask_llm(
     tools = _openai_tools(await server.list_tools())
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": LLM_SYSTEM},
+        *chatlog.recent(user_name),  # 追问能接上（decisions/0033）
         {"role": "user", "content": text},
     ]
     pending_tokens: list[str] = []
