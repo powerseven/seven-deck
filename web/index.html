@@ -93,6 +93,14 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 .irow input{flex:1;background:none;border:none;outline:none;color:var(--tx);font-size:14.5px;
   font-family:inherit;padding:5px 0}
 .irow input::placeholder{color:var(--tx3)}
+/* 「问谁」下拉（decisions/0023）：只有配了 agent 才出现 */
+.target{flex:none;max-width:112px;background:var(--bg2);border:1px solid var(--line2);
+  border-radius:8px;color:var(--tx2);font-size:11.5px;padding:4px 5px;outline:none;cursor:pointer}
+.target:hover{border-color:var(--acc)}
+/* 流式输出时的光标 */
+.cur{display:inline-block;width:6px;height:14px;margin-left:2px;vertical-align:-2px;
+  background:var(--acc);border-radius:1px;animation:blink 1s steps(2,start) infinite}
+@keyframes blink{to{visibility:hidden}}
 .send{width:30px;height:30px;border-radius:9px;border:none;background:var(--line2);color:var(--tx3);
   display:grid;place-items:center;flex:none}
 .chips{display:flex;gap:7px;flex-wrap:wrap;padding:10px 2px 2px;border-top:1px solid var(--line);margin-top:9px}
@@ -224,6 +232,9 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <div class="irow">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="var(--tx3)" style="flex:none"><path d="M12 2l2.2 6.1L20.5 10l-5.1 3.5 1.9 6.3L12 16.2 6.7 19.8l1.9-6.3L3.5 10l6.3-1.9z"/></svg>
         <input id="ask" placeholder="问一句：现在什么状态？我上次看到哪了？" autocomplete="off">
+        <select id="askTarget" class="target" title="问谁" hidden>
+          <option value="deck">deck 自己</option>
+        </select>
         <button class="send" id="askClear" title="清空对话" style="border-left:1px solid var(--line2);color:var(--tx3)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
         </button>
@@ -383,6 +394,7 @@ async function load(force){
 }
 
 function render(d){
+  syncAgents(d.agents);
   const b = d.brief;
   document.getElementById('lead').textContent = b.lead;
   document.getElementById('bmeta').textContent = '生成于 ' + (b.generated_at || '').slice(11,16) + ' · ' + b.headline;
@@ -732,10 +744,13 @@ function showConfirm(token, summary){
 async function doAsk(text){
   text = (text || '').trim();
   if(!text) return;
+  const sel = document.getElementById('askTarget');
+  const target = (sel && !sel.hidden && sel.value) ? sel.value : 'deck';
   LAST_ASK = text;
   addMsg(text, 'me');
   const inp = document.getElementById('ask');
   if(inp) inp.value = '';
+  if(target !== 'deck'){ askAgent(text, target); return; }
   const thinking = addMsg('正在查…', 'bot');
   let r;
   try{
@@ -751,6 +766,86 @@ async function doAsk(text){
   addMsg(d.reply || d.error || '没结果', 'bot', !d.ok);
   addCards(d.cards);
   if(d.pending) showConfirm(d.pending, d.summary);
+}
+
+// 「问谁」下拉（decisions/0023）——数据来自 /api/deck 的 agents，没配就没有这一项
+let AGENTS = [];
+function syncAgents(agents){
+  AGENTS = agents || [];
+  const sel = document.getElementById('askTarget');
+  if(!sel) return;
+  const keep = sel.value;
+  sel.innerHTML = '<option value="deck">deck 自己</option>';
+  for(const a of AGENTS){
+    const o = document.createElement('option');
+    o.value = a.key;
+    o.textContent = a.label;
+    sel.appendChild(o);
+  }
+  sel.hidden = !AGENTS.length;
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : 'deck';
+}
+function agentLabel(key){
+  const hit = AGENTS.find(a => a.key === key);
+  return hit ? hit.label : key;
+}
+// 流式对话：服务端转 SSE，这里按帧拼 Markdown（80ms 一次重绘，别每个字都重排）
+async function askAgent(text, agent){
+  const div = addMsg('正在问 ' + agentLabel(agent) + '…', 'bot');
+  let r;
+  try{
+    r = await fetch('/api/agents/chat', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({text, agent})});
+  }catch(e){
+    div.textContent = '连不上服务端：' + e.message;
+    div.classList.add('err');
+    return;
+  }
+  if (r.status === 401){ div.remove(); return relogin(); }
+  if (!r.ok){
+    const d = await r.json().catch(() => ({}));
+    div.textContent = d.error || 'bot 没接上';
+    div.classList.add('err');
+    return;
+  }
+  div.className = 'msg bot md';
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let out = '', err = '', buf = '', last = 0;
+  const paint = (force) => {
+    const now = Date.now();
+    if(!force && now - last < 80) return;
+    last = now;
+    div.innerHTML = mdToHtml(out) + (err ? '' : '<span class="cur"></span>');
+    chatBox().scrollIntoView({block:'nearest'});
+  };
+  div.innerHTML = '<span class="cur"></span>';
+  while(true){
+    const {done, value} = await reader.read();
+    if(done) break;
+    buf += dec.decode(value, {stream:true});
+    let idx;
+    while((idx = buf.indexOf('\n\n')) >= 0){
+      const evt = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      for(const line of evt.split('\n')){
+        if(!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if(!payload) continue;
+        let obj;
+        try{ obj = JSON.parse(payload); }catch(e){ continue; }
+        if(obj.t) out += obj.t;
+        if(obj.error) err = obj.error;
+      }
+      paint(false);
+    }
+  }
+  if(err && !out){
+    div.textContent = err;
+    div.classList.add('err');
+  } else {
+    paint(true);
+  }
 }
 document.getElementById('askSend').onclick = () => doAsk(document.getElementById('ask').value);
 document.getElementById('askClear').onclick = () => {

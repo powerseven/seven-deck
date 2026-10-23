@@ -20,6 +20,11 @@ services:
       - /volume5/docker/calibre-web/calibre-web/app.db:/data/calibre/app.db:ro
     ports:
       - "9100:9100"
+    networks:
+      - default
+      # Hermes 网关在同一台 NAS 的另一个 compose 栈里（hermes_default）。
+      # 只做内网直连，不给网关加宿主端口（decisions/0023）。
+      - hermes
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:9100/api/health').read()\""]
       interval: 30s
@@ -65,3 +70,8 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+networks:
+  hermes:
+    external: true
+    name: hermes_default

@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import uvicorn
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp
@@ -17,6 +17,7 @@ from . import proxy as abs_proxy
 from . import users, vault, handoff as sso
 from . import bookmarks as bm
 from . import summaries as sums
+from .adapters import hermes_agents
 from .adapters.abs import AbsAdapter
 from .adapters.emby import EmbyAdapter
 from .ask import ask, confirm
@@ -621,7 +622,53 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return _denied_user()
         payload = await get_snapshot(force=bool(force), binding=binding_of(user))
         payload["user"] = user
+        # 「问谁」下拉：网关配好了才有这一项（decisions/0023）
+        agent = hermes_agents.describe()
+        payload["agents"] = [agent] if agent else []
         return JSONResponse(payload)
+
+    @app.post("/api/agents/chat")
+    async def api_agents_chat(request: Request) -> StreamingResponse:
+        """和配置里的 Hermes bot 聊（decisions/0023）。
+
+        服务端转 SSE：浏览器拿到 ``data: {"t": "…"}`` 增量，最后一帧 ``{"done":true}``。
+        密钥只在这里用，页面永远看不到。
+        """
+        user = _current_user(request)
+        if user is None and not _check_token(request):
+            user = {"name": "token", "role": "admin", "bindings": {}, "id": ""}
+        if user is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "bad_request"}, status_code=400)
+        text = str(body.get("text") or "").strip()
+        if not text:
+            return JSONResponse({"error": "empty"}, status_code=400)
+        if not hermes_agents.configured():
+            return JSONResponse({"error": "agent_off"}, status_code=404)
+
+        who = user.get("id") or user.get("name") or "anon"
+        session_key = f"deck:{who}:{settings.hermes_agent}"
+
+        async def gen():
+            try:
+                async for piece in hermes_agents.chat_stream(text, session_key):
+                    yield "data: " + json.dumps({"t": piece}, ensure_ascii=False) + "\n\n"
+                yield 'data: {"done": true}\n\n'
+            except hermes_agents.AgentError as exc:
+                yield "data: " + json.dumps({"error": str(exc)}, ensure_ascii=False) + "\n\n"
+            except Exception as exc:  # noqa: BLE001 - 网络抖动也要让人看到一句话
+                yield "data: " + json.dumps(
+                    {"error": f"网关没回话（{type(exc).__name__}）"}, ensure_ascii=False
+                ) + "\n\n"
+
+        return StreamingResponse(
+            gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.post("/api/ask")
     async def api_ask(request: Request) -> JSONResponse:

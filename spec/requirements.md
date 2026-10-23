@@ -211,6 +211,15 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H39 | 索引滞后是已知特性：文档说明语义搜的是上次同步时的状态，字面搜永远实时；同步幂等可随时重跑补齐 | 文档 | decisions/0020 后果段 + requirements 本行 |
 | H40 | 建知识库必须显式带 `embedding_model_id`（从 `/api/v1/models` 挑第一个 Embedding 型），否则文档解析必挂 EMBEDDING_PROVIDER_FAIL | 契约 | 实测回执（recon/weknora.md）+ `ensure_deck_kb` 单测断言创建体带模型 id |
 
+## 验收标准（第十三版：网页聊 Hermes 网关的 bot，decisions/0023）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H41 | 配了 `HERMES_GATEWAY_URL` / `HERMES_API_KEY` / `HERMES_AGENT` 时，`/api/deck` 的 `agents` 带一项 `{key,label}`；没配时为空数组，页面不出现「问谁」下拉 | 契约 | `tests/test_agents.py` 的 describe 两态断言 |
+| H42 | `/api/agents/chat` 流式回 SSE：增量帧 `{"t": …}`、结束帧 `{"done":true}`、出错帧 `{"error":…}`；网关 404/401 映射成一句人话，不外泄地址与钥匙 | 契约 | MockTransport 回放（SSE 形状含 reasoning_content/[DONE]）+ 端点测试 |
+| H43 | 会话隔离：请求带 `X-Hermes-Session-Key: deck:<用户>:<bot>`，与飞书链路的历史互不串台 | 契约 | 单测断言请求头；NAS 实测同一键第二句能答出第一句记的数字 |
+| H44 | 网关钥匙只在服务端使用：页面/回包/日志里不出现 `API_SERVER_KEY`，网关不加宿主端口（deck 走 `hermes_default` 网络） | 安全 | 部署后公网页面 grep 无钥匙；`docker port hermes-agent` 为空 |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -219,4 +228,5 @@ B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据�
 免登录（0012/0013/0014）的 H1–H12 有直接证据（其中 H5/H6/H9/H10/H11 在 NAS 本机与公网取证）；
 外网收藏与摘要（0015）的 H13–H18 有直接证据；
 一站式登录与其余入表应用（0017/0018/0019）的 H23–H34 有直接证据；
-跨库按意思搜（0020）的 H35–H40 有直接证据（其中 H37/H38 在 NAS 上用真实 WeKnora 取证）。
+跨库按意思搜（0020）的 H35–H40 有直接证据（其中 H37/H38 在 NAS 上用真实 WeKnora 取证）；
+网页聊 Hermes 网关 bot（0023）的 H41–H44 有直接证据（H43/H44 在 NAS 上取）。

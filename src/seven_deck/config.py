@@ -76,6 +76,12 @@ class Settings:
         self.octop_url = _url("OCTOP_URL")           # Octop
         self.weknora_url = _url("WEKNORA_URL")       # WeKnora（登录名是邮箱）
         self.hermes_url = _url("HERMES_URL")         # Hermes
+        # Hermes 网关的 bot 对话（decisions/0023）：网页直接调网关的 OpenAI 兼容
+        # 服务，不走 webui 登录态。密钥是网关的 API_SERVER_KEY，全权，只在服务端。
+        self.hermes_gateway_url = _url("HERMES_GATEWAY_URL")
+        self.hermes_api_key = os.getenv("HERMES_API_KEY", "")
+        self.hermes_agent = os.getenv("HERMES_AGENT", "")
+        self.hermes_agent_label = os.getenv("HERMES_AGENT_LABEL", "")
         # Phase 3 语义搜的钥匙（decisions/0020）：管理员在 WeKnora 后台建的长令牌，
         # 和 EMBY_API_KEY 同一模式。没配 = 语义搜自动退回字面搜。
         self.weknora_api_key = os.getenv("WEKNORA_API_KEY", "")
