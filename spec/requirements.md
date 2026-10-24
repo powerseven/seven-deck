@@ -317,6 +317,14 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H80 | 对话只取 `token` 帧正文；`done` 记住 `thread_id`，下一轮续聊同一条线程；错误帧转成一句人话 | 契约 | `test_chat_stream_parses_tokens_and_keeps_thread`、`test_error_frame_raises` |
 | H81 | Octop 用专用普通账号（非管理员）+ 自己名下专家；`octop:` 前缀按账号可见范围做白名单 | 安全 | 公网实测 `/api/agents/chat` 带 `octop:<id>` 能答；非法 id 400 |
 
+## 验收标准（第二十六版：开放问题路由，decisions/0037）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H82 | 配了 `ASK_AGENT` 后，只有规则认不出的问题走 agent；规则/提醒/写操作永不走 agent | 契约 | `tests/test_ask_agent.py::test_rules_never_go_to_agent` |
+| H83 | agent 失败/空回复自动退回 deck LLM，再不行退回规则；页面不空 | 韧性 | `test_agent_failure_falls_back_to_llm` |
+| H84 | `/api/ask` 的 `engine=auto|deck|agent` 可对比两条路，非法值按 auto；默认行为不变 | 契约 | `test_engine_deck_skips_agent` + 公网 A/B 实测 |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -336,4 +344,5 @@ H55–H57 有直接证据（「两步一起办」的真实模型链路在部署�
 H64–H66 有直接证据（页面上生成一枚、用手机快捷指令调一次即可确认）；「谁在用」
 （0031）的 H67–H69 有直接证据；重置密码（0032）的 H70–H72 有直接证据；对话记忆（0033）的 H73–H75 有直接证据
 （公网连着问两句、第二句用「它」验证一次）；长期偏好（0034）的 H76–H78 有直接证据
-（「记住」后查 plato 的 USER.md）；Octop（0036）的 H79–H81 有直接证据。
+（「记住」后查 plato 的 USER.md）；Octop（0036）的 H79–H81 有直接证据；开放问题路由（0037）的 H82–H84
+有直接证据（公网同一问题两条路对比）。

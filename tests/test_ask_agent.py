@@ -1,0 +1,91 @@
+"""开放问题交给 agent（decisions/0037）：可切换、失败能退回。"""
+
+from __future__ import annotations
+
+import asyncio
+
+from seven_deck import ask as ask_mod
+from seven_deck import config
+from seven_deck.adapters import octop_chat
+
+
+def _feed(monkeypatch, agent="octop:BBFZTK"):
+    monkeypatch.setattr(config.settings, "ask_agent", agent)
+
+
+def test_unknown_goes_to_agent(monkeypatch):
+    _feed(monkeypatch)
+    seen: dict = {}
+
+    async def fake_stream(key, text, session_key):
+        seen.update(key=key, text=text, session=session_key)
+        yield "这是"
+        yield " agent 的答案。"
+
+    monkeypatch.setattr(octop_chat, "chat_stream", fake_stream)
+    out = asyncio.run(ask_mod.ask("帮我分析一下这周该看什么", user_name="七七"))
+    assert out["reply"] == "这是 agent 的答案。"
+    assert out["via"] == "octop:BBFZTK"
+    assert seen["session"] == "deck:七七:octop:BBFZTK"
+
+
+def test_agent_failure_falls_back_to_llm(monkeypatch):
+    _feed(monkeypatch)
+
+    async def boom(key, text, session_key):
+        raise octop_chat.OctopError("down")
+        yield  # pragma: no cover
+
+    async def fake_chat(messages, tools=None, timeout=90.0):
+        return {"choices": [{"message": {"role": "assistant", "content": "LLM 兜底"}}]}
+
+    monkeypatch.setattr(octop_chat, "chat_stream", boom)
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
+    monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
+    monkeypatch.setattr(ask_mod, "build_mcp_server", lambda: _NoTools())
+
+    out = asyncio.run(ask_mod.ask("随便问点什么", user_name="七七"))
+    assert out["reply"] == "LLM 兜底"
+
+
+def test_engine_deck_skips_agent(monkeypatch):
+    _feed(monkeypatch)
+    called = {"agent": False}
+
+    async def fake_stream(key, text, session_key):
+        called["agent"] = True
+        yield "不该用我"
+
+    async def fake_chat(messages, tools=None, timeout=90.0):
+        return {"choices": [{"message": {"role": "assistant", "content": "deck LLM"}}]}
+
+    monkeypatch.setattr(octop_chat, "chat_stream", fake_stream)
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
+    monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
+    monkeypatch.setattr(ask_mod, "build_mcp_server", lambda: _NoTools())
+
+    out = asyncio.run(ask_mod.ask("对比用", user_name="七七", engine="deck"))
+    assert out["reply"] == "deck LLM"
+    assert called["agent"] is False
+
+
+def test_rules_never_go_to_agent(monkeypatch):
+    _feed(monkeypatch)
+    called = {"agent": False}
+
+    async def fake_stream(key, text, session_key):
+        called["agent"] = True
+        yield "x"
+
+    monkeypatch.setattr(octop_chat, "chat_stream", fake_stream)
+    out = asyncio.run(ask_mod.ask("10 分钟后提醒我 关火", user_name="七七"))
+    assert "提醒你" in out["reply"]
+    assert called["agent"] is False
+
+
+class _NoTools:
+    async def list_tools(self):
+        return []
+
+    async def call_tool(self, name, args):  # pragma: no cover
+        raise AssertionError("unexpected tool call")

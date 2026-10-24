@@ -917,8 +917,14 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         except Exception:
             return JSONResponse({"error": "bad_request"}, status_code=400)
         text = str(body.get("text", ""))
+        engine = str(body.get("engine") or "auto")  # auto / deck / agent，调试对比用
         try:
-            result = await ask(text, binding=binding_of(user), user_name=user.get("name", ""))
+            result = await ask(
+                text,
+                binding=binding_of(user),
+                user_name=user.get("name", ""),
+                engine=engine if engine in ("auto", "deck", "agent") else "auto",
+            )
         except Exception as exc:  # noqa: BLE001
             return JSONResponse(
                 {"ok": False, "reply": f"出错了：{type(exc).__name__}: {exc}"}, status_code=200

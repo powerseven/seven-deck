@@ -89,6 +89,10 @@ class Settings:
         self.octop_user = os.getenv("OCTOP_USER", "")
         self.octop_password = os.getenv("OCTOP_PASSWORD", "")
 
+        # 开放问题交给哪个 agent（decisions/0037）：`octop:<id>` 或 Hermes profile；
+        # 空 = 用 deck 自己的 LLM。规则层与写操作永远留在 deck。
+        self.ask_agent = os.getenv("ASK_AGENT", "").strip()
+
         # 长期偏好归这个 bot 管（它自己有 memories/ USER.md，decisions/0034）
         self.default_agent = os.getenv("DEFAULT_AGENT", "").strip()
         # Phase 3 语义搜的钥匙（decisions/0020）：管理员在 WeKnora 后台建的长令牌，

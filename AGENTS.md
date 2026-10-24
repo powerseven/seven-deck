@@ -90,6 +90,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 对话记忆（每人最近几轮） | `spec/decisions/0033-*.md` |
 | 长期偏好归默认 agent | `spec/decisions/0034-*.md` |
 | Octop 专家接入（问谁） | `spec/decisions/0036-*.md` |
+| 开放问题路由（ASK_AGENT 开关） | `spec/decisions/0037-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |

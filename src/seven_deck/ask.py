@@ -17,6 +17,7 @@ import json
 import re
 import time
 import uuid
+import logging
 from typing import Any
 
 from .audit import tail
@@ -27,7 +28,7 @@ from .llm import enabled as llm_enabled
 from .mcp_tools import build_mcp_server
 from .probe import probe_health
 from . import chatlog, reminders
-from .adapters import hermes_agents
+from .adapters import hermes_agents, octop_chat
 from .registry import health_targets, load_services
 from .search import search_all
 from .snapshot import get_snapshot
@@ -38,6 +39,8 @@ from .writes import (
     set_emby_progress,
     set_torrent_paused,
 )
+
+log = logging.getLogger("seven_deck.ask")
 
 PENDING_TTL = 600  # 10 分钟内可确认
 
@@ -381,7 +384,10 @@ HELP = (
 
 
 async def ask(
-    text: str, binding: dict[str, str] | None = None, user_name: str = ""
+    text: str,
+    binding: dict[str, str] | None = None,
+    user_name: str = "",
+    engine: str = "auto",
 ) -> dict[str, Any]:
     """页面提问的总入口。
 
@@ -395,28 +401,59 @@ async def ask(
     intent = parse_intent(text)
     if intent["kind"] not in ("unknown", "empty"):
         result = await ask_rules(text, binding, user_name)
-    elif llm_enabled():
-        try:
-            result = await ask_llm(text, binding, user_name)
-        except LLMError as exc:
-            fallback = await ask_rules(text, binding, user_name)
-            result = {
-                "ok": True,
-                "reply": f"（AI 暂时用不了：{exc}）\n{fallback['reply']}",
-                "pending": fallback.get("pending"),
-            }
-        except Exception as exc:  # noqa: BLE001 - LLM 的任何毛病都不该影响页面
-            fallback = await ask_rules(text, binding, user_name)
-            result = {
-                "ok": True,
-                "reply": f"（AI 出了点问题：{type(exc).__name__}: {exc}）\n{fallback['reply']}",
-                "pending": fallback.get("pending"),
-            }
     else:
-        result = await ask_rules(text, binding, user_name)
+        result = None
+        # 1) 开放问题先交给配置的 agent（decisions/0037）；失败一律往下退
+        if engine in ("auto", "agent") and settings.ask_agent:
+            try:
+                result = await _ask_via_agent(text, user_name)
+            except Exception as exc:  # noqa: BLE001 - agent 的任何毛病都不该卡住页面
+                log.info("agent 回答失败，退回 LLM/规则：%s", exc)
+                result = None
+        # 2) 再交给 deck 自己的 LLM（带工具）
+        if result is None and engine in ("auto", "deck") and llm_enabled():
+            try:
+                result = await ask_llm(text, binding, user_name)
+            except LLMError as exc:
+                fallback = await ask_rules(text, binding, user_name)
+                result = {
+                    "ok": True,
+                    "reply": f"（AI 暂时用不了：{exc}）\n{fallback['reply']}",
+                    "pending": fallback.get("pending"),
+                }
+            except Exception as exc:  # noqa: BLE001 - LLM 的任何毛病都不该影响页面
+                fallback = await ask_rules(text, binding, user_name)
+                result = {
+                    "ok": True,
+                    "reply": f"（AI 出了点问题：{type(exc).__name__}: {exc}）\n{fallback['reply']}",
+                    "pending": fallback.get("pending"),
+                }
+        if result is None:
+            result = await ask_rules(text, binding, user_name)
 
     _remember(user_name, text, result)
     return result
+
+
+async def _ask_via_agent(text: str, user_name: str) -> dict[str, Any]:
+    """把一句话交给配置的 agent（Octop 专家或 Hermes bot）。
+
+    会话键稳定，所以它自己那份 thread / session 会接住上下文；
+    deck 不再重复拼历史。返回结构统一成 `{reply, pending: None, via}`。
+    """
+    agent = settings.ask_agent
+    key = f"deck:{user_name or 'anon'}:{agent}"
+    source = octop_chat if agent.startswith("octop:") else hermes_agents
+    prompt = text
+    if agent.startswith("octop:"):
+        prompt = f"背景：这是家庭 NAS 首页 Seven's Deck。用户问：{text}"
+    parts: list[str] = []
+    async for piece in source.chat_stream(agent, prompt, key):
+        parts.append(piece)
+    reply = "".join(parts).strip()
+    if not reply:
+        raise RuntimeError("agent 回了空内容")
+    return {"ok": True, "reply": reply, "pending": None, "via": agent}
 
 
 def _remember(user: str, question: str, result: dict[str, Any]) -> None:
