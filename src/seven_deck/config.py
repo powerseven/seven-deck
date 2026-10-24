@@ -84,6 +84,8 @@ class Settings:
         self.hermes_agents = os.getenv("HERMES_AGENTS", "")
         self.hermes_agent = os.getenv("HERMES_AGENT", "")
         self.hermes_agent_label = os.getenv("HERMES_AGENT_LABEL", "")
+        # 长期偏好归这个 bot 管（它自己有 memories/ USER.md，decisions/0034）
+        self.default_agent = os.getenv("DEFAULT_AGENT", "").strip()
         # Phase 3 语义搜的钥匙（decisions/0020）：管理员在 WeKnora 后台建的长令牌，
         # 和 EMBY_API_KEY 同一模式。没配 = 语义搜自动退回字面搜。
         self.weknora_api_key = os.getenv("WEKNORA_API_KEY", "")

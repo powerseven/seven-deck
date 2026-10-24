@@ -88,6 +88,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 一台设备多人切换（谁在用） | `spec/decisions/0031-*.md` |
 | 管理员重置密码（会话代数） | `spec/decisions/0032-*.md` |
 | 对话记忆（每人最近几轮） | `spec/decisions/0033-*.md` |
+| 长期偏好归默认 agent | `spec/decisions/0034-*.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |

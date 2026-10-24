@@ -301,6 +301,14 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H74 | 每人最多 40 条、正文截断 400 字；「新话题」立即清空自己的记忆 | 契约 | `test_recent_and_cap`、`test_reset_topic_clears_memory` |
 | H75 | 规则层问答也入记忆；记忆读写失败不影响回答 | 韧性 | `test_ask_remembers_rule_answers` + try/except 路径 |
 
+## 验收标准（第二十四版：长期偏好，decisions/0034）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H76 | 「记住 …」转发给 `DEFAULT_AGENT` 的 bot（会话键 `deck:<成员>:memory`），指令里带成员姓名；deck 不落自己的偏好存储 | 契约 | `tests/test_preferences.py::test_remember_forwards_to_agent` |
+| H77 | 「我的偏好」只问这个成员的偏好；没配 `DEFAULT_AGENT` 或 agent 报错时，页面**如实说明**，不假装记住 | 韧性 | `test_no_default_agent_is_explained`、`test_agent_failure_does_not_break_page` |
+| H78 | 偏好确实进 agent 自己的记忆文件（`memories/USER.md`），跨会话可读回 | 集成 | NAS 上对 plato 说「记住」后检查 `USER.md`，再问「我的偏好」 |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -319,4 +327,5 @@ H55–H57 有直接证据（「两步一起办」的真实模型链路在部署�
 （「到点真的响」在 NAS 上等一个巡检间隔人工验一次）；个人令牌（0030）的
 H64–H66 有直接证据（页面上生成一枚、用手机快捷指令调一次即可确认）；「谁在用」
 （0031）的 H67–H69 有直接证据；重置密码（0032）的 H70–H72 有直接证据；对话记忆（0033）的 H73–H75 有直接证据
-（公网连着问两句、第二句用「它」验证一次）。
+（公网连着问两句、第二句用「它」验证一次）；长期偏好（0034）的 H76–H78 有直接证据
+（「记住」后查 plato 的 USER.md）。

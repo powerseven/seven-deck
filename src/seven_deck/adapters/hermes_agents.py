@@ -77,6 +77,14 @@ def allowed(agent: str) -> bool:
     return any(a["key"] == agent for a in agents())
 
 
+async def chat_once(agent: str, text: str, session_key: str) -> str:
+    """收完整段回答（内部仍走流式，只是不在中途吐给页面）。"""
+    parts: list[str] = []
+    async for piece in chat_stream(agent, text, session_key):
+        parts.append(piece)
+    return "".join(parts).strip()
+
+
 async def chat_stream(agent: str, text: str, session_key: str) -> AsyncIterator[str]:
     """按块吐回复文本。调用方负责把块转成 SSE 给浏览器。"""
     if not configured():

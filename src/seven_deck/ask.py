@@ -27,6 +27,7 @@ from .llm import enabled as llm_enabled
 from .mcp_tools import build_mcp_server
 from .probe import probe_health
 from . import chatlog, reminders
+from .adapters import hermes_agents
 from .registry import health_targets, load_services
 from .search import search_all
 from .snapshot import get_snapshot
@@ -129,6 +130,10 @@ def parse_intent(text: str) -> dict[str, Any]:
         return {"kind": "empty"}
 
     # 提醒（decisions/0029）：先认这两句，别让「提醒」掉进别的模式
+    if t in ("我的偏好", "你记得我什么", "我有什么偏好", "记不记得我"):
+        return {"kind": "preferences", "text": t}
+    if re.match(r"^(请|麻烦)?\s*(帮我)?\s*(记住|记一下|记下)", t) or "记住：" in t or "记住:" in t:
+        return {"kind": "remember", "text": t}
     if t in ("新话题", "清空对话", "重新开始", "忘掉刚才"):
         return {"kind": "reset_chat", "text": t}
     if t in ("我的提醒", "提醒列表", "有哪些提醒", "还有什么提醒"):
@@ -370,6 +375,7 @@ HELP = (
     "· 把 第2期 看到 40 分钟\n"
     "· 收藏 黑客帝国\n"
     "· 刚才改过什么\n"
+    "· 记住 我不吃香菜 / 我的偏好（长期偏好归默认 agent 管）\n"
     "· 新话题（清掉刚才的对话记忆）"
 )
 
@@ -495,7 +501,6 @@ async def ask_rules(
 
     if kind == "torrent_pause":
         from .adapters.qbittorrent import QBittorrentAdapter
-        from .config import settings
 
         adapter = QBittorrentAdapter(settings)
         # 允许用种子名的一部分来找
@@ -517,6 +522,43 @@ async def ask_rules(
         )
         reply = f"{'暂停' if intent['paused'] else '恢复'}种子《{row['name']}》\n状态：{result['before']['state']} → {result['after']['state']}\n\n确认要改吗？"
         return {"ok": True, "reply": reply, "pending": token}
+
+    if intent["kind"] in ("remember", "preferences"):
+        agent = settings.default_agent
+        if not agent or not hermes_agents.allowed(agent):
+            return {
+                "ok": True,
+                "reply": "还没有指定管长期偏好的 agent（`DEFAULT_AGENT`）。"
+                "先在 `.env` 里填一个 bot 名字（比如 plato），偏好就记在它自己的记忆里。",
+                "pending": None,
+            }
+        who = user_name or "用户"
+        try:
+            if intent["kind"] == "remember":
+                body = re.sub(
+                    r"^(请|麻烦)?\s*(帮我)?\s*(记住|记一下|记下)\s*[：:，,]?\s*", "", text
+                ).strip()
+                if not body:
+                    return {"ok": True, "reply": "记住什么？把要记的事说完整。", "pending": None}
+                hint = (
+                    f"这是家庭成员「{who}」的长期偏好。请用记忆工具写入，"
+                    f"条目里注明是「{who}」的偏好，不要覆盖或混入别人的。"
+                )
+                reply = await hermes_agents.chat_once(
+                    agent, f"{hint}\n{body}", f"deck:{who}:memory"
+                )
+                return {"ok": True, "reply": f"记下了（{agent}）：\n{reply[:400]}", "pending": None}
+            reply = await hermes_agents.chat_once(
+                agent,
+                f"只列成员「{who}」的长期偏好（来自你的 USER.md / MEMORY.md），一条一行；"
+                "没有就说没有。不要提别人的偏好。",
+                f"deck:{who}:memory",
+            )
+            return {"ok": True, "reply": reply[:800] or "它没回话。", "pending": None}
+        except hermes_agents.AgentError as exc:
+            return {"ok": True, "reply": f"记忆先放不下：{exc}", "pending": None}
+        except Exception as exc:  # noqa: BLE001 - agent 挂了也不能让页面卡住
+            return {"ok": True, "reply": f"记忆服务没回话（{type(exc).__name__}）", "pending": None}
 
     if intent["kind"] == "reset_chat":
         chatlog.clear(user_name)
