@@ -79,6 +79,7 @@ READ_TOOLS = {
     "recent_writes",
     "list_bookmarks",
     "list_reminders",
+    "search_downloads",
 }
 #: 本地数据的写（提醒）：会改东西但不破坏、也不碰外部服务（decisions/0029）
 LOCAL_WRITE_TOOLS = {"add_reminder"}
@@ -91,6 +92,7 @@ WRITE_TOOLS = {
     "edit_bookmark",
     "delete_bookmark",
     "sync_library_index",
+    "add_download",
 }
 
 

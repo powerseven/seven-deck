@@ -13,6 +13,7 @@ from .search import search_all
 from .snapshot import get_snapshot
 from . import bookmarks
 from . import reminders
+from .adapters import moviepilot_dl
 from . import summaries
 from . import users as users_mod
 from .writes import (
@@ -184,6 +185,22 @@ async def tool_set_torrent_paused(
 ) -> dict[str, Any]:
     try:
         return await set_torrent_paused(torrent_hash, paused, apply=apply, actor=actor)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_search_downloads(query: str, limit: int = 8, actor: str = "") -> dict[str, Any]:
+    """按片名搜站点资源（只读）。候选带序号，加下载要用序号。"""
+    try:
+        return await moviepilot_dl.search(query, actor=actor, limit=limit)
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_add_download(index: int, apply: bool = False, actor: str = "") -> dict[str, Any]:
+    """把第 index 个候选加入下载（默认只预览，apply=true 才真的加）。"""
+    try:
+        return await moviepilot_dl.add(int(index), actor=actor, apply=apply)
     except Exception as exc:  # noqa: BLE001
         return _failure(exc)
 
@@ -500,6 +517,30 @@ def build_mcp_server() -> MCPServer:
     )
     async def recent_writes(limit: int = 20) -> dict[str, Any]:
         return await tool_recent_writes(limit=limit)
+
+    @server.tool(
+        name="search_downloads",
+        title="搜片源",
+        description=(
+            "按片名搜索 MoviePilot 的站点资源（只读）。返回带序号的候选：标题、体积、"
+            "做种数、站点、分辨率、是否免费。用户想『找片、下载』时先用它。"
+        ),
+        annotations=READ_ONLY,
+    )
+    async def search_downloads_tool(query: str, limit: int = 8) -> dict[str, Any]:
+        return await tool_search_downloads(query, limit=limit)
+
+    @server.tool(
+        name="add_download",
+        title="加下载",
+        description=(
+            "把 search_downloads 返回的第 index 个候选加入下载。"
+            "**默认只预览**（会变成什么），确认后加 apply=true 才真的进下载器；每次写入留痕。"
+        ),
+        annotations=WRITE,
+    )
+    async def add_download_tool(index: int, apply: bool = False) -> dict[str, Any]:
+        return await tool_add_download(index, apply=apply)
 
     @server.tool(
         name="add_reminder",

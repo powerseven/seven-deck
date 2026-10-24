@@ -325,6 +325,14 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H83 | agent 失败/空回复自动退回 deck LLM，再不行退回规则；页面不空 | 韧性 | `test_agent_failure_falls_back_to_llm` |
 | H84 | `/api/ask` 的 `engine=auto|deck|agent` 可对比两条路，非法值按 auto；默认行为不变 | 契约 | `test_engine_deck_skips_agent` + 公网 A/B 实测 |
 
+## 验收标准（第二十七版：一句话找片，decisions/0038）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H85 | `search_downloads` 只读，候选带序号/体积/做种/站点/分辨率/免费，最多 8 条 | 契约 | `tests/test_moviepilot_dl.py::test_normalize_parses_size_and_resolution` |
+| H86 | `add_download` 默认只预览、不发请求；`apply=true` 才 POST 并写 `writes.log`；候选过期/越界明确报错 | 安全 | `test_add_preview_does_not_call_network`、`test_add_apply_posts_and_logs`、`test_expired_results_are_rejected` |
+| H87 | 带「下载/片源」的句子不走库内搜索、也不交给 agent；没绑 MoviePilot 凭据时说清怎么绑 | 契约 | 单测 + 公网实测（搜片列出候选，加下载出预览） |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -345,4 +353,4 @@ H64–H66 有直接证据（页面上生成一枚、用手机快捷指令调一�
 （0031）的 H67–H69 有直接证据；重置密码（0032）的 H70–H72 有直接证据；对话记忆（0033）的 H73–H75 有直接证据
 （公网连着问两句、第二句用「它」验证一次）；长期偏好（0034）的 H76–H78 有直接证据
 （「记住」后查 plato 的 USER.md）；Octop（0036）的 H79–H81 有直接证据；开放问题路由（0037）的 H82–H84
-有直接证据（公网同一问题两条路对比）。
+有直接证据（公网同一问题两条路对比）；一句话找片（0038）的 H85–H87 有直接证据。

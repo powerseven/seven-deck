@@ -48,7 +48,7 @@ COUNT_HINTS = re.compile(r"(多少|几部|几集|几个|几条|几首|一共|总
 #: 这些问题需要 deck 自己的数据/工具，agent 拿不到，必须留给 deck（decisions/0037）
 DATA_HINTS = re.compile(
     r"(多少|几部|几集|几个|几条|一共|总共|统计|进度|种子|在线|挂了|状态|空间|剩余|"
-    r"看过|标记|收藏|日志|改过|最近|上次|库里|简介|简报)"
+    r"看过|标记|收藏|日志|改过|最近|上次|库里|简介|简报|下载|片源|做种)"
 )
 
 PENDING_TTL = 600  # 10 分钟内可确认
@@ -226,6 +226,10 @@ def parse_intent(text: str) -> dict[str, Any]:
 
     # 读：搜索
     # 打头词触发（搜/找/查/有没有/有哪些…）；
+    # 「找一部 X 下载」不是库内搜索，交给带 search_downloads 的 LLM（decisions/0038）
+    if "下载" in t or "片源" in t:
+        return {"kind": "unknown", "text": t}
+
     m = re.search(r"(?:搜|搜索|找|查|有没有|有木有|看看有|有哪些|哪些)\s*(.+)", t)
     if m:
         query = re.sub(r"^(?:一下|下|一|个)\s*", "", m.group(1).strip())
@@ -391,6 +395,7 @@ HELP = (
     "· 把 第2期 看到 40 分钟\n"
     "· 收藏 黑客帝国\n"
     "· 刚才改过什么\n"
+    "· 找一部 4K 的星际穿越（列出片源；挑好后确认加入下载）\n"
     "· 记住 我不吃香菜 / 我的偏好（长期偏好归默认 agent 管）\n"
     "· 新话题（清掉刚才的对话记忆）"
 )
@@ -730,6 +735,11 @@ async def _apply_step(
 ) -> dict[str, Any]:
     """真的执行一步写操作（只在 confirm 里调用）。"""
     emby_user = (binding or {}).get("emby") or None
+    if tool == "add_download":
+        from . import mcp_tools
+
+        return await mcp_tools.tool_add_download(int(args.get("index") or 0), apply=True, actor=actor)
+
     if tool == "mark_emby_watched":
         return await mark_emby_watched(
             args["item_id"], args["watched"], apply=True,
@@ -745,6 +755,8 @@ async def _apply_step(
             args["item_id"], args["seconds"], apply=True,
             emby_user=emby_user, actor=actor, chain=chain, step=step,
         )
+    if tool == "add_download":
+        return f"把第 {args.get('index')} 个候选加入下载"
     if tool == "set_torrent_paused":
         return await set_torrent_paused(
             args["torrent_hash"], args["paused"], apply=True,
@@ -775,6 +787,8 @@ LLM_SYSTEM = """\
   不要为了凑格式硬做表，也不要编造数据填表。
 - 要改东西（标记已看、收藏、设进度、暂停种子）时，调用写工具后**只会拿到预览**。
   这时要告诉用户「会变成什么样」，并让用户在页面上点「确认执行」——你不能自己确认。
+- 用户说「找片 / 下载某部片」时：先调 search_downloads 列候选（带序号和体积/做种），
+  等用户挑；用户确认某一号后调 add_download（默认只预览，页面点确认才真的加）。
 - 用户说「X 分钟后 / 明天 8 点 提醒我…」时，先把相对时间换算成带 +08:00 的
   ISO 时间，再调 add_reminder；换算不出来（没说清时间）就直接问，别猜。
 - 一次最多调 3 个工具，别循环。要改好几样东西时，把写工具**一次都点出来**：
@@ -787,6 +801,7 @@ mark_emby_favorite / set_torrent_paused）。
 """
 
 WRITE_TOOLS = {
+    "add_download",
     "set_emby_progress",
     "mark_emby_watched",
     "mark_emby_favorite",
@@ -822,6 +837,8 @@ def _write_summary(tool: str, args: dict[str, Any], preview: dict[str, Any]) -> 
         return f"{'收藏' if args.get('favorite') else '取消收藏'}《{name}》"
     if tool == "set_emby_progress":
         return f"把《{name}》的播放位置设到 {float(args.get('position_sec', 0)):.0f} 秒"
+    if tool == "add_download":
+        return f"把第 {args.get('index')} 个候选加入下载"
     if tool == "set_torrent_paused":
         return f"{'暂停' if args.get('paused') else '恢复'}种子 {args.get('torrent_hash', '')[:12]}"
     return tool
@@ -837,6 +854,19 @@ async def _run_tool(
     只是页面上多传了「当前是谁」，让读的是他的进度、写的是他的账号。
     """
     from . import mcp_tools
+
+    if name == "add_download":
+        preview = await mcp_tools.tool_add_download(
+            int(args.get("index") or 0), apply=False, actor=actor
+        )
+        summary = f"加入下载：第 {args.get('index')} 个候选"
+        token = _store_pending(
+            [{"tool": name, "args": {"index": int(args.get("index") or 0)}, "summary": summary}],
+            summary, user=actor, binding=binding,
+        )
+        result = dict(preview)
+        result["note"] = "这只是预览。请用户在页面上点「确认执行」，才会真的加进下载器。"
+        return result, token
 
     if name in WRITE_TOOLS:
         forced = dict(args)
@@ -888,6 +918,11 @@ async def _run_tool(
             ),
             None,
         )
+    if name == "search_downloads":
+        return await mcp_tools.tool_search_downloads(
+            str(args.get("query", "")), limit=int(args.get("limit", 8) or 8), actor=actor
+        ), None
+
     if name == "add_reminder":
         return await mcp_tools.tool_add_reminder(
             str(args.get("text", "")), str(args.get("due", "")), actor=actor
