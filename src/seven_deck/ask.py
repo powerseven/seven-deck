@@ -228,7 +228,16 @@ def parse_intent(text: str) -> dict[str, Any]:
     # 打头词触发（搜/找/查/有没有/有哪些…）；
     # 「找一部 X 下载」不是库内搜索，交给带 search_downloads 的 LLM（decisions/0038）
     if "下载" in t or "片源" in t:
+        # 「下载第 3 个」这种挑候选的说法，直接走确定性预览，别让模型猜
+        pick = re.search(r"(?:下载|加|要|就)?\s*第\s*(\d+)\s*个", t)
+        if pick and ("下载" in t or "加" in t or t.strip().startswith(("第", "就"))):
+            return {"kind": "add_download", "index": int(pick.group(1))}
         return {"kind": "unknown", "text": t}
+
+    # 「第 3 个 / 就第 3 个」：上一条是找片结果时，直接出预览
+    m = re.fullmatch(r"\s*(?:就|要|选|下载|加)?\s*第\s*(\d+)\s*个\s*[。！!]?\s*", t)
+    if m:
+        return {"kind": "add_download", "index": int(m.group(1))}
 
     m = re.search(r"(?:搜|搜索|找|查|有没有|有木有|看看有|有哪些|哪些)\s*(.+)", t)
     if m:
@@ -618,6 +627,25 @@ async def ask_rules(
     if intent["kind"] == "reset_chat":
         chatlog.clear(user_name)
         return {"ok": True, "reply": "好，之前聊的我不记着了。想问什么？", "pending": None}
+
+    if intent["kind"] == "add_download":
+        from . import mcp_tools
+
+        try:
+            preview = await mcp_tools.tool_add_download(intent["index"], apply=False, actor=user_name)
+        except Exception as exc:  # noqa: BLE001 - 没有搜索缓存/没绑凭据都要说清楚
+            return {"ok": True, "reply": f"加不了：{exc}", "pending": None}
+        after = preview.get("after") or {}
+        summary = f"加入下载：{after.get('标题', '')}"
+        token = _store_pending(
+            [{"tool": "add_download", "args": {"index": intent["index"]}, "summary": summary}],
+            summary, user=user_name,
+        )
+        lines = [f"准备好了：{after.get('标题', '')}"]
+        lines.append(f"体积 {after.get('体积', '?')}｜站点 {after.get('站点', '?')}｜做种 {after.get('做种', '?')}")
+        lines.append("")
+        lines.append("确认要加进下载器吗？")
+        return {"ok": True, "reply": "\n".join(lines), "pending": token}
 
     if intent["kind"] == "remind":
         got = reminders.parse_when(text)

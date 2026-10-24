@@ -118,3 +118,19 @@ def test_count_question_is_not_treated_as_search():
 
     assert m.parse_intent("Emby 里现在一共多少部电影？")["kind"] == "unknown"
     assert m.parse_intent("找 黑客帝国")["kind"] == "search"
+
+
+def test_pick_number_is_deterministic_preview(monkeypatch):
+    """「第 4 个」直接出预览，不靠模型猜（decisions/0038）。"""
+    from seven_deck import ask as m
+
+    async def fake_add(index, apply=False, actor=""):
+        assert index == 4 and apply is False
+        return {"ok": True, "after": {"标题": "X", "体积": "29.5 GB", "站点": "馒头", "做种": 19}}
+
+    import seven_deck.mcp_tools as tools
+
+    monkeypatch.setattr(tools, "tool_add_download", fake_add)
+    out = asyncio.run(m.ask_rules("第 4 个", user_name="七七"))
+    assert out["pending"], "要给出确认令牌"
+    assert "29.5 GB" in out["reply"]
