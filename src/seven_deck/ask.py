@@ -42,6 +42,15 @@ from .writes import (
 
 log = logging.getLogger("seven_deck.ask")
 
+#: 统计问法：要走带工具的 LLM，不能当搜索，也不能交给没有数据的 agent
+COUNT_HINTS = re.compile(r"(多少|几部|几集|几个|几条|几首|一共|总共|统计|数量)")
+
+#: 这些问题需要 deck 自己的数据/工具，agent 拿不到，必须留给 deck（decisions/0037）
+DATA_HINTS = re.compile(
+    r"(多少|几部|几集|几个|几条|一共|总共|统计|进度|种子|在线|挂了|状态|空间|剩余|"
+    r"看过|标记|收藏|日志|改过|最近|上次|库里|简介|简报)"
+)
+
 PENDING_TTL = 600  # 10 分钟内可确认
 
 _pending: dict[str, dict[str, Any]] = {}
@@ -224,6 +233,10 @@ def parse_intent(text: str) -> dict[str, Any]:
         query = re.sub(r"(这本书|那本书|本书|这本|那本|这部电影|那部电影|这部|那部|的)$", "", query)
         return {"kind": "search", "query": query.strip("「」\"' 　")}
 
+    # 统计类（多少/几部/一共）不是搜索：交给带工具的 LLM 去数（decisions/0037）
+    if COUNT_HINTS.search(t):
+        return {"kind": "unknown", "text": t}
+
     # 没打头词但明显在问库里的内容（「赛博朋克风格的科幻电影」这种自然说法），
     # 也当搜索。写动词开头的不算——那些该让写意图或 LLM 接。
     if re.search(r"(电影|片子|片|剧|书|小说|有声|播客|专辑|漫画|音乐|番|纪录片)", t) and not re.match(
@@ -404,7 +417,7 @@ async def ask(
     else:
         result = None
         # 1) 开放问题先交给配置的 agent（decisions/0037）；失败一律往下退
-        if engine in ("auto", "agent") and settings.ask_agent:
+        if engine in ("auto", "agent") and settings.ask_agent and not DATA_HINTS.search(text):
             try:
                 result = await _ask_via_agent(text, user_name)
             except Exception as exc:  # noqa: BLE001 - agent 的任何毛病都不该卡住页面

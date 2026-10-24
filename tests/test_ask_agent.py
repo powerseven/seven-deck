@@ -89,3 +89,32 @@ class _NoTools:
 
     async def call_tool(self, name, args):  # pragma: no cover
         raise AssertionError("unexpected tool call")
+
+
+def test_data_questions_stay_with_deck(monkeypatch):
+    """「多少种子」这类问题 agent 看不到数据，必须留给带工具的 deck（0037）。"""
+    _feed(monkeypatch)
+    called = {"agent": False}
+
+    async def fake_stream(key, text, session_key):
+        called["agent"] = True
+        yield "不该用我"
+
+    async def fake_chat(messages, tools=None, timeout=90.0):
+        return {"choices": [{"message": {"role": "assistant", "content": "deck 数出来是 307"}}]}
+
+    monkeypatch.setattr(octop_chat, "chat_stream", fake_stream)
+    monkeypatch.setattr(ask_mod, "llm_enabled", lambda: True)
+    monkeypatch.setattr(ask_mod, "llm_chat", fake_chat)
+    monkeypatch.setattr(ask_mod, "build_mcp_server", lambda: _NoTools())
+
+    out = asyncio.run(ask_mod.ask("我们 NAS 上现在有多少个种子？", user_name="七七"))
+    assert called["agent"] is False
+    assert "307" in out["reply"]
+
+
+def test_count_question_is_not_treated_as_search():
+    from seven_deck import ask as m
+
+    assert m.parse_intent("Emby 里现在一共多少部电影？")["kind"] == "unknown"
+    assert m.parse_intent("找 黑客帝国")["kind"] == "search"
