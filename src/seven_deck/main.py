@@ -19,7 +19,7 @@ from . import users, vault, handoff as sso
 from . import bookmarks as bm
 from . import summaries as sums
 from . import watcher
-from .adapters import hermes_agents
+from .adapters import hermes_agents, octop_chat
 from .adapters.abs import AbsAdapter
 from .adapters.emby import EmbyAdapter
 from .ask import ask, confirm
@@ -799,7 +799,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         payload = await get_snapshot(force=bool(force), binding=binding_of(user))
         payload["user"] = user
         # 「问谁」下拉：网关配好了才有这些项（decisions/0023、0024）
-        payload["agents"] = hermes_agents.agents()
+        payload["agents"] = hermes_agents.agents() + await octop_chat.agents()
         return JSONResponse(payload)
 
     @app.get("/api/notifications")
@@ -846,11 +846,18 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         text = str(body.get("text") or "").strip()
         if not text:
             return JSONResponse({"error": "empty"}, status_code=400)
-        if not hermes_agents.configured():
-            return JSONResponse({"error": "agent_off"}, status_code=404)
-        agent = str(body.get("agent") or "").strip() or hermes_agents.agents()[0]["key"]
-        if not hermes_agents.allowed(agent):
-            return JSONResponse({"error": "unknown_agent"}, status_code=400)
+        agent = str(body.get("agent") or "").strip()
+        if agent.startswith("octop:"):
+            if not octop_chat.configured():
+                return JSONResponse({"error": "agent_off"}, status_code=404)
+            if not await octop_chat.allowed(agent):
+                return JSONResponse({"error": "unknown_agent"}, status_code=400)
+        else:
+            if not hermes_agents.configured():
+                return JSONResponse({"error": "agent_off"}, status_code=404)
+            agent = agent or hermes_agents.agents()[0]["key"]
+            if not hermes_agents.allowed(agent):
+                return JSONResponse({"error": "unknown_agent"}, status_code=400)
 
         who = user.get("id") or user.get("name") or "anon"
         session_key = f"deck:{who}:{agent}"
@@ -862,10 +869,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
             async def pump() -> None:
                 try:
-                    async for piece in hermes_agents.chat_stream(agent, text, session_key):
+                    source = octop_chat if agent.startswith("octop:") else hermes_agents
+                    async for piece in source.chat_stream(agent, text, session_key):
                         await queue.put(("t", piece))
                     await queue.put(("done", ""))
-                except hermes_agents.AgentError as exc:
+                except (hermes_agents.AgentError, octop_chat.OctopError) as exc:
                     await queue.put(("error", str(exc)))
                 except Exception as exc:  # noqa: BLE001 - 网络抖动也要让人看到一句话
                     await queue.put(("error", f"网关没回话（{type(exc).__name__}）"))

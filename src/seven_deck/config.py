@@ -84,6 +84,11 @@ class Settings:
         self.hermes_agents = os.getenv("HERMES_AGENTS", "")
         self.hermes_agent = os.getenv("HERMES_AGENT", "")
         self.hermes_agent_label = os.getenv("HERMES_AGENT_LABEL", "")
+        # Octop 专家对话（decisions/0036）：只读账号 + 它自己名下的专家
+        self.octop_url = _url("OCTOP_URL")
+        self.octop_user = os.getenv("OCTOP_USER", "")
+        self.octop_password = os.getenv("OCTOP_PASSWORD", "")
+
         # 长期偏好归这个 bot 管（它自己有 memories/ USER.md，decisions/0034）
         self.default_agent = os.getenv("DEFAULT_AGENT", "").strip()
         # Phase 3 语义搜的钥匙（decisions/0020）：管理员在 WeKnora 后台建的长令牌，
