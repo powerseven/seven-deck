@@ -106,3 +106,14 @@ def test_no_credential_is_explained(monkeypatch):
     monkeypatch.setattr(users, "list_users", lambda: [])
     with pytest.raises(Exception, match="绑定 MoviePilot"):
         moviepilot_dl._owner_uid("七七")
+
+
+def test_pick_number_flow_parses():
+    from seven_deck import ask as m
+
+    i = m.parse_intent("找一部 4K 的星际穿越")
+    assert i["kind"] == "download_search"
+    assert "星际穿越" in i["query"]
+    # 普通库内搜索不受影响
+    assert m.parse_intent("找 黑客帝国")["kind"] == "search"
+    assert m.parse_intent("下载第 3 个")["kind"] == "add_download"

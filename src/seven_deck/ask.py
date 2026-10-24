@@ -226,7 +226,18 @@ def parse_intent(text: str) -> dict[str, Any]:
 
     # 读：搜索
     # 打头词触发（搜/找/查/有没有/有哪些…）；
-    # 「找一部 X 下载」不是库内搜索，交给带 search_downloads 的 LLM（decisions/0038）
+    # 「找一部 4K 的 X / 来点片源」：找片源，不是库内搜索（decisions/0038）
+    if re.search(r"(4k|2160p|1080p|720p|remux|蓝光|高清|片源|资源|做种)", t, re.I) and re.search(
+        r"(找|搜|来|下|加)", t
+    ):
+        q = re.sub(
+            r"(帮我|请|找一部|找部|找一下|找|搜一下|搜|来一部|来|下载|加|一部|的|片源|资源|"
+            r"4k|2160p|1080p|720p|remux|蓝光|高清)",
+            " ", t, flags=re.I,
+        )
+        q = re.sub(r"\s+", " ", q).strip(" ，,。！!？?")
+        return {"kind": "download_search", "query": q or t}
+
     if "下载" in t or "片源" in t:
         # 「下载第 3 个」这种挑候选的说法，直接走确定性预览，别让模型猜
         pick = re.search(r"(?:下载|加|要|就)?\s*第\s*(\d+)\s*个", t)
@@ -628,6 +639,31 @@ async def ask_rules(
         chatlog.clear(user_name)
         return {"ok": True, "reply": "好，之前聊的我不记着了。想问什么？", "pending": None}
 
+    if intent["kind"] == "download_search":
+        from . import mcp_tools
+
+        try:
+            found = await mcp_tools.tool_search_downloads(intent["query"], limit=8, actor=user_name)
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": True, "reply": f"搜不了：{exc}", "pending": None}
+        if not found.get("ok"):
+            return {"ok": True, "reply": f"搜不了：{found.get('error') or '原因不明'}", "pending": None}
+        rows = found.get("candidates") or []
+        if not rows:
+            return {"ok": True, "reply": f"没搜到「{intent['query']}」的片源。换个名字试试。", "pending": None}
+        lines = [f"「{intent['query']}」找到 {len(rows)} 个片源：", ""]
+        lines.append("| # | 标题 | 体积 | 做种 | 站点 |")
+        lines.append("|---|---|---|---|---|")
+        for r in rows:
+            free = " · 免费" if r.get("free") else ""
+            lines.append(
+                f"| {r['index']} | {str(r['title'])[:46]} | {r['size_gb']} GB | "
+                f"{r['seeders']} | {r['site']}{free} |"
+            )
+        lines.append("")
+        lines.append("说「第 N 个」我就出一份预览，你在页面上点确认才会真的加。")
+        return {"ok": True, "reply": "\n".join(lines), "pending": None}
+
     if intent["kind"] == "add_download":
         from . import mcp_tools
 
@@ -635,6 +671,8 @@ async def ask_rules(
             preview = await mcp_tools.tool_add_download(intent["index"], apply=False, actor=user_name)
         except Exception as exc:  # noqa: BLE001 - 没有搜索缓存/没绑凭据都要说清楚
             return {"ok": True, "reply": f"加不了：{exc}", "pending": None}
+        if not preview.get("ok") or not preview.get("after"):
+            return {"ok": True, "reply": f"加不了：{preview.get('error') or '没有可用的候选'}", "pending": None}
         after = preview.get("after") or {}
         summary = f"加入下载：{after.get('标题', '')}"
         token = _store_pending(
