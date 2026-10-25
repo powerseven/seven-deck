@@ -171,15 +171,16 @@ def test_emby_audio_item_native_passthrough(emby_env, monkeypatch):
         ),
     )
     item = asyncio.run(emby_audio.audio_item("111554"))
-    assert "/Audio/111554/stream.flac" in item["tracks"][0]["url"]
-    # 实测坑：这版 Emby 头鉴权走不通（掉进转码 500），query 里带 key 才透传
+    # 实测坑：/Audio/* 要过 ffmpeg 且偶发 500；原文件端点 Download 才稳
+    assert "/Items/111554/Download" in item["tracks"][0]["url"]
     assert "api_key=emby-admin-key" in item["tracks"][0]["url"]
-    assert item["auth"] == {}  # 流请求不打任何鉴权头
+    assert item["auth"] == {}  # 静态端点：query 带 key 即可，不打转码头
     assert item["tracks"][0]["dur"] == 210.0
     assert item["can_sync"] is False
 
 
-def test_emby_audio_item_falls_back_to_universal(emby_env, monkeypatch):
+def test_emby_audio_item_container_is_irrelevant(emby_env, monkeypatch):
+    """不管容器是什么格式，都走原文件端点（实测 ffmpeg 路径不稳）。"""
     monkeypatch.setattr(
         emby_audio,
         "make_client",
@@ -199,7 +200,7 @@ def test_emby_audio_item_falls_back_to_universal(emby_env, monkeypatch):
         ),
     )
     item = asyncio.run(emby_audio.audio_item("222"))
-    assert "/universal" in item["tracks"][0]["url"]
+    assert "/Items/222/Download" in item["tracks"][0]["url"]
     assert "api_key=emby-admin-key" in item["tracks"][0]["url"]
     assert item["auth"] == {}
 
