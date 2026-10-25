@@ -333,6 +333,14 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H86 | `add_download` 默认只预览、不发请求；`apply=true` 才 POST 并写 `writes.log`；候选过期/越界明确报错 | 安全 | `test_add_preview_does_not_call_network`、`test_add_apply_posts_and_logs`、`test_expired_results_are_rejected` |
 | H87 | 带「下载/片源」的句子不走库内搜索、也不交给 agent；没绑 MoviePilot 凭据时说清怎么绑 | 契约 | 单测 + 公网实测（搜片列出候选，加下载出预览） |
 
+## 验收标准（第二十八版：页面内播放器，decisions/0039）
+
+| # | 陈述 | 证据层 | 取证方式 |
+|---|---|---|---|
+| H88 | `/api/player/{source}/{ref}` 出轨道表（序号、每轨起点、总长、继续卡同一个人的进度起点），`can_sync` 如实反映 `ABS_ROOT_API_KEY` | 契约 | `tests/test_player.py::test_abs_audio_item_builds_tracks_and_current` |
+| H89 | 音频流经 deck 代理：上游令牌不出后端（`api_key` 不进 URL、走 `X-Emby-Token` 头）；Range 照搬；未登录 401 | 安全 | `test_stream_forwards_range_and_copy_headers`、`test_emby_audio_item_native_passthrough` |
+| H90 | 进度只写回「继续卡那个人」；没配 key 就只听不记；Emby 音乐不写进度（与卡片口径一致） | 安全 | `test_abs_save_progress_uses_continue_user`、`test_abs_save_progress_needs_root_key`、`test_save_validation_and_dispatch` |
+
 ## 本期完成定义
 
 B1–B7、C1–C5、D1–D6、E1–E6、F1–F6、G1–G7 全部有直接证据；
@@ -353,4 +361,4 @@ H64–H66 有直接证据（页面上生成一枚、用手机快捷指令调一�
 （0031）的 H67–H69 有直接证据；重置密码（0032）的 H70–H72 有直接证据；对话记忆（0033）的 H73–H75 有直接证据
 （公网连着问两句、第二句用「它」验证一次）；长期偏好（0034）的 H76–H78 有直接证据
 （「记住」后查 plato 的 USER.md）；Octop（0036）的 H79–H81 有直接证据；开放问题路由（0037）的 H82–H84
-有直接证据（公网同一问题两条路对比）；一句话找片（0038）的 H85–H87 有直接证据。
+有直接证据（公网同一问题两条路对比）；一句话找片（0038）与页面内播放器（0039，H88–H90）各有直接证据（公网实测播一条）。

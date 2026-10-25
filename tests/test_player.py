@@ -1,0 +1,305 @@
+"""页面内播放器（decisions/0039）：适配层归一、glue 的门与转发、进度写回。
+
+全部用假客户端，不打真网（与 conftest 的 no_real_services 一致）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from seven_deck import player
+from seven_deck.adapters import abs as abs_audio
+from seven_deck.adapters import emby as emby_audio
+from seven_deck.config import settings
+
+
+class R:
+    def __init__(self, data, status=200):
+        self._d = data
+        self.status_code = status
+        self.headers = {}
+
+    def json(self):
+        return self._d
+
+
+class C:
+    """按 URL 子串路由的假 httpx 客户端（够 adapters 的用法就行）。"""
+
+    def __init__(self, routes):
+        self.routes = routes
+
+    async def get(self, url, headers=None, **kw):
+        for key, val in self.routes.items():
+            if key in url:
+                if isinstance(val, int):
+                    return R({}, val)
+                return R(val)
+        return R({}, 404)
+
+    async def patch(self, url, headers=None, json=None):
+        self.patched = (url, headers, json)
+        return R({}, 200)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+@pytest.fixture
+def abs_env(monkeypatch):
+    monkeypatch.setattr(settings, "abs_url", "http://abs.test")
+    monkeypatch.setattr(settings, "abs_key", "admin-key")
+    monkeypatch.setattr(settings, "abs_user", "u-continue")
+    monkeypatch.setattr(settings, "abs_root_key", "")
+
+
+@pytest.fixture
+def emby_env(monkeypatch):
+    monkeypatch.setattr(settings, "emby_url", "http://emby.test")
+    monkeypatch.setattr(settings, "emby_key", "emby-admin-key")
+    monkeypatch.setattr(settings, "emby_user", "u-emby")
+
+
+# ── ABS：轨道表、进度起点、写回 ────────────────────────────────────
+
+def test_abs_audio_item_builds_tracks_and_current(abs_env, monkeypatch):
+    monkeypatch.setattr(
+        abs_audio,
+        "make_client",
+        lambda st, **kw: C(
+            {
+                "/api/items/i-abc": {
+                    "media": {
+                        "metadata": {"title": "书"},
+                        "audioFiles": [
+                            {"ino": "11", "duration": 100.0},
+                            {"ino": "22", "duration": 250.0},
+                        ],
+                    }
+                },
+                "/api/users/": {
+                    "mediaProgress": [{"libraryItemId": "i-abc", "currentTime": 130.4}]
+                },
+            }
+        ),
+    )
+    item = asyncio.run(abs_audio.audio_item("i-abc"))
+    assert len(item["tracks"]) == 2
+    assert item["tracks"][0]["arr"] == 0.0
+    assert item["tracks"][1]["arr"] == 100.0  # 第二轨从第 100 秒起
+    assert item["total"] == 350.0
+    assert item["current_sec"] == 130.4  # 与继续卡同一个人的进度
+    assert item["can_sync"] is False  # 没配继续卡用户的 key，不能写
+    assert item["auth"]["Authorization"] == "Bearer admin-key"
+    # 协议字段不出适配器：外面看到的是中性名字 + 上游地址
+    assert set(item["tracks"][0].keys()) == {"index", "dur", "arr", "url"}
+
+
+def test_abs_audio_item_episode_uses_episode_path(abs_env, monkeypatch):
+    seen = {}
+
+    async def fake_get(self, url, headers=None, **kw):
+        seen["url"] = url
+        if "/episode/ep-1" in url:
+            return R({"media": {"audioFile": {"ino": "77", "duration": 600.0}}})
+        return R({}, 404)
+
+    fake_client = type(
+        "C2",
+        (C,),
+        {"get": fake_get},
+    )
+
+    monkeypatch.setattr(abs_audio, "make_client", lambda st, **kw: fake_client({}))
+    item = asyncio.run(abs_audio.audio_item("i-abc", "ep-1"))
+    assert "/api/items/i-abc/episode/ep-1" in seen["url"]
+    assert len(item["tracks"]) == 1 and item["tracks"][0]["dur"] == 600.0
+    assert item["current_sec"] == 0.0
+
+
+def test_abs_save_progress_needs_root_key(abs_env, monkeypatch):
+    async def boom(*a, **kw):
+        raise AssertionError("没 key 不该发请求")
+
+    svc = type("S", (), {"patch": boom, "__aenter__": None, "__aexit__": None})
+    assert asyncio.run(abs_audio.save_progress("i-abc", 10, 100)) is False
+
+
+def test_abs_save_progress_uses_continue_user(abs_env, monkeypatch):
+    c = C({})
+    c.patched = None
+
+    async def patch(self, url, headers=None, json=None):
+        self.patched = (url, headers, json)
+        return R({}, 200)
+
+    monkeypatch.setattr(settings, "abs_root_key", "root-key")
+    monkeypatch.setattr(abs_audio, "make_client", lambda st, **kw: c)
+    saved = asyncio.run(abs_audio.save_progress("i-abc", 22.0, 350.0))
+    assert saved is True
+    url, headers, body = c.patched
+    assert "/api/me/progress/i-abc" in url and "/episode/" not in url
+    assert "root-key" in headers["Authorization"]
+    assert abs(body["progress"] - 0.0629) < 0.001  # 22 / 350，写的是继续卡那个人
+
+
+# ── Emby：源地址与鉴权 ────────────────────────────────────────────
+
+def test_emby_audio_item_native_passthrough(emby_env, monkeypatch):
+    monkeypatch.setattr(
+        emby_audio,
+        "make_client",
+        lambda st, **kw: C(
+            {
+                "/Items": {
+                    "Items": [
+                        {
+                            "Id": "111554",
+                            "Name": "歌",
+                            "Container": "flac",
+                            "MediaSources": [{"Container": "flac"}],
+                            "RunTimeTicks": 2_100_000_000,  # 210 s
+                        }
+                    ]
+                }
+            }
+        ),
+    )
+    item = asyncio.run(emby_audio.audio_item("111554"))
+    assert item["tracks"][0]["url"].endswith("/Audio/111554/stream.flac")
+    assert "api_key" not in item["tracks"][0]["url"]  # 盐不进 URL
+    assert item["auth"] == {"X-Emby-Token": "emby-admin-key"}
+    assert item["tracks"][0]["dur"] == 210.0
+    assert item["can_sync"] is False
+
+
+def test_emby_audio_item_falls_back_to_universal(emby_env, monkeypatch):
+    monkeypatch.setattr(
+        emby_audio,
+        "make_client",
+        lambda st, **kw: C(
+            {
+                "/Items": {
+                    "Items": [
+                        {
+                            "Id": "222",
+                            "Name": "歌",
+                            "Container": "alac",
+                            "MediaSources": [{"Container": "alac"}],
+                        }
+                    ]
+                }
+            }
+        ),
+    )
+    item = asyncio.run(emby_audio.audio_item("222"))
+    assert "/universal" in item["tracks"][0]["url"]
+    assert "api_key" not in item["tracks"][0]["url"]
+
+
+# ── glue：resolve / stream / save ────────────────────────────────
+
+def test_resolve_rejects_bad_ids(monkeypatch):
+    monkeypatch.setattr(player.abs_audio, "audio_item", _fail)
+    out = asyncio.run(player.resolve("abs", "观念; DROP", ""))
+    assert out["ok"] is False
+    out = asyncio.run(player.resolve("nope", "i-abc", ""))
+    assert out["ok"] is False
+
+
+def _fail(*a, **kw):
+    raise AssertionError("校验挡住了就不该往上走")
+
+
+def test_resolve_passthrough_payload(monkeypatch):
+    async def fake(ref, episode_id=""):
+        return {"tracks": [{"index": 1, "dur": 100.0, "arr": 0.0, "url": "u"}],
+                "total": 100.0, "current_sec": 3.0, "can_sync": True}
+
+    monkeypatch.setattr(player.abs_audio, "audio_item", fake)
+    out = asyncio.run(player.resolve("abs", "i-abc", ""))
+    assert out["ok"] is True and out["can_sync"] is True
+
+
+class Upstream:
+    status_code = 206
+    headers = {
+        "Content-Type": "audio/mpeg",
+        "Content-Range": "bytes 0-99/100",
+        "Server": "upstream-only",
+    }
+
+    def __init__(self):
+        self.closed = False
+
+    async def aiter_raw(self):
+        yield b"x"
+
+    async def aclose(self):
+        self.closed = True
+
+
+class FakeClient:
+    def __init__(self):
+        self.got = None
+        self.up = None
+
+    def build_request(self, method, url, headers=None):
+        self.got = (method, url, headers)
+        return (method, url)
+
+    async def send(self, req, stream=True):
+        self.up = Upstream()
+        return self.up
+
+    async def aclose(self):
+        pass
+
+
+def test_stream_forwards_range_and_copy_headers(monkeypatch):
+    async def fake(ref, episode_id=""):
+        return {"tracks": [{"index": 1, "dur": 100.0, "arr": 0.0, "url": "http://up/f"}],
+                "auth": {"Authorization": "Bearer admin"},
+                "total": 100.0, "current_sec": 0.0, "can_sync": False}
+
+    fc = FakeClient()
+    monkeypatch.setattr(player.abs_audio, "audio_item", fake)
+    monkeypatch.setattr(player, "make_client", lambda st: fc)
+    resp = asyncio.run(player.stream("abs", "i-abc", 1, "bytes=0-99"))
+    assert resp.status_code == 206
+    assert "content-range" in resp.headers
+    assert "server" not in {k.lower() for k in resp.headers.keys()}
+    assert fc.got[2]["Range"] == "bytes=0-99"          # Range 照搬
+    assert fc.got[2]["Authorization"] == "Bearer admin"
+
+
+def test_stream_missing_track_is_404(monkeypatch):
+    async def fake(ref, episode_id=""):
+        return {"tracks": [], "auth": {}, "can_sync": False}
+
+    monkeypatch.setattr(player.abs_audio, "audio_item", fake)
+    resp = asyncio.run(player.stream("abs", "i-abc", 9, ""))
+    assert resp.status_code == 404
+
+
+def test_save_validation_and_dispatch(monkeypatch):
+    out = asyncio.run(player.save("emby", "i-abc", 5, 10))
+    assert out == {"ok": True, "saved": False}  # 音乐进度本来不记
+    out = asyncio.run(player.save("abs", "i-abc", -1, 10))
+    assert out["ok"] is False
+
+    calls = {}
+
+    async def fake_save(ref, pos, dur, ep=""):
+        calls["args"] = (ref, pos, dur, ep)
+        return True
+
+    monkeypatch.setattr(player.abs_audio, "save_progress", fake_save)
+    out = asyncio.run(player.save("abs", "i-abc", 30, 300, "ep-1"))
+    assert out["saved"] is True
+    assert calls["args"] == ("i-abc", 30.0, 300.0, "ep-1")

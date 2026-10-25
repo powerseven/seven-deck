@@ -56,6 +56,8 @@ class Settings:
         self.abs_public = _url("ABS_PUBLIC_URL") or self.abs_url
         self.abs_key = os.getenv("ABS_API_KEY", "")
         self.abs_user = os.getenv("ABS_USER_ID", "")
+        # 页面内播放器写进度用的密钥：必须属于「继续卡读的那个人」（0039）
+        self.abs_root_key = os.getenv("ABS_ROOT_API_KEY", "")
 
         self.qb_url = _url("QB_URL")
         self.qb_user = os.getenv("QB_USERNAME", "")

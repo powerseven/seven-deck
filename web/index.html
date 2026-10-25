@@ -225,6 +225,23 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 @media(max-width:980px){.split{grid-template-columns:1fr}.grid3{grid-template-columns:1fr 1fr}}
 @media(max-width:680px){.wrap{padding:0 15px 55px}.grid3{grid-template-columns:1fr}
   .hello h1{font-size:20px}}
+/* ── 页面内播放器（decisions/0039）──────────────────────────── */
+.rplay{position:absolute;right:7px;bottom:7px;width:30px;height:30px;border-radius:50%;
+  border:0;background:rgba(15,17,24,.85);color:#fff;cursor:pointer;display:grid;
+  place-items:center;font-size:12px;box-shadow:0 1px 6px rgba(0,0,0,.4);z-index:2}
+.rplay:hover{background:var(--acc,#6b7cff)}
+.rbar{position:fixed;left:0;right:0;bottom:0;z-index:70;display:none;gap:10px;
+  align-items:center;background:rgba(16,18,26,.97);border-top:1px solid var(--line);
+  padding:9px 14px calc(9px + env(safe-area-inset-bottom));backdrop-filter:blur(10px)}
+.rbar.on{display:flex;flex-wrap:wrap}
+.rbar .rb-btn{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
+  background:var(--panel);color:var(--tx);cursor:pointer;font-size:13px;display:grid;place-items:center}
+.rbar .rb-btn:hover{border-color:var(--acc,#6b7cff)}
+.rbar .rb-mid{flex:1;min-width:180px}
+.rbar .rbt{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rbar .rbs{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rbar input[type=range]{width:100%;margin:3px 0 1px;accent-color:var(--acc,#6b7cff)}
+.rbar .rb-times{display:flex;justify-content:space-between;font-size:10.5px;color:var(--tx3);font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -401,6 +418,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 </div>
 
 <div class="ov" id="bov" onclick="if(event.target===this)closeBind()">
+
   <div class="pal" style="width:min(560px,94vw)">
     <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
       <div style="display:flex;align-items:center;gap:10px">
@@ -413,6 +431,17 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
     <div style="padding:12px 16px 6px;max-height:calc(100vh - 250px);overflow-y:auto" id="bindList"></div>
     <div class="pal-foot"><span>密码不发给除本应用外的任何人</span><span>esc 关闭</span></div>
   </div>
+</div>
+
+<div class="rbar" id="rbar">
+  <button class="rb-btn" id="rb-play" title="播放/暂停">▶</button>
+  <div class="rb-mid">
+    <div class="rbt" id="rbt"></div>
+    <div class="rbs" id="rbs"></div>
+    <input type="range" id="rb-seek" min="0" max="1000" value="0" step="1">
+    <div class="rb-times"><span id="rb-cur">0:00</span><span id="rb-total">-:-</span></div>
+  </div>
+  <button class="rb-btn" id="rb-close" title="收起">✕</button>
 </div>
 
 <script>
@@ -492,9 +521,19 @@ function render(d){
     const img = x.image_url
       ? `<img src="${esc(x.image_url)}" loading="lazy" onerror="this.style.display='none';this.parentNode.querySelector('.fallback').style.display='grid'">`
       : '';
+    let play = '';
+    if (x.kind === 'audio' && x.raw_extra) {
+      const ref = x.source === 'abs' ? x.raw_extra.libraryItemId : x.raw_extra.id;
+      const ep = x.source === 'abs' && x.raw_extra.episodeId ? x.raw_extra.episodeId : '';
+      if (ref) play = `<button class="rplay" title="在页面上播放" data-src="${x.source}" data-ref="${esc(ref)}" data-ep="${esc(ep)}" data-t="${esc(x.title || '')}" data-s="${esc(x.subtitle || '')}" onclick="playerOpen(this)">▶</button>`;
+
+
+
+
+    }
     return `<a class="rc" href="${esc(x.deep_link)}" target="_blank" rel="noopener" title="${esc(x.deep_link)}">
-      <div class="rc-art"><span class="tag">${tag}</span>${img}
-        <span class="fallback" style="display:${x.image_url?'none':'grid'}">${esc(x.title.slice(0,2))}</span></div>
+      <div class="rc-art" style="position:relative"><span class="tag">${tag}</span>${img}
+        <span class="fallback" style="display:${x.image_url?'none':'grid'}">${esc(x.title.slice(0,2))}</span>${play}</div>
       <div class="rc-body">
         <div class="t">${esc(x.title)}</div>
         <div class="s">${esc(x.subtitle)}</div>
@@ -1346,6 +1385,124 @@ document.addEventListener('click', (ev) => {
 });
 setInterval(loadNotifs, 60000);
 loadNotifs();
+
+/* ── 页面内播放器（decisions/0039）──────────────────────────────
+   音频一律走 /api/player/...：deck 的会话 cookie 就是门，上游令牌
+   永远不出后端。有声书按轨连播；进度只对「能写回的源」上报。 */
+const AUD = new Audio();
+const PB = { tracks: [], ti: 0, total: 0, sync: false, src: '', ref: '', ep: '',
+  savedAt: 0, drag: false, pend: 0 };
+
+function rbPos(){ return (PB.tracks[PB.ti]?.arr || 0) + (AUD.currentTime || 0); }
+function rbFmt(s){
+  s = Math.max(0, Math.round(s));
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  const mm = `${m}:${String(x).padStart(2,'0')}`;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : mm;
+}
+function rbPaint(){
+  document.getElementById('rb-play').textContent = AUD.paused ? '▶' : '❚❚';
+}
+function rbOpen(title, sub){
+  document.getElementById('rbt').textContent = title || '播放';
+  document.getElementById('rbs').textContent = sub || '';
+  const bar = document.getElementById('rbar');
+  bar.classList.add('on');
+}
+function rbClose(){
+  AUD.pause(); AUD.removeAttribute('src'); AUD.load();
+  PB.tracks = []; PB.sync = false;
+  document.getElementById('rbar').classList.remove('on');
+}
+async function playerOpen(btn){
+  const src = btn.dataset.src, ref = btn.dataset.ref;
+  const ep = btn.dataset.ep || '';
+  rbOpen(btn.dataset.t, btn.dataset.s);
+  try{
+    const qs = ep ? `?episode=${encodeURIComponent(ep)}` : '';
+    const d = await (await fetch(`/api/player/${src}/${encodeURIComponent(ref)}${qs}`)).json();
+    if(!d.ok || !(d.tracks || []).length){
+      document.getElementById('rbs').textContent = d.error || '这个条目播不了';
+      return;
+    }
+    PB.tracks = d.tracks; PB.total = d.total || 0; PB.sync = !!d.can_sync;
+    PB.src = src; PB.ref = ref; PB.ep = ep;
+    document.getElementById('rb-total').textContent = fmtBarTime(d.total || 0);
+    let pos = d.current_sec || 0;
+    let i = PB.tracks.findIndex((t, n) => pos >= (t.arr || 0) && pos < (t.arr || 0) + (t.dur || 0) + 1);
+    if (i < 0) i = pos > 0 ? PB.tracks.length - 1 : 0;
+    rbPlay(i, Math.max(0, pos - (PB.tracks[i].arr || 0)));
+  }catch(e){
+    document.getElementById('rbs').textContent = '取不到播放信息（稍后再试）';
+  }
+}
+function fmtBarTime(s){
+  s = Math.round(s || 0);
+  const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  const mm = `${m}:${String(x).padStart(2,'0')}`;
+  return h ? `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}` : mm;
+}
+function rbPlay(i, offset){
+  if (!PB.tracks[i]) { rbClose(); return; }
+  PB.ti = i;
+  const t = PB.tracks[i];
+  AUD.src = `/api/player/${PB.src}/${encodeURIComponent(PB.ref)}/${t.index}`;
+  PB.pend = offset || 0;
+  AUD.load();
+  AUD.play().catch(() => {});
+  rbPaint();
+}
+AUD.addEventListener('loadedmetadata', () => {
+  if (PB.pend > 0) { try { AUD.currentTime = Math.min(PB.pend, (AUD.duration || 1e9)) ; } catch(e){} }
+  PB.pend = 0;
+});
+AUD.addEventListener('timeupdate', () => {
+  const pos = rbPos(), t = PB.tracks[PB.ti];
+  const el = document.getElementById('rb-seek');
+  if (!PB.drag && PB.total > 0) el.value = Math.round(pos / PB.total * 1000);
+  document.getElementById('rb-cur').textContent = fmtBarTime(pos);
+  if (t && t.dur) document.getElementById('rb-total').textContent = fmtBarTime(PB.total);
+  if (PB.sync && Date.now() - PB.savedAt > 20000) { PB.savedAt = Date.now(); rbSave(); }
+});
+AUD.addEventListener('ended', () => {
+  if (PB.ti < PB.tracks.length - 1) rbPlay(PB.ti + 1, 0);
+  else { if (PB.sync) rbSave(PB.total); rbPaint(); }
+});
+AUD.addEventListener('pause', () => { if (PB.sync) rbSave(); rbPaint(); });
+async function rbSave(finalPos){
+  if (PB.src !== 'abs' || !PB.sync) return;
+  const body = JSON.stringify({
+    position: Math.round(finalPos ?? rbPos()), duration: Math.round(PB.total || 0),
+    episode: PB.ep
+  });
+  try {
+    await fetch(`/api/player/${PB.src}/${encodeURIComponent(PB.ref)}/progress`,
+      { method: 'POST', headers: {'Content-Type':'application/json'}, body });
+  } catch(e){}
+}
+window.addEventListener('pagehide', () => {
+  if (PB.sync && !AUD.paused && PB.ref) {
+    const body = JSON.stringify({ position: Math.round(rbPos()), duration: Math.round(PB.total||0), episode: PB.ep });
+    try { navigator.sendBeacon(`/api/player/${PB.src}/${encodeURIComponent(PB.ref)}/progress`,
+      new Blob([body], {type: 'application/json'})); } catch(e){}
+  }
+});
+(document.getElementById('rb-play')).onclick = () => {
+  if (AUD.paused) AUD.play().catch(()=>{}); else AUD.pause();
+  rbPaint();
+};
+(document.getElementById('rb-close')).onclick = rbClose;
+const rbSeek = document.getElementById('rb-seek');
+rbSeek.addEventListener('input', () => { PB.drag = true; });
+rbSeek.addEventListener('change', () => {
+  PB.drag = false;
+  const absTor = Number(rbSeek.value) / 1000 * PB.total;
+  let i = PB.tracks.findIndex((t) => absTor >= (t.arr || 0) && absTor < (t.arr || 0) + (t.dur || 0) + 1);
+  if (i < 0) i = PB.tracks.length - 1;
+  if (i === PB.ti) { try { AUD.currentTime = absTor - (PB.tracks[i].arr || 0); } catch(e){} }
+  else rbPlay(i, absTor - (PB.tracks[i].arr || 0));
+  document.getElementById('rb-cur').textContent = fmtBarTime(absTor);
+});
 </script>
 <div class="notif" id="notifPanel" hidden></div>
 </body>

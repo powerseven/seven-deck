@@ -10,6 +10,12 @@ TICKS = 10_000_000.0  # Emby 用 100ns 计时
 TYPE_LABEL = {"Movie": "电影", "Episode": "剧集", "Audio": "音乐", "MusicVideo": "MV"}
 
 
+def _settings():
+    from ..config import settings
+
+    return settings
+
+
 def normalize(item: dict, base: str) -> ResumeItem:
     """把 Emby 条目统一成 ResumeItem。纯函数，便于单测。"""
     typ = item.get("Type") or ""
@@ -486,3 +492,55 @@ async def get_server_id(st: object) -> str:
     except Exception:  # noqa: BLE001 - 拿不到就空着，下次再补
         return ""
     return ""
+
+
+# ── 页面内播放器（decisions/0039）────────────────────────────────────
+
+_BROWSER_OK = {"flac", "mp3", "m4a", "aac", "wav", "m4b"}
+
+
+async def audio_item(item_id: str) -> dict | None:
+    """一首音乐的可播信息（decisions/0039）。
+
+    有原格式且浏览器能放就走原样透传 `/Audio/{id}/stream.{container}`
+    （实测整文件 200、无 Range）；不认识的格式退到 `/Audio/{id}/universal`
+    的 aac 转码流（实测 200 audio/mp4）。`api_key` 不进 URL——鉴权头由
+    转发层带着打上游，浏览器永远只见 deck 自己的地址。
+
+    进度不写回：Emby 对音乐的进度本来就是恒 0（recon/emby.md 坑 5），
+    继续卡也不给音乐出秒级进度，两边说法一致。
+    """
+    st = _settings()
+    if not (st.emby_url and st.emby_key and st.emby_user):
+        return None
+    headers = {"X-Emby-Token": st.emby_key}
+    async with make_client(st) as client:
+        r = await get_retry(
+            client,
+            f"{st.emby_url}/Users/{st.emby_user}/Items",
+            headers=headers,
+            params={"Ids": item_id, "Fields": "MediaSources"},
+        )
+        if r.status_code != 200:
+            return None
+        items = (r.json() or {}).get("Items") or []
+        if not items:
+            return None
+        it = items[0]
+        src = (it.get("MediaSources") or [{}])[0]
+        container = str(src.get("Container") or it.get("Container") or "").split(",")[0].strip().lower()
+        dur = (it.get("RunTimeTicks") or 0) / TICKS
+        if container in _BROWSER_OK:
+            url = f"{st.emby_url}/Audio/{item_id}/stream.{container}"
+        else:
+            url = (
+                f"{st.emby_url}/Audio/{item_id}/universal"
+                f"?UserId={st.emby_user}&DeviceId=seven-deck&AudioCodec=aac"
+            )
+    return {
+        "tracks": [{"index": 1, "dur": round(dur, 1) if dur else None, "arr": 0.0, "url": url}],
+        "total": round(dur, 1) if dur else None,
+        "current_sec": None,
+        "can_sync": False,
+        "auth": headers,
+    }

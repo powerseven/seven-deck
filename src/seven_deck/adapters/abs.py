@@ -51,7 +51,11 @@ def normalize(progress: dict, detail: dict | None, base: str) -> ResumeItem:
         duration_sec=round(float(duration), 1) if duration else None,
         deep_link=f"{base}/audiobookshelf/item/{item_id}",
         is_finished=bool(progress.get("isFinished")),
-        raw_extra={"libraryItemId": item_id, "mediaItemType": progress.get("mediaItemType")},
+        raw_extra={
+            "libraryItemId": item_id,
+            "mediaItemType": progress.get("mediaItemType"),
+            "episodeId": progress.get("episodeId"),
+        },
     )
 
 
@@ -81,6 +85,101 @@ def search_hit(hit: dict, kind: str, base: str) -> SearchHit | None:
         id=str(item_id),
         image_url=f"{base}/api/items/{item_id}/cover?width=300",  # 实测免鉴权 200
     )
+
+
+# ── 页面内播放器（decisions/0039）────────────────────────────────────
+# 这里只出「内部统一格式」：轨道用序号指代，上游协议字段（audioFiles/ino
+# 等）不出本文件；代理转发用的上游地址与鉴权头也在这里拼好。
+
+
+def _settings():
+    from ..config import settings
+
+    return settings
+
+
+async def audio_item(item_id: str, episode_id: str = "") -> dict | None:
+    """一本有声书 / 一集播客的可播信息。
+
+    `tracks[i]` 按书内顺序编号（1..n），`arr[i]` 是该轨在全书的起点秒；
+    `current_sec` 取「继续卡读的那个人」（st.abs_user）的进度；没有配置
+    其本人的播放密钥（ABS_ROOT_API_KEY）时 `can_sync` 为 False——
+    进度只在本页跳，不写回（写回去才是错的，见 decisions/0039）。
+    """
+    st = _settings()
+    if not (st.abs_url and st.abs_key and item_id):
+        return None
+    headers = {"Authorization": f"Bearer {st.abs_key}"}
+    path = f"/api/items/{item_id}/episode/{episode_id}" if episode_id else f"/api/items/{item_id}"
+    async with make_client(st) as client:
+        detail = await get_retry(client, f"{st.abs_url}{path}", headers=headers)
+        if detail.status_code != 200:
+            return None
+        media = (detail.json() or {}).get("media") or {}
+        if episode_id:
+            single = media.get("audioFile")
+            files = [single] if single else []
+        else:
+            files = media.get("audioFiles") or []
+        tracks, arr, cur = [], 0.0, 0.0
+        for n, f in enumerate(files, 1):
+            dur = float(f.get("duration") or 0)
+            tracks.append(
+                {
+                    "index": n,
+                    "dur": round(dur, 1) if dur else None,
+                    "arr": round(arr, 1),
+                    "url": f"{st.abs_url}/api/items/{item_id}/file/{f.get('ino')}",
+                }
+            )
+            arr += dur
+        if not episode_id and tracks:
+            user = await get_retry(client, f"{st.abs_url}/api/users/{st.abs_user}", headers=headers)
+            if user.status_code == 200:
+                for p in user.json().get("mediaProgress") or []:
+                    if p.get("libraryItemId") == item_id:
+                        cur = float(p.get("currentTime") or 0)
+                        break
+    if not tracks:
+        return None
+    total = round(arr, 1) or None
+    return {
+        "tracks": tracks,
+        "total": total,
+        "current_sec": round(cur, 1) if cur else 0.0,
+        "can_sync": bool(st.abs_root_key),
+        "auth": headers,
+    }
+
+
+async def save_progress(
+    item_id: str, position_sec: float, duration_sec: float, episode_id: str = ""
+) -> bool:
+    """把播放进度写回「继续卡读的那个人」。
+
+    关键的坑：适配器管理员 key 的主人是 tinyseven，`/api/me/*` 只能写
+    key 主人的进度（recon 实测），所以这里必须用继续卡用户自己的 key。
+    没配就如实返回 False——宁可不记，不能记到别人头上。
+    """
+    st = _settings()
+    if not (st.abs_url and st.abs_root_key and item_id):
+        return False
+    tail = f"/{episode_id}" if episode_id else ""
+    ratio = position_sec / duration_sec if duration_sec > 0 else 0.0
+    try:
+        async with make_client(st) as client:
+            r = await client.patch(
+                f"{st.abs_url}/api/me/progress/{item_id}{tail}",
+                headers={"Authorization": f"Bearer {st.abs_root_key}"},
+                json={
+                    "currentTime": round(float(position_sec), 1),
+                    "duration": round(float(duration_sec), 1),
+                    "progress": round(min(1.0, max(0.0, ratio)), 4),
+                },
+            )
+            return r.status_code in (200, 201)
+    except Exception:  # noqa: BLE001 - 进度写不回去不该影响播放
+        return False
 
 
 class AbsAdapter(Adapter):

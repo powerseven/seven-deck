@@ -26,6 +26,7 @@ from .ask import ask, confirm
 from .config import ROOT, settings
 from .mcp_http import McpHttpMiddleware
 from .mcp_tools import build_mcp_server
+from . import player
 from .probe import probe_health
 from .registry import health_targets
 from .snapshot import get_snapshot
@@ -826,6 +827,49 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return _denied_user()
         watcher.mark_read(who)
         return JSONResponse({"ok": True})
+
+    # ── 页面内播放器（decisions/0039）────────────────────────────────
+
+    @app.get("/api/player/{source}/{ref}")
+    async def api_player_resolve(source: str, ref: str, request: Request) -> JSONResponse:
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        return JSONResponse(
+            await player.resolve(source, ref, request.query_params.get("episode", ""))
+        )
+
+    @app.get("/api/player/{source}/{ref}/{index}")
+    async def api_player_audio(
+        source: str, ref: str, index: int, request: Request
+    ) -> Response:
+        """音频字节流：浏览器带 deck cookie 来，上游令牌只活在服务端。"""
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        return await player.stream(
+            source, ref, int(index), request.headers.get("range", "")
+        )
+
+    @app.post("/api/player/{source}/{ref}/progress")
+    async def api_player_progress(source: str, ref: str, request: Request) -> JSONResponse:
+        """播放进度上报；写不回也要说话，别让页面白等。"""
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        return JSONResponse(
+            await player.save(
+                source,
+                ref,
+                body.get("position") or 0.0,
+                body.get("duration") or 0.0,
+                str(body.get("episode") or ""),
+            )
+        )
 
     @app.post("/api/agents/chat")
     async def api_agents_chat(request: Request) -> StreamingResponse:

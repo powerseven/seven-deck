@@ -1,0 +1,121 @@
+"""页面内播放器（decisions/0039）。
+
+分层很清楚：
+
+- 「这个条目能怎么播」由适配器给（`adapters/abs.py` / `adapters/emby.py`
+  的 `audio_item`，服务端协议字段不出适配器）；
+- 这里只做胶水：登录门、把 `/api/player/...` 的请求转发成上游字节流
+  （Range 原样搬）、把页面上报的进度交给适配器的 `save_progress`。
+
+音频元素带 deck 会话 cookie 来取 `/api/player/...`，上游令牌永远不出
+后端——这是「取数地址和输出地址分开」在播放上的样子。
+
+不做过的东西也写在头上：不做删除、不做转码（上游给什么转什么）、
+音乐进度不写回（Emby 本来就不给音乐记进度）。
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from starlette.background import BackgroundTask
+from starlette.responses import Response, StreamingResponse
+
+from .adapters import abs as abs_audio
+from .adapters import emby as emby_audio
+from .adapters.base import make_client
+from .config import settings
+
+_ONLY_ID = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+
+# 从上游响应搬给浏览器的头；其余（server、date…）不搬
+_COPY = {"content-type", "content-length", "content-range", "accept-ranges", "etag"}
+
+
+def _clean(source: str, ref: str, episode_id: str = "") -> bool:
+    """条目 id 只允许字母数字和横线——喂上上游前把关。"""
+    return (
+        source in ("abs", "emby")
+        and bool(_ONLY_ID.match(ref or ""))
+        and (not episode_id or bool(_ONLY_ID.match(episode_id)))
+    )
+
+
+async def resolve(source: str, ref: str, episode_id: str = "") -> dict[str, Any]:
+    """给前端-playlist：轨道表、起点、能不能记进度。"""
+    if not _clean(source, ref, episode_id):
+        return {"ok": False, "error": "来源或条目不对"}
+    if source == "abs":
+        item = await abs_audio.audio_item(ref, episode_id)
+    else:
+        item = await emby_audio.audio_item(ref)
+    if not item:
+        return {"ok": False, "error": "这个条目没找到，或服务没配好"}
+    item["ok"] = True
+    return item
+
+
+async def stream(source: str, ref: str, index: int, range_header: str) -> Response:
+    """把上游音频字节流原样交给浏览器（Range 照搬，转码与否听上游的）。"""
+    if not _clean(source, ref):
+        return Response("来源或条目不对", status_code=400)
+    if source == "abs":
+        item = await abs_audio.audio_item(ref)
+    else:
+        item = await emby_audio.audio_item(ref)
+    track = next((t for t in (item or {}).get("tracks") or [] if t.get("index") == index), None)
+    if not track or not track.get("url"):
+        return Response("没有这一轨", status_code=404)
+
+    up_headers = dict((item or {}).get("auth") or {})
+    if range_header:
+        up_headers["Range"] = range_header
+
+    client = make_client(settings)
+    try:
+        req = client.build_request("GET", track["url"], headers=up_headers)
+        up = await client.send(req, stream=True)
+    except Exception:  # noqa: BLE001 - 上游抖动就这一首不可用，不拖垮页面
+        await client.aclose()
+        return Response("上游取流失败", status_code=502)
+
+    out = {k: v for k, v in up.headers.items() if k.lower() in _COPY}
+    if "content-type" not in out:
+        out["content-type"] = "application/octet-stream"
+
+    async def _teardown() -> None:
+        await up.aclose()
+        await client.aclose()
+
+    return StreamingResponse(
+        up.aiter_raw(),
+        status_code=up.status_code,
+        headers=out,
+        background=BackgroundTask(_teardown),
+    )
+
+
+async def save(
+    source: str, ref: str, position: float, duration: float, episode_id: str = ""
+) -> dict[str, Any]:
+    """页面上报进度；只信自己人（登录门在路由上）。"""
+    if not _clean(source, ref, episode_id):
+        return {"ok": False, "error": "来源或条目不对"}
+    try:
+        position = float(position)
+        duration = float(duration or 0)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "进度参数不对"}
+    if position < 0 or duration < 0 or position > duration + 5.0:
+        return {"ok": False, "error": "进度参数不对"}
+    if source != "abs":
+        return {"ok": True, "saved": False}  # Emby 音乐：Dispositions 本来就不记
+    done = await abs_audio.save_progress(ref, position, duration, episode_id)
+    if done:
+        return {"ok": True, "saved": True}
+    return {
+        "ok": True,
+        "saved": False,
+        "note": "进度没写回：还差「继续卡用户」自己的播放密钥（ABS_ROOT_API_KEY）",
+    }
