@@ -18,8 +18,9 @@
    - 浏览器只带 deck 的会话 cookie；ABS/Emby 的令牌**不出后端**；
    - ABS：`GET /api/items/{id}/file/{ino}`（实测带 Range 206）；
    - Emby：原格式透传 `stream.{container}`，浏览器放不了的格式退到
-     `universal?AudioCodec=aac`（实测 200）。**`api_key` 不进 URL**，
-     由转发层带 `X-Emby-Token` 打上游；
+     `universal?AudioCodec=aac`（实测 200）。实测坑：这版 Emby 的流端点
+     收头鉴权会掉进 ffmpeg 转码然后 500，**query 里必须带 `api_key`
+     才走透传**——key 只出现在 deck→Emby 的内网一跳；
    - Range 头原样搬，白名单里的响应头照搬，其余不搬。
 3. **进度写回有身份问题，先说透再说做**：
    - 继续卡读的是 `ABS_USER_ID`（root）的进度；
@@ -50,6 +51,8 @@
 - **复用 MoviePilot 的 AI 智能助手来播**：它的 agent 是自主执行，
   绕开「预览→确认」与 writes.log（0008）；这里是纯播放（只读），
   用确定性转发，不引入自主代理。
+- **Emby 音频走纯头鉴权**：实测返回「Error starting ffmpeg」500，
+  query 带 key 才 200——库里传播这条实测事实后就地采用。
 - **自建一份「听过哪里」存储**：继续卡的数据源是 ABS 自身，
   deck 存第二份必然分叉（听过一半在手机 ABS 上听完了，deck 会瞎报）。
 

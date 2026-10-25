@@ -531,11 +531,15 @@ async def audio_item(item_id: str) -> dict | None:
         container = str(src.get("Container") or it.get("Container") or "").split(",")[0].strip().lower()
         dur = (it.get("RunTimeTicks") or 0) / TICKS
         if container in _BROWSER_OK:
-            url = f"{st.emby_url}/Audio/{item_id}/stream.{container}"
+            # 实测：这版 Emby 的 /Audio/{id}/stream.{container} 收头鉴权会掉进
+            # ffmpeg 转码然后 500；query 里带 api_key 才走原样透传。
+            # key 只出现在 deck→Emby 的内网一跳，浏览器只跟 deck 说话。
+            url = f"{st.emby_url}/Audio/{item_id}/stream.{container}?api_key={st.emby_key}"
         else:
             url = (
                 f"{st.emby_url}/Audio/{item_id}/universal"
                 f"?UserId={st.emby_user}&DeviceId=seven-deck&AudioCodec=aac"
+                f"&api_key={st.emby_key}"
             )
     return {
         "tracks": [{"index": 1, "dur": round(dur, 1) if dur else None, "arr": 0.0, "url": url}],
