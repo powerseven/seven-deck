@@ -168,7 +168,7 @@ def _reply_open(target: str) -> dict[str, Any]:
             "kind": "open",
             "reply": (
                 f"[打开 {hit['name']}]({link})\n\n"
-                f"⏱ 10 秒后这条回复会自动打开 {hit['url']} —— 要扫码 / 验证码就先点「停住」，"
+                f"⏱ 5 秒后这条回复会自动打开 {hit['url']} —— 要扫码 / 验证码就先点「停住」，"
                 "着急点链接立即开。"
             ),
             "pending": None,

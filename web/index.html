@@ -609,7 +609,7 @@ function card(s){
   const cls = s.group === '外网' ? 'sc ext' : 'sc';
   const dot = (s.up === null || s.up === undefined)
     ? '' : `<span class="dot ${s.up ? '' : 'down'}"></span>`;
-  // 外网链接走启动页（decisions/0047）：倒数 10 秒自动打开，可停住
+  // 外网链接走启动页（decisions/0047）：倒数 5 秒自动打开，可停住
   const href = s.group === '外网' ? `/go?url=${encodeURIComponent(s.url)}&name=${encodeURIComponent(s.name || '')}` : s.url;
   return `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(s.url)}">
     <div class="lg" style="background:${esc(s.color)}">${esc(s.mono)}</div>
@@ -823,7 +823,7 @@ function mdToHtml(src){
   return out.join('\n');
 }
 
-/* ── 自动打开（0047 勘误2）：回复带启动页链接时，页面倒数 10 秒自己开窗 ── */
+/* ── 自动打开（0047 勘误2）：回复带启动页链接时，页面倒数 5 秒自己开窗 ── */
 let AUTOGO = null;
 function autogoStop(){
   if (AUTOGO){ clearInterval(AUTOGO.iv); AUTOGO.tip.remove(); AUTOGO = null; }
@@ -836,7 +836,7 @@ function autoGo(reply, bubble){
   try{ target = new URLSearchParams(m[1].split('?')[1]).get('url') || ''; }
   catch(e){ return false; }
   if (!/^https?:\/\//.test(target)) return false;
-  let n = 10;
+  let n = 5;
   const tip = document.createElement('div');
   tip.className = 'autogo';
   const paint = () => {

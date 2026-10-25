@@ -69,7 +69,7 @@ def test_go_sec_param_clamps():
     c = client()
     assert 'id="n">1<' in c.get("/go", params={"url": "https://a.com/", "sec": 0}).text
     assert 'id="n">60<' in c.get("/go", params={"url": "https://a.com/", "sec": 999}).text
-    assert 'id="n">10<' in c.get("/go", params={"url": "https://a.com/"}).text
+    assert 'id="n">5<' in c.get("/go", params={"url": "https://a.com/"}).text
 
 
 def test_open_reply_mentions_autogo(monkeypatch):
@@ -79,4 +79,4 @@ def test_open_reply_mentions_autogo(monkeypatch):
     monkeypatch.setattr(bm, "builtin", lambda: [
         {"name": "Kimi", "url": "https://www.kimi.com/", "desc": ""}])
     out = m._reply_open("Kimi")
-    assert "10 秒" in out["reply"] and "停住" in out["reply"]
+    assert "5 秒" in out["reply"] and "停住" in out["reply"]

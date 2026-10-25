@@ -177,11 +177,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     # SW 要 no-cache（否则浏览器按启发式缓存，改了 sw.js 不生效）
     @app.get("/go")
     async def go_page(
-        request: Request, url: str = Query(""), name: str = Query(""), sec: int = Query(10)
+        request: Request, url: str = Query(""), name: str = Query(""), sec: int = Query(5)
     ) -> object:
         """外链启动页（decisions/0047）：倒数自动打开目标站，可停住、可立即去。
 
-        外网收藏 / 外网服务全走这里——人先看到「要开去哪儿」，再数 10 秒；
+        外网收藏 / 外网服务全走这里——人先看到「要开去哪儿」，再数 5 秒；
         AI 打开外站也同人一样给这页（倒计时是给扫码登录等动作留时间的）。
         `sec=1..60` 定倒计时长度（页内自动打开走 sec=1 的快版，不双重倒数）。
         只跳 http(s) 外部域名；内网地址 / 纯 IP / 非网页 scheme 一律拒绝。
@@ -209,7 +209,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         try:
             _sec = int(sec)
         except (TypeError, ValueError):
-            _sec = 10
+            _sec = 5
         secs = min(60, max(1, _sec))
         shown = (name or host).strip() or host
         return HTMLResponse(
