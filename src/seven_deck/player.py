@@ -153,3 +153,40 @@ async def lyrics(source: str, ref: str) -> dict[str, Any]:
     if not g:
         return {"ok": True, "lines": []}
     return {"ok": True, "lines": parse_lrc(g.get("lrc") or "")}
+
+
+async def spot_save(body: dict[str, Any]) -> dict[str, Any]:
+    """把播放位置写进 deck 自己的续播快照（decisions/0044）。
+
+    这里只记账，不碰外部（ABS 的写回走 save()，Emby 不写）。参数
+    不对也会说话，别让页面白猜。
+    """
+    from . import resumes
+
+    src = str(body.get("src") or "")
+    ref = str(body.get("ref") or "")
+    if not _clean(src, ref, str(body.get("ep") or "")):
+        return {"ok": False, "error": "来源或条目不对"}
+    try:
+        pos = float(body.get("position") or 0)
+        dur = float(body.get("duration") or 0)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "位置参数不对"}
+    if pos < 0 or dur < 0 or pos > dur + 5.0:
+        return {"ok": False, "error": "位置参数不对"}
+    entry = resumes.upsert(
+        src, ref, str(body.get("ep") or ""), pos, dur,
+        title=str(body.get("title") or ""), sub=str(body.get("sub") or ""),
+        done=bool(body.get("done")),
+    )
+    return {"ok": True, "saved": True, "pos": entry.get("pos")}
+
+
+async def resume_top() -> dict[str, Any]:
+    """页面进来时问一次：上一场播到哪了，能不能接。"""
+    from . import resumes
+
+    row = resumes.top()
+    if not row:
+        return {"ok": True, "item": None}
+    return {"ok": True, "item": row}

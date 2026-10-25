@@ -1431,7 +1431,8 @@ loadNotifs();
 const AUD = new Audio();
 const PB = { queue: [], qi: -1, tracks: [], ti: 0, total: 0, sync: false,
   src: '', ref: '', ep: '', savedAt: 0, drag: false, pend: 0,
-  lrc: [], li: -1, hist: [], lrcOn: true, sub: '' };
+  lrc: [], li: -1, hist: [], lrcOn: true, sub: '',
+  spotAt: 0, resume: null, resumePos: 0 };
 
 function rbPos(){ return (PB.tracks[PB.ti]?.arr || 0) + (AUD.currentTime || 0); }
 function rbFmt(s){
@@ -1491,7 +1492,7 @@ async function playerOpen(btn, ev){
   rbPaint();
   await loadItem(it);
 }
-async function loadItem(it){
+async function loadItem(it, localPos){
   try{
     const qs = it.ep ? `?episode=${encodeURIComponent(it.ep)}` : '';
     const d = await (await fetch(`/api/player/${it.src}/${encodeURIComponent(it.ref)}${qs}`)).json();
@@ -1504,7 +1505,9 @@ async function loadItem(it){
     document.getElementById('rb-total').textContent = fmtBarTime(d.total || 0);
     recPlay(it);
     loadLrc(it);
-    const pos = d.current_sec || 0;
+    // 续播（decisions/0044）：deck 本地账和上游（ABS 写回）取更大的一边
+    let pos = d.current_sec || 0;
+    if (localPos > pos) pos = localPos;
     let i = PB.tracks.findIndex((t) => pos >= (t.arr || 0) && pos < (t.arr || 0) + (t.dur || 0) + 1);
     if (i < 0) i = pos > 0 ? PB.tracks.length - 1 : 0;
     rbPlay(i, Math.max(0, pos - (PB.tracks[i].arr || 0)));
@@ -1512,20 +1515,20 @@ async function loadItem(it){
     document.getElementById('rbs').textContent = '取不到播放信息（稍后再试）';
   }
 }
-async function rbOpenItem(){
+async function rbOpenItem(startAt){
   const it = PB.queue[PB.qi];
   if (!it) { rbClose(); return; }
   rbOpen(it.title, it.sub);
   document.getElementById('rbs').textContent = '取播放信息…';
-  await loadItem(it);
+  await loadItem(it, startAt || 0);
 }
-/* 点歌入口（decisions/0041）：ask 拿到 items 直接组队开播 */
-function startQueue(items){
+/* 点歌入口（decisions/0041）：ask 拿到 items 直接组队开播；带起点续播（0044） */
+function startQueue(items, startAt){
   if (!items || !items.length) return;
   PB.queue = items.map((x) => ({ src: x.src || 'emby', ref: String(x.ref),
     ep: x.ep || '', title: x.title || '', sub: x.sub || '' }));
   PB.qi = 0;
-  rbOpenItem();
+  rbOpenItem(startAt || 0);
 }
 /* 最近在听（decisions/0043）：开播即记一条，deck 自己的账，不碰外部 */
 function recPlay(it){
@@ -1669,13 +1672,26 @@ AUD.addEventListener('timeupdate', () => {
   document.getElementById('rb-cur').textContent = fmtBarTime(pos);
   lrcPaint();
   if (PB.sync && Date.now() - PB.savedAt > 20000) { PB.savedAt = Date.now(); rbSave(); }
+  // 续播账（decisions/0044）：每 15 秒往 deck 自己的位置快照里更新一笔
+  if (PB.ref && Date.now() - PB.spotAt > 15000) { PB.spotAt = Date.now(); beat(); }
 });
 AUD.addEventListener('ended', () => {
   if (PB.ti < PB.tracks.length - 1) rbPlay(PB.ti + 1, 0);
-  else if (PB.qi < PB.queue.length - 1 && PB.queue.length > 1) { if (PB.sync) rbSave(PB.total); rbNext(); }
-  else { if (PB.sync) rbSave(PB.total); rbPaint(); }
+  else if (PB.qi < PB.queue.length - 1 && PB.queue.length > 1) { if (PB.sync) rbSave(PB.total); beat(PB.total, true); rbNext(); }
+  else { if (PB.sync) rbSave(PB.total); beat(PB.total, true); rbPaint(); }
 });
-AUD.addEventListener('pause', () => { if (PB.sync) rbSave(); rbPaint(); });
+AUD.addEventListener('pause', () => { if (PB.sync) rbSave(); beat(); rbPaint(); });
+/* 续播账：deck 本地的位置快照（0044）；与 abs 的外部写回 rbSave 并行 */
+function beat(finalPos, done){
+  if (!PB.ref) return;
+  const it = PB.queue[PB.qi] || {};
+  const body = JSON.stringify({ src: PB.src, ref: PB.ref, ep: PB.ep || '',
+    position: Math.round(finalPos ?? rbPos()), duration: Math.round(PB.total || 0),
+    title: it.title || '', sub: it.sub || '', done: !!done });
+  try {
+    fetch('/api/player/position', { method: 'POST', headers: {'Content-Type':'application/json'}, body }).catch(()=>{});
+  } catch(e){}
+}
 async function rbSave(finalPos){
   if (PB.src !== 'abs' || !PB.sync) return;
   const body = JSON.stringify({
@@ -1693,8 +1709,25 @@ window.addEventListener('pagehide', () => {
     try { navigator.sendBeacon(`/api/player/${PB.src}/${encodeURIComponent(PB.ref)}/progress`,
       new Blob([body], {type: 'application/json'})); } catch(e){}
   }
+  // 续播账也收一笔（decisions/0044）：走网络波纹最稳
+  if (!AUD.paused && PB.ref) {
+    const it = PB.queue[PB.qi] || {};
+    const body = JSON.stringify({ src: PB.src, ref: PB.ref, ep: PB.ep || '',
+      position: Math.round(rbPos()), duration: Math.round(PB.total || 0),
+      title: it.title || '', sub: it.sub || '' });
+    try { navigator.sendBeacon('/api/player/position', new Blob([body], {type: 'application/json'})); } catch(e){}
+  }
 });
 (document.getElementById('rb-play')).onclick = () => {
+  // 刷新/下次进来的「接上」（decisions/0044）：条目已备好在条上，
+  // ▶ 就是手势，浏览器规矩的自动播只能到这一步——点一下开播
+  if (!AUD.currentSrc && PB.resume) {
+    const r = PB.resume;
+    PB.resume = null;
+    document.getElementById('rbs').textContent = '取播放信息…';
+    startQueue([r], PB.resumePos);
+    return;
+  }
   if (AUD.paused) AUD.play().catch(()=>{}); else AUD.pause();
   rbPaint();
 };
@@ -1730,6 +1763,22 @@ document.getElementById('rbLyr').addEventListener('click', () => {
   startQueue([{ src: row.dataset.src, ref: row.dataset.ref, ep: row.dataset.ep || '',
     title: row.dataset.t || '', sub: row.dataset.s || '' }]);
 });
+/* 页面进来（decisions/0044）：到手一个「上次播到哪」就把条上摆好，
+   ▶ 点一下就是手势、就是续播；不自动开播（浏览器的规矩也拦），但要把信息露给用户 */
+async function loadResume(){
+  try{
+    const d = await (await fetch('/api/player/resume')).json();
+    const x = d.item;
+    if (!(x && x.pos > 0 && x.ref)) return;
+    PB.resume = { src: x.src, ref: x.ref, ep: x.ep || '', title: x.title || '', sub: x.sub || '' };
+    PB.resumePos = x.pos || 0;
+    rbOpen(x.title || '继续上次的播放', x.sub || '');
+    document.getElementById('rbs').textContent =
+      `上次听到 ${fmtBarTime(x.pos)} · 点 ▶ 接着播`;
+    if (x.dur) document.getElementById('rb-total').textContent = fmtBarTime(x.dur);
+  }catch(e){}
+}
+loadResume();
 (document.getElementById('rb-close')).onclick = rbClose;
 const rbSeek = document.getElementById('rb-seek');
 rbSeek.addEventListener('input', () => { PB.drag = true; });

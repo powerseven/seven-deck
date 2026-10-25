@@ -344,6 +344,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H92 | 一句话点歌：`play_music` 搜 Emby 歌库（歌名/歌手两路），命中即返回带 `player.items` 的载荷并进队列开播；不写任何外部状态、不走预览确认 | 契约 | `test_intent_recognizes_song_phrases`、`test_play_music_tool_payload`、`test_music_search_title_then_artist` + 公网实测 |
 | H93 | 播放器歌词：Emby 歌有内嵌 LRC 轨时，`GET /api/player/emby/{ref}/lyrics` 返回解析好的 `[秒,一句]` 行；当前句嵌在播放条副行滚动，点副行浮全词、面板可关、「词」为总开关；无歌词/ABS 不显示 | 体验 | `test_parse_lrc_multi_tags_and_skip_metadata`、`test_music_lyrics_uses_subtitle_stream` + 公网实测 |
 | H94 | 播放历史：开播即记 `.data/plays.log`（同类 60s 内去重、上限 200），播放条 ⏱ 出「最近在听」面板可点回放；不写任何外部状态 | 体验 | `test_player_history_record_and_dedupe`、`test_player_history_and_lyrics_routes_gate` + 公网实测 |
+| H95 | 播放器续播：位置快照 `.data/resume.json`（15s/暂停/页面隐藏三条上报路），自然播完清零；刷新回来播放条摆好「上次听到 X」，▶ 点一下接上；不写外部状态 | 体验 | `test_resume_upsert_top_and_done`、`test_resume_spot_glue_validates`、`test_resume_and_position_routes_gate` + 公网实测 |
 
 ## 本期完成定义
 

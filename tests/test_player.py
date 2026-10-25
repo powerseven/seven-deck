@@ -569,3 +569,59 @@ def test_player_history_and_lyrics_routes_gate():
             del os.environ["DECK_DATA_DIR"]
         else:
             os.environ["DECK_DATA_DIR"] = old
+
+
+# ── 续播（decisions/0044）───────────────────────────────────────────
+
+def test_resume_upsert_top_and_done(monkeypatch, tmp_path):
+    from seven_deck import resumes as rs
+
+    monkeypatch.setattr(rs, "data_dir", lambda: tmp_path)
+    rs.upsert("emby", "113359", "", 30, 234, "爱在西元前", "范特西")
+    row = rs.top()
+    assert row["ref"] == "113359" and row["pos"] == 30.0 and row["title"] == "爱在西元前"
+    # 同键覆盖位置，标题不丢
+    rs.upsert("emby", "113359", "", 90, 234)
+    assert rs.get("emby", "113359")["pos"] == 90.0 and rs.get("emby", "113359")["title"]
+    # 换条目后 top 跟着最新的走
+    rs.upsert("abs", "book1", "ep1", 1200, 9000, "某有声书", "第 3 集")
+    assert rs.top()["src"] == "abs" and rs.top()["ep"] == "ep1"
+    # 播完记 0，不再出现在续播位；但账目能查到
+    rs.upsert("abs", "book1", "ep1", 9000, 9000, done=True)
+    assert rs.top()["src"] == "emby"          # 只剩歌那条
+    assert rs.get("abs", "book1", "ep1")["pos"] == 0
+
+
+def test_resume_spot_glue_validates(monkeypatch, tmp_path):
+    from seven_deck import player
+
+    # 条目 id 不合法
+    bad = asyncio.run(player.spot_save({"src": "emby", "ref": "in valid!!", "position": 5, "duration": 9}))
+    assert bad["ok"] is False
+    # 位置超出时长太多
+    bad2 = asyncio.run(player.spot_save({"src": "emby", "ref": "113359", "position": 900, "duration": 100}))
+    assert bad2["ok"] is False
+    ok = asyncio.run(player.spot_save({"src": "emby", "ref": "113359", "position": 60, "duration": 234,
+                                       "title": "爱在西元前"}))
+    assert ok["ok"] and ok["saved"]
+
+
+def test_resume_and_position_routes_gate():
+    from fastapi.testclient import TestClient
+
+    from seven_deck.main import create_app
+
+    import tempfile
+    monkeydir = tempfile.mkdtemp()
+
+    old = os.environ.get("DECK_DATA_DIR")
+    os.environ["DECK_DATA_DIR"] = monkeydir
+    try:
+        c = TestClient(create_app(mcp_token=""))
+        assert c.get("/api/player/resume").status_code == 401
+        assert c.post("/api/player/position", json={"src": "emby", "ref": "x" * 8}).status_code == 401
+    finally:
+        if old is None:
+            del os.environ["DECK_DATA_DIR"]
+        else:
+            os.environ["DECK_DATA_DIR"] = old

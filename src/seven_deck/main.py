@@ -863,6 +863,24 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return JSONResponse({"ok": True, "recorded": bool(row)})
         return JSONResponse({"ok": False, "error": "缺条目"}, status_code=400)
 
+    @app.post("/api/player/position")
+    async def api_player_position(request: Request) -> JSONResponse:
+        """播放位置进 deck 续播账（decisions/0044）：只记本地，不碰外部。"""
+        if _current_user(request) is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        return JSONResponse(await player.spot_save(body or {}))
+
+    @app.get("/api/player/resume")
+    async def api_player_resume(request: Request) -> JSONResponse:
+        """页面进来问一次：最后播到哪，能不能接上（decisions/0044）。"""
+        if _current_user(request) is None:
+            return _denied_user()
+        return JSONResponse(await player.resume_top())
+
     @app.get("/api/player/{source}/{ref}/lyrics")
     async def api_player_lyrics(source: str, ref: str, request: Request) -> JSONResponse:
         """歌词（decisions/0042）：Emby 音源内嵌 LRC。没有就回空行。"""
