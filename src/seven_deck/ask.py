@@ -615,6 +615,15 @@ async def _preview_write(
     return {"preview": result, "pending": token, "summary": summary}
 
 
+def _describe_result(result: dict[str, Any]) -> str:
+    """一步写操作的结果说明：有 before/after 就用它，没有（如 add_stack）用 note/错误。"""
+    if "before" in result and "after" in result:
+        return _describe(result["before"], result["after"])
+    if result.get("ok"):
+        return str(result.get("note") or "完成")
+    return f"没成功：{result.get('error') or '原因不明'}"
+
+
 def _describe(before: dict[str, Any], after: dict[str, Any]) -> str:
     if "position_sec" in before:
         return f"播放位置：{before['position_sec']:.0f}s → {after['position_sec']:.0f}s"
@@ -1041,13 +1050,20 @@ async def confirm(token: str, user_name: str = "") -> dict[str, Any]:
                 "reply": _chain_failure(done, idx, step.get("summary", ""), f"{type(exc).__name__}: {exc}"),
                 "pending": None,
             }
+        if isinstance(result, dict) and result.get("ok") is False:
+            # 工具自己报告失败（如 add_stack 重名拒绝）：整链算失败，不能报「改好了」
+            return {
+                "ok": False,
+                "reply": _chain_failure(done, idx, step.get("summary", ""), str(result.get("error") or "没成功")),
+                "pending": None,
+            }
         done.append((idx, step.get("summary", step["tool"]), result))
 
     if len(done) == 1:
         idx, summary, result = done[0]
-        reply = f"改好了：{summary}\n{_describe(result['before'], result['after'])}"
+        reply = f"改好了：{summary}\n{_describe_result(result)}"
     else:
-        lines = [f"{i}. {s}\n   {_describe(r['before'], r['after'])}" for i, s, r in done]
+        lines = [f"{i}. {s}\n   {_describe_result(r)}" for i, s, r in done]
         reply = f"{len(done)} 步都改好了：\n" + "\n".join(lines)
 
     return {"ok": True, "reply": reply, "pending": None}

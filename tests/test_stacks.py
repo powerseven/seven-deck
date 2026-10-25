@@ -139,3 +139,19 @@ def test_add_stack_llm_off(monkeypatch):
     monkeypatch.setattr(m, "llm_enabled", lambda: False)
     out = asyncio.run(m.ask_rules("加一个容器 homeserver"))
     assert out["ok"] and not out["pending"] and "没接 LLM" in out["reply"]
+
+
+def test_add_stack_confirm_end_to_end(stack_root):
+    """确认链全走一遍：预览 → confirm() → 落盘 → 再确认一次报「已存在」。"""
+    from seven_deck import ask as m
+
+    out = asyncio.run(m.ask_rules(
+        "加一个容器叫 deck-e2e：\nservices:\n  web:\n    image: nginx:alpine\n"))
+    done = asyncio.run(m.confirm(out["pending"], user_name="seven"))
+    assert done["ok"] and "改好了" in done["reply"]
+    assert (stack_root / "deck-e2e" / "compose.yaml").exists()
+
+    again = asyncio.run(m.ask_rules(
+        "加一个容器叫 deck-e2e：\nservices:\n  web:\n    image: nginx:alpine\n"))
+    dup = asyncio.run(m.confirm(again["pending"], user_name="seven"))
+    assert not dup["ok"] and "已存在" in dup["reply"]

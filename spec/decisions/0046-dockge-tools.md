@@ -62,3 +62,7 @@
   规则仍然不变：**只新建，不启动**——「启动」在 Dockge 面板点，仍由人当二次确认。
   没接 LLM 时退回「贴 compose」路径，不猜不编。
 - 校验逻辑抽成 `stacks.validate()`，`add_stack` 与页面预览共用同一份判断。
+- **确认链容错（同轮修）**：`confirm()` 原来硬取 `result['before']/['after']`，
+  add_stack 这类只回 `note` 的工具会 KeyError；工具自己回 `ok=false`（重名拒绝）
+  也会被当成「改好了」。现在：结果描述走 `_describe_result()`（有 before/after 用它，
+  否则用 note 或错误一句），任一步 `ok=false` 整链按失败如实回报。
