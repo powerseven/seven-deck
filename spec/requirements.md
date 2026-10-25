@@ -340,6 +340,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H88 | `/api/player/{source}/{ref}` 出轨道表（序号、每轨起点、总长、继续卡同一个人的进度起点），`can_sync` 如实反映 `ABS_ROOT_API_KEY` | 契约 | `tests/test_player.py::test_abs_audio_item_builds_tracks_and_current` |
 | H89 | 音频流经 deck 代理：上游令牌不出后端（`api_key` 不进 URL、走 `X-Emby-Token` 头）；Range 照搬；未登录 401 | 安全 | `test_stream_forwards_range_and_copy_headers`、`test_emby_audio_item_native_passthrough` |
 | H90 | 进度只写回「继续卡那个人」；没配 key 就只听不记；Emby 音乐不写进度（与卡片口径一致） | 安全 | `test_abs_save_progress_uses_continue_user`、`test_abs_save_progress_needs_root_key`、`test_save_validation_and_dispatch` |
+| H91 | 播放队列：点 ▶ 自动按卡片顺序组队；⏭/⏮ 切条（⏮ 超过 3 秒回条首）；≡ 面板可跳任意条；切换前先上报旧条进度 | 体验 | 公网实测（队列面板切条，进度不丢）；后端零改动（`test_player.py` 全绿） |
 
 ## 本期完成定义
 

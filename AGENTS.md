@@ -93,6 +93,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 开放问题路由（ASK_AGENT 开关） | `spec/decisions/0037-*.md` |
 | 一句话找片（搜资源/加下载） | `spec/decisions/0038-*.md` |
 | 页面内播放器（音乐/有声书原地听） | `spec/decisions/0039-*.md` |
+| 播放队列（组队/切条/出队面板） | `spec/decisions/0040-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
