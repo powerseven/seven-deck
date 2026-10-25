@@ -547,7 +547,7 @@ function render(d){
     if (x.kind === 'audio' && x.raw_extra) {
       const ref = x.source === 'abs' ? x.raw_extra.libraryItemId : x.raw_extra.id;
       const ep = x.source === 'abs' && x.raw_extra.episodeId ? x.raw_extra.episodeId : '';
-      if (ref) play = `<button class="rplay" title="在页面上播放" data-src="${x.source}" data-ref="${esc(ref)}" data-ep="${esc(ep)}" data-t="${esc(x.title || '')}" data-s="${esc(x.subtitle || '')}" onclick="playerOpen(this)">▶</button>`;
+      if (ref) play = `<button class="rplay" title="在页面上播放" data-src="${x.source}" data-ref="${esc(ref)}" data-ep="${esc(ep)}" data-t="${esc(x.title || '')}" data-s="${esc(x.subtitle || '')}" onclick="playerOpen(this, event)">▶</button>`;
 
 
 
@@ -1450,19 +1450,27 @@ function qData(btn){
   return { src: btn.dataset.src, ref: btn.dataset.ref, ep: btn.dataset.ep || '',
     title: btn.dataset.t || '', sub: btn.dataset.s || '' };
 }
-/* 点继续卡上的 ▶：把页面上所有「听的」内容按卡片顺序组成队列，从点的那条开播 */
-async function playerOpen(btn){
+/* 点继续卡上的 ▶：手势内先把第 1 轨播起来（手机浏览器的 play() 只认
+   手势这一下），再异步取轨道表调整到正确轨；并拦下外层 <a> 的跳转 */
+async function playerOpen(btn, ev){
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
   const all = [...document.querySelectorAll('.rplay')];
   const idx = all.indexOf(btn);
   PB.queue = (idx >= 0 ? all : [btn]).map(qData);
   PB.qi = Math.max(0, idx);
-  rbOpenItem();
-}
-async function rbOpenItem(){
   const it = PB.queue[PB.qi];
-  if (!it) { rbClose(); return; }
   rbOpen(it.title, it.sub);
   document.getElementById('rbs').textContent = '取播放信息…';
+  PB.tracks = [{ index: 1, dur: null, arr: 0, url: '' }];
+  PB.total = 0;
+  AUD.src = `/api/player/${it.src}/${encodeURIComponent(it.ref)}/1`;
+  PB.pend = 0;
+  AUD.load();
+  AUD.play().catch(() => {});
+  rbPaint();
+  await loadItem(it);
+}
+async function loadItem(it){
   try{
     const qs = it.ep ? `?episode=${encodeURIComponent(it.ep)}` : '';
     const d = await (await fetch(`/api/player/${it.src}/${encodeURIComponent(it.ref)}${qs}`)).json();
@@ -1480,14 +1488,20 @@ async function rbOpenItem(){
   }catch(e){
     document.getElementById('rbs').textContent = '取不到播放信息（稍后再试）';
   }
-  rbPaint();
+}
+async function rbOpenItem(){
+  const it = PB.queue[PB.qi];
+  if (!it) { rbClose(); return; }
+  rbOpen(it.title, it.sub);
+  document.getElementById('rbs').textContent = '取播放信息…';
+  await loadItem(it);
 }
 function rbNext(){
-  if (PB.qi < PB.queue.length - 1) { PB.qi++; rbOpenItem(); }
+  if (PB.qi < PB.queue.length - 1) { rbSave(); PB.qi++; rbOpenItem(); }
 }
 function rbPrev(){
   if (rbPos() > 3) { try { AUD.currentTime = 0; } catch(e){} return; }
-  if (PB.qi > 0) { PB.qi--; rbOpenItem(); }
+  if (PB.qi > 0) { rbSave(); PB.qi--; rbOpenItem(); }
 }
 function paintQueue(){
   const box = document.getElementById('rbQ');
@@ -1509,6 +1523,7 @@ document.addEventListener('click', (ev) => {
   if (q.hidden) return;
   const row = ev.target.closest('.qi');
   if (row) {
+    rbSave();
     PB.qi = Number(row.dataset.i);
     rbOpenItem();
     q.hidden = true;
