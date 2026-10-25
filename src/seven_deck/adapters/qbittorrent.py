@@ -264,3 +264,37 @@ async def check_session(st: object, token: str, user_id: str = "") -> bool:
             headers={"Cookie": f"{SESSION_COOKIE}={token}"},
         )
     return resp.status_code == 200
+
+
+async def downloading(limit: int = 3) -> list[dict[str, Any]]:
+    """正在下（progress<1）的种子，给「正在进行的」（decisions/0045）。
+
+    独立小函数而不是复用 run()/facts()：那里为巡检服务（做整包状态），
+    这里只要几行清单。服务没配/挂了就空列表——少了这样的卡，页面不能倒。
+    """
+    from .config import settings as _cfg
+
+    st = _cfg
+    if not (st.qb_url and st.qb_user and st.qb_pass):
+        return []
+    try:
+        adapter = QBittorrentAdapter(st)
+        async with make_client(st) as client:
+            await adapter._login(client)
+            torrents = (await get_retry(client, f"{st.qb_url}/api/v2/torrents/info")).json()
+        rows = [
+            t for t in (torrents if isinstance(torrents, list) else [])
+            if (t.get("progress") or 0) < 1 and not (t.get("state") or "").startswith("paused")
+        ]
+        rows.sort(key=lambda t: -(t.get("dlspeed") or 0))
+        return [
+            {
+                "name": str(t.get("name") or "")[:120],
+                "progress": round(float(t.get("progress") or 0), 3),
+                "dlspeed": int(t.get("dlspeed") or 0),
+                "eta": int(t.get("eta") or 0),
+            }
+            for t in rows[: max(1, limit)]
+        ]
+    except Exception:  # noqa: BLE001 - 下载没戏就这一块空着
+        return []

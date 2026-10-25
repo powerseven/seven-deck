@@ -227,7 +227,7 @@ def parse_intent(text: str) -> dict[str, Any]:
     # 读：关键词 + 意图词
     if re.search(r"(简报|摘要|状态|情况|怎么样|怎么了|概览)", t):
         return {"kind": "brief"}
-    if re.search(r"(继续|接着|上次|上回|在读|在看|听到哪|看到哪)", t):
+    if re.search(r"(继续|接着|上次|上回|在读|在看|在听|听到哪|看到哪|最近听过)", t):
         return {"kind": "resume"}
     if re.search(r"(服务|有哪些服务|能干什么|都有啥)", t):
         return {"kind": "services"}
@@ -327,6 +327,43 @@ async def _reply_resume(binding: dict[str, str] | None = None) -> str:
             where = "（这个服务不提供秒级进度）"
         lines.append(f"· {r['title']}（{r['subtitle']}）— {where}\n  {r['deep_link']}")
     return "\n".join(lines)
+
+
+async def _resume_out(binding: dict[str, str] | None) -> tuple[str, list[dict[str, str]], dict | None]:
+    """「继续」问法（decisions/0045）：文字照旧，但音频条目**直接给出播放载荷**——
+    问「继续上次的」就是开播，和点歌（0041）同款；视频/书保留直达卡。
+    """
+    payload = await get_snapshot(binding=binding)
+    items = payload.get("resume") or []
+    if not items:
+        return "现在没有停在半途的内容。", [], None
+    lines = []
+    cards: list[dict[str, str]] = []
+    player_payload: dict | None = None
+    for r in items:
+        kind = r.get("kind")
+        if r.get("position_sec"):
+            where = f"{int(r['position_sec'] // 60)} 分 {int(r['position_sec'] % 60)} 秒处"
+        else:
+            where = "（这个服务不提供秒级进度）"
+        lines.append(f"· {r['title']}({r['subtitle']})— {where}\n  {r['deep_link']}")
+        cards.append({
+            "title": r["title"],
+            "subtitle": r.get("subtitle") or "",
+            "deep_link": r.get("deep_link") or "",
+            "image_url": r.get("image_url") or "",
+        })
+        if player_payload is None and kind == "audio":
+            raw = r.get("raw_extra") or {}
+            ref = str(raw.get("libraryItemId") if r.get("source") == "abs" else raw.get("id") or "")
+            if ref:
+                player_payload = {"items": [{
+                    "src": r.get("source") or "emby", "ref": ref,
+                    "ep": str(raw.get("episodeId") or ""),
+                    "title": r.get("title") or "", "sub": r.get("subtitle") or "",
+                    "pos": float(r.get("position_sec") or 0),
+                }]}
+    return "\n".join(lines), cards, player_payload
 
 
 async def _reply_services() -> str:
@@ -452,6 +489,7 @@ async def ask(
     intent = parse_intent(text)
     if intent["kind"] not in ("unknown", "empty"):
         result = await ask_rules(text, binding, user_name)
+        result["kind"] = intent["kind"]   # 前端给答案长「下一步」芯片用（0045）
     else:
         result = None
         # 1) 开放问题先交给配置的 agent（decisions/0037）；失败一律往下退
@@ -544,7 +582,8 @@ async def ask_rules(
     if kind == "brief":
         return {"ok": True, "reply": await _reply_brief(binding), "pending": None}
     if kind == "resume":
-        return {"ok": True, "reply": await _reply_resume(binding), "pending": None}
+        reply, cards, player_payload = await _resume_out(binding)
+        return {"ok": True, "reply": reply, "cards": cards, "player": player_payload, "pending": None}
     if kind == "services":
         return {"ok": True, "reply": await _reply_services(), "pending": None}
     if kind == "health":

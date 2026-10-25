@@ -28,6 +28,7 @@ from .mcp_http import McpHttpMiddleware
 from .mcp_tools import build_mcp_server
 from . import player
 from . import plays
+from . import inprogress
 from .probe import probe_health
 from .registry import health_targets
 from .snapshot import get_snapshot
@@ -1005,6 +1006,15 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    @app.get("/api/now")
+    async def api_now(request: Request) -> JSONResponse:
+        """「正在进行的」（decisions/0045）：页内账 + 服务正账 + 下载中的合一。"""
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        items = await inprogress.now_items(binding=binding_of(user))
+        return JSONResponse({"ok": True, "items": items})
 
     @app.post("/api/ask")
     async def api_ask(request: Request) -> JSONResponse:

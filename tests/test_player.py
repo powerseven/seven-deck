@@ -625,3 +625,74 @@ def test_resume_and_position_routes_gate():
             del os.environ["DECK_DATA_DIR"]
         else:
             os.environ["DECK_DATA_DIR"] = old
+
+
+# ── 正在进行的（decisions/0045）─────────────────────────────────────
+
+def test_inprogress_merges_and_dedupes(monkeypatch, tmp_path):
+    from seven_deck import inprogress as ip
+    from seven_deck import resumes as rs
+    from seven_deck import inprogress as _
+
+    monkeypatch.setattr(rs, "data_dir", lambda: tmp_path)
+
+    async def fake_snapshot(binding=None):
+        return {
+            "resume": [
+                {"kind": "audio", "source": "abs", "title": "某有声书", "subtitle": "第 2 集",
+                 "position_sec": 1800.0, "duration_sec": 9000.0,
+                 "raw_extra": {"libraryItemId": "bk1", "episodeId": "ep9"},
+                 "deep_link": "https://abs.example/item/bk1", "image_url": "https://x/c.jpg"},
+                {"kind": "video", "source": "emby", "title": "黑客帝国", "subtitle": "1999",
+                 "position_sec": 2400.0, "duration_sec": 8100.0,
+                 "raw_extra": {"id": "555"},
+                 "deep_link": "https://emby.example/item/555", "image_url": "https://x/m.jpg"},
+            ],
+            "services": [],
+        }
+
+    async def fake_dl(limit=3):
+        return [{"name": "ubuntu.iso", "progress": 0.42, "dlspeed": 1048576, "eta": 60}]
+
+    monkeypatch.setattr(ip, "get_snapshot", fake_snapshot)
+    monkeypatch.setattr(ip.qbittorrent, "downloading", fake_dl)
+
+    rs.upsert("abs", "bk1", "ep9", 1890, 9000, "某有声书", "第 2 集")  # 比快照更靠前
+    rows = __import__("asyncio").run(ip.now_items(binding={"emby": "x"}))
+    assert rows[0]["kind"] == "audio" and rows[0]["src"] == "abs" and rows[0]["pos"] == 1890.0
+    assert rows[0]["image_url"] == "https://x/c.jpg"        # 快照的数据补进页内条目
+    assert rows[0]["deep_link"]
+    kinds = [r["kind"] for r in rows]
+    assert "video" in kinds and "download" in kinds          # 快照影视 + 下载都在
+    # 页内条目不重复出现两行
+    key = lambda r: (r.get("src"), r.get("ref"), r.get("ep"))
+    keys = [key(r) for r in rows if r["kind"] == "audio"]
+    assert len(keys) == len(set(keys))
+
+
+def test_ask_resume_gives_player(monkeypatch):
+    from seven_deck import ask as m
+
+    async def fake_snapshot(binding=None):
+        return {"resume": [
+            {"kind": "audio", "source": "abs", "title": "某有声书", "subtitle": "第 2 集",
+             "position_sec": 1806.0, "duration_sec": 9000.0,
+             "raw_extra": {"libraryItemId": "bk1", "episodeId": "ep9"},
+             "deep_link": "https://abs/x", "image_url": "https://x.jpg"},
+            {"kind": "video", "source": "emby", "title": "黑客帝国", "subtitle": "1999",
+             "raw_extra": {"id": "555"}, "deep_link": "https://emby/x"},
+        ]}
+    monkeypatch.setattr(m, "get_snapshot", fake_snapshot)
+    out = __import__("asyncio").run(m.ask_rules("继续上次的"))
+    assert out["ok"] and out["player"]["items"][0]["ref"] == "bk1"
+    assert abs(out["player"]["items"][0]["pos"] - 1806.0) < 1
+    assert any(c["title"] == "黑客帝国" for c in out.get("cards") or [])
+
+
+def test_now_route_gate():
+    from fastapi.testclient import TestClient
+
+    from seven_deck.main import create_app
+
+    c = TestClient(create_app(mcp_token=""))
+    assert c.get("/api/now").status_code == 401

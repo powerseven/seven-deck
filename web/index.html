@@ -182,6 +182,23 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 .confirm{display:flex;gap:8px;align-items:center;margin-top:4px}
 
 .split{display:grid;grid-template-columns:1fr 300px;gap:24px;align-items:start}
+/* 「正在进行的」（decisions/0045）：三份真账合成，播挂即刷新 */
+.nowbar{display:flex;gap:9px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
+.nowbar::-webkit-scrollbar{display:none}
+.nowbar .nc{flex:none;width:138px;border-radius:12px;border:1px solid var(--line);
+  background:var(--panel);overflow:hidden;position:relative;display:block;min-height:118px}
+.nowbar .nc:hover{border-color:var(--acc,#6b7cff)}
+.nowbar .nc-a{position:relative;height:76px;display:grid;place-items:center;background:rgba(255,255,255,.05)}
+.nowbar .nc-a img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.nowbar .nc-a .fb{font-size:12px;color:var(--tx3);font-weight:600}
+.nowbar .tag{position:absolute;top:5px;left:5px;font-size:8.5px;letter-spacing:.5px;
+  border:1px solid var(--line);border-radius:5px;padding:1px 4px;background:rgba(16,18,26,.7);color:var(--tx3)}
+.nowbar .nb{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.12)}
+.nowbar .nb i{display:block;height:100%;background:var(--acc,#6b7cff)}
+.nowbar .nc-b{padding:6px 8px}
+.nowbar .nc-b .t{font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nowbar .nc-b .s{font-size:10px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
 .svcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:9px}
 .sc{display:flex;gap:9px;align-items:center;border:1px solid var(--line);border-radius:11px;
   background:var(--panel);padding:9px 10px;cursor:pointer;transition:.15s;position:relative;
@@ -319,18 +336,17 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       </div>
       <div class="chips" id="chips">
         <span class="chip on" data-q="现在什么状态？">现在什么状态</span>
-        <span class="chip on" data-q="我上次看到哪了？">我上次看到哪</span>
-        <span class="chip on" data-q="搜一下 三体">搜三体</span>
+        <span class="chip on" data-q="继续上次的">继续上次</span>
+        <span class="chip on" data-q="听点周杰伦">听首歌</span>
+        <span class="chip on" data-q="搜一下 三体">搜内容</span>
         <span class="chip on" data-q="把 黑客帝国 标记为已看">标记已看</span>
-        <span class="chip on" data-q="刚才改过什么？">刚才改过什么</span>
+        <span class="chip on" data-q="刚才改过什么？">改过什么</span>
       </div>
       <div class="chat" id="chat" hidden></div>    </div>
   </div>
 
-  <div class="sh"><h2>继续</h2><span class="note" id="rnote">直接跳到上次停下的位置</span></div>
-  <div class="grid3" id="resume">
-    <div class="skel"></div><div class="skel"></div><div class="skel"></div>
-  </div>
+  <div class="sh" style="margin-top:18px"><h2>正在进行的</h2><span class="note" id="now-note">接着手头的事</span></div>
+  <div class="nowbar" id="nowbar"></div>
 
   <div class="split">
     <div>
@@ -544,40 +560,7 @@ function render(d){
       <span>${esc(i.text)}${i.evidence ? `<span class="ev">${esc(i.evidence)}</span>` : ''}</span>
     </li>`).join('') || '<li class="ok"><span class="b"></span><span>没有需要处理的事</span></li>';
 
-  const rs = d.resume || [];
-  document.getElementById('rnote').textContent = rs.length
-    ? `${rs.length} 个内容停在半途`
-    : '暂无可续播的内容';
-  const box = document.getElementById('resume');
-  box.innerHTML = rs.slice(0,6).map(x => {
-    const tag = x.source === 'emby' ? (x.kind === 'video' ? 'EMBY' : 'EMBY 音乐') : 'AUDIOBOOKSHELF';
-    const pct = x.progress;
-    const bar = (pct === null || pct === undefined)
-      ? `<div class="no-progress">该服务不提供秒级进度</div>`
-      : `<div class="bar"><i style="width:${Math.max(2, Math.min(100, pct*100))}%"></i></div>
-         <div class="rc-foot"><span>${Math.round(pct*100)}%</span><span>${fmtDur(x.position_sec)} / ${fmtDur(x.duration_sec)}</span></div>`;
-    const img = x.image_url
-      ? `<img src="${esc(x.image_url)}" loading="lazy" onerror="this.style.display='none';this.parentNode.querySelector('.fallback').style.display='grid'">`
-      : '';
-    let play = '';
-    if (x.kind === 'audio' && x.raw_extra) {
-      const ref = x.source === 'abs' ? x.raw_extra.libraryItemId : x.raw_extra.id;
-      const ep = x.source === 'abs' && x.raw_extra.episodeId ? x.raw_extra.episodeId : '';
-      if (ref) play = `<button class="rplay" title="在页面上播放" data-src="${x.source}" data-ref="${esc(ref)}" data-ep="${esc(ep)}" data-t="${esc(x.title || '')}" data-s="${esc(x.subtitle || '')}" onclick="playerOpen(this, event)">▶</button>`;
-
-
-
-
-    }
-    return `<a class="rc" href="${esc(x.deep_link)}" target="_blank" rel="noopener" title="${esc(x.deep_link)}">
-      <div class="rc-art" style="position:relative"><span class="tag">${tag}</span>${img}
-        <span class="fallback" style="display:${x.image_url?'none':'grid'}">${esc(x.title.slice(0,2))}</span>${play}</div>
-      <div class="rc-body">
-        <div class="t">${esc(x.title)}</div>
-        <div class="s">${esc(x.subtitle)}</div>
-        ${bar}
-      </div></a>`;
-  }).join('') || '<div style="color:var(--tx3);font-size:13px">服务端当前没有进行中的条目。</div>';
+  void (d.resume || []);   // 首页不再摆继续卡（decisions/0045）：能力在问法与「正在进行的」行里
 
   const services = d.services || [];
   const groups = [...new Set(services.filter(s => s.group !== '外网').map(s => s.group))];
@@ -913,8 +896,9 @@ async function doAsk(text){
   const d = await r.json();
   addMsg(d.reply || d.error || '没结果', 'bot', !d.ok);
   addCards(d.cards);
+  if (d.kind) addNextChips(d.kind, d.cards, d.player);
   if(d.pending) showConfirm(d.pending, d.summary);
-  if (d.player && d.player.items) startQueue(d.player.items);
+  if (d.player && d.player.items) startQueue(d.player.items, (d.player.items[0].pos) || 0);
 }
 
 // 「问谁」下拉（decisions/0023）——数据来自 /api/deck 的 agents，没配就没有这一项
@@ -1425,6 +1409,74 @@ document.addEventListener('click', (ev) => {
 setInterval(loadNotifs, 60000);
 loadNotifs();
 
+/* ── 「正在进行的」（decisions/0045）──────────────────────────── */
+const fmtSpd = (b) => b >= 1e6 ? `${(b/1e6).toFixed(1)} MB/s` : `${Math.round(b/1e3)} KB/s`;
+async function loadNow(){
+  const box = document.getElementById('nowbar');
+  let items = [];
+  try{
+    const d = await (await fetch('/api/now')).json();
+    items = d.items || [];
+  }catch(e){}
+  document.getElementById('now-note').textContent =
+    items.length ? `${items.length} 件挂起的事` : '顺着即问即播';
+  box.innerHTML = items.map((x) => {
+    const pctw = x.kind === 'download'
+      ? Math.round((x.pos || 0) * 100)
+      : (x.dur > 0 ? Math.round(Math.min(100, (x.pos || 0) / x.dur * 100)) : 0);
+    const where = x.kind === 'download'
+      ? `${pctw}% · ${fmtSpd(x.dl_speed || 0)}`
+      : (x.pos > 0 ? `听到/看到 ${fmtBarTime(x.pos)}` : '从头');
+    const img = x.image_url
+      ? `<img src="${esc(x.image_url)}" loading="lazy" onerror="this.style.display='none';this.parentNode.querySelector('.fb').style.display='block'"><span class="fb" style="display:none">${esc((x.title || '?').slice(0, 2))}</span>`
+      : `<span class="fb">${esc((x.title || '?').slice(0, 2))}</span>`;
+    const play = x.kind === 'audio' && x.src && x.ref
+      ? `<button class="rplay" title="接着播" data-src="${esc(x.src)}" data-ref="${esc(x.ref)}" data-ep="${esc(x.ep || '')}"
+           data-t="${esc(x.title || '')}" data-s="${esc(x.sub || '')}" data-p="${x.pos || 0}"
+           onclick="playerOpen(this, event)">▶</button>` : '';
+    const bar = pctw > 0 ? `<div class="nb"><i style="width:${pctw}%"></i></div>` : '';
+    return `<a class="nc" ${x.deep_link ? `href="${esc(x.deep_link)}" target="_blank" rel="noopener"` : 'href="javascript:void(0)" onclick="return false"'} title="${esc(x.title || '')}">
+      <div class="nc-a"><span class="tag">${esc(x.tag || '')}</span>${img}${play}${bar}</div>
+      <div class="nc-b"><div class="t">${esc(x.title || '未命名')}</div>
+        <div class="s">${esc(x.sub || '')}${x.sub && where ? ' · ' : ''}${esc(where)}</div></div>
+    </a>`;
+  }).join('') || '<div style="color:var(--tx3);font-size:12.5px;padding:4px 2px">现在没有挂起的事——问一句，或点歌听点什么。</div>';
+}
+
+/* ── 往返的下一步（decisions/0045）：回答长出建议，点一下就是下一问 ── */
+const NEXT = {
+  brief: ['我上次看到哪了', '谁挂了', '听点周杰伦'],
+  resume: ['{t} 标记为已看', '听点周杰伦', '刚才改过什么'],
+  search: ['收藏 {t}', '找 {t} 的片源', '我上次看到哪了'],
+  play_music: ['来点 {a}', '我上次看到哪了', '刚才改过什么'],
+  mark_watched: ['我上次看到哪了', '刚才改过什么'],
+  mark_favorite: ['我上次看到哪了'],
+  health: ['刚改过什么', '我上次看到哪了'],
+  writes: ['现在什么状态', '我上次看到哪了'],
+  services: ['谁挂了', '我上次看到哪了'],
+};
+function addNextChips(kind, cards, player){
+  const box = chatBox();
+  let t = (cards && cards[0] && cards[0].title) || '';
+  if (!t && player && player.items) t = player.items[0].title || '';
+  let a = (player && player.items && player.items[0] && (player.items[0].sub || '').split('·').slice(-1)[0].trim()) || '周杰伦';
+  const rows = (NEXT[kind] || ['我上次看到哪了', '听点周杰伦', '刚才改过什么']).slice(0, 3)
+    .map((s) => s.replace('{t}', t).replace('{a}', a)).filter((s) => s.length > 2 && !s.includes('{'));
+  if (!rows.length) return;
+  const row = document.createElement('div');
+  row.className = 'chips';
+  row.style.margin = '2px 0 4px 0';
+  for (const q of rows){
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = q;
+    chip.onclick = () => { row.remove(); doAsk(q); };
+    row.appendChild(chip);
+  }
+  box.appendChild(row);
+  box.scrollIntoView({block:'nearest'});
+}
+
 /* ── 页面内播放器（decisions/0039、0040）───────────────────────
    音频一律走 /api/player/...：deck 的会话 cookie 就是门，上游令牌
    永远不出后端。有声书按轨连播；进度只对「能写回的源」上报。 */
@@ -1486,11 +1538,11 @@ async function playerOpen(btn, ev){
   PB.tracks = [{ index: 1, dur: null, arr: 0, url: '' }];
   PB.total = 0;
   AUD.src = `/api/player/${it.src}/${encodeURIComponent(it.ref)}/1`;
-  PB.pend = 0;
+  PB.pend = Number(btn.dataset.p || 0);
   AUD.load();
   AUD.play().catch(() => {});
   rbPaint();
-  await loadItem(it);
+  await loadItem(it, Number(btn.dataset.p || 0));
 }
 async function loadItem(it, localPos){
   try{
@@ -1680,9 +1732,9 @@ AUD.addEventListener('timeupdate', () => {
 AUD.addEventListener('ended', () => {
   if (PB.ti < PB.tracks.length - 1) rbPlay(PB.ti + 1, 0);
   else if (PB.qi < PB.queue.length - 1 && PB.queue.length > 1) { if (PB.sync) rbSave(PB.total); beat(PB.total, true); rbNext(); }
-  else { if (PB.sync) rbSave(PB.total); beat(PB.total, true); rbPaint(); }
+  else { if (PB.sync) rbSave(PB.total); beat(PB.total, true); rbPaint(); setTimeout(loadNow, 1800); }
 });
-AUD.addEventListener('pause', () => { if (PB.sync) rbSave(); beat(); rbPaint(); });
+AUD.addEventListener('pause', () => { if (PB.sync) rbSave(); beat(); rbPaint(); setTimeout(loadNow, 1800); });
 /* 续播账：deck 本地的位置快照（0044）；与 abs 的外部写回 rbSave 并行 */
 function beat(finalPos, done){
   if (!PB.ref) return;
@@ -1782,6 +1834,7 @@ async function loadResume(){
 }
 loadResume();
 loadHist();
+loadNow();
 (document.getElementById('rb-close')).onclick = rbClose;
 const rbSeek = document.getElementById('rb-seek');
 rbSeek.addEventListener('input', () => { PB.drag = true; });

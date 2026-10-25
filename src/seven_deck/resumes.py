@@ -46,6 +46,10 @@ def _iv(row: dict[str, object]) -> tuple[str, str, str]:
     return tuple(str(row.get(k, "")) for k in _KEYS)  # type: ignore[return-value]
 
 
+def _rows() -> list[dict[str, object]]:
+    return _items()
+
+
 def upsert(
     src: str, ref: str, ep: str, position: float,
     duration: float = 0.0, title: str = "", sub: str = "", done: bool = False,

@@ -98,6 +98,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 播放器歌词（Emby 内嵌 LRC） | `spec/decisions/0042-*.md` |
 | 播放历史（最近在听、plays.log） | `spec/decisions/0043-*.md` |
 | 播放器续播（刷新/再来接着放、resume.json） | `spec/decisions/0044-*.md` |
+| AI 驾驶舱改版（继续卡退役、正在进行的） | `spec/decisions/0045-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
