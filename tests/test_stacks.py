@@ -75,3 +75,67 @@ def test_run_tool_add_stack_previews(stack_root):
     )
     assert out.get("preview") and token
     assert not (stack_root / "queue-test").exists()
+
+
+# ── 一句话加容器（0046 勘误）───────────────────────────────────────
+
+def test_add_stack_intent():
+    from seven_deck import ask as m
+
+    assert m.parse_intent("帮我加一个 memos 容器")["kind"] == "add_stack"
+    assert m.parse_intent("新建一个栈 uptime-kuma")["kind"] == "add_stack"
+    assert m.parse_intent("现在跑着哪些容器")["kind"] == "stacks"
+    assert m.parse_intent("打开 Kimi")["kind"] == "open"
+
+
+def test_add_stack_flow_with_pasted_compose(stack_root):
+    from seven_deck import ask as m
+
+    out = asyncio.run(m.ask_rules(
+        "加一个容器，叫 demo-web：\nservices:\n  web:\n    image: nginx:alpine\n"
+    ))
+    assert out["ok"] and out["pending"]
+    assert "demo-web" in out["reply"]
+    # 预览阶段绝不落盘
+    assert not (stack_root / "demo-web").exists()
+
+    # 真确认：走工具应用分支，落盘 + 重名拒绝仍生效
+    pending = m._take_pending(out["pending"])
+    step = pending["steps"][0]
+    assert step["tool"] == "add_stack"
+    done = asyncio.run(m._apply_step(step["tool"], step["args"], {}, "seven", "test", 1))
+    assert done["ok"] and (stack_root / "demo-web" / "compose.yaml").exists()
+
+
+def test_add_stack_flow_needs_name(caplog):
+    from seven_deck import ask as m
+
+    out = asyncio.run(m.ask_rules("加一个容器\nservices:\n  a:\n    image: b\n"))
+    assert out["ok"] and not out["pending"] and "栈名" in out["reply"]
+
+
+def test_add_stack_llm_draft(monkeypatch, stack_root):
+    from seven_deck import ask as m
+
+    monkeypatch.setattr(m, "llm_enabled", lambda: True)
+
+    async def fake_chat(messages, tools=None, timeout=90.0):
+        return {"choices": [{"message": {"content":
+            '```json\n{"name":"memos","compose":"services:\\n  memos:\\n    image: neosmemo/memos:stable\\n    ports:\\n      - \\"${PORT:-5230}:5230\\"\\n"}\n```'
+        }}]}
+
+    monkeypatch.setattr(m, "llm_chat", fake_chat)
+    out = asyncio.run(m.ask_rules("帮我加一个 memos 容器"))
+    assert out["ok"] and out["pending"]
+    assert "memos" in out["reply"] and "Dockge" in out["reply"]
+    step = m._take_pending(out["pending"])["steps"][0]
+    assert step["args"]["name"] == "memos" and "neosmemo/memos" in step["args"]["compose"]
+    assert not (stack_root / "memos").exists()
+
+
+def test_add_stack_llm_off(monkeypatch):
+    from seven_deck import ask as m
+
+    monkeypatch.setattr(m, "llm_enabled", lambda: False)
+    out = asyncio.run(m.ask_rules("加一个容器 homeserver"))
+    assert out["ok"] and not out["pending"] and "没接 LLM" in out["reply"]

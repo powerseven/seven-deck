@@ -49,3 +49,16 @@
   用代码约束（只 mkdir  新名 + 已存在拒绝）；不做删除类操作；真删/改栈去
   Dockge 面板。挂载本身找不到只读挂法可用的旧账（用户改栈仍要走面板编辑器）；
 - 测试基线 242（新增 5）。
+
+## 勘误（同日，上线后）
+
+- **一句话加容器进规则层**：`add_stack` 原来只能由 agent/MCP 递 compose，人得自己写 YAML。
+  现在「加一个 memos 容器」这类话直接由 deck 认成意图 `add_stack`：
+  - 用户贴了 compose（含 `services:`）就用用户的，并从话里抠「叫 xxx」当栈名；
+  - 没贴就用 LLM（`STACK_DRAFT_PROMPT`）起草：只写 services、端口 `${PORT:-默认}`、
+    凭据 `${VAR}` 占位、持久化用命名卷、不编镜像名；只接受 JSON `{name, compose}`；
+  - 草稿先过 `stacks.validate()`（名字/体积/services 检查），再过一遍
+    `tool_add_stack(apply=False)` 的预览链，生成待确认令牌；页面点「确认执行」才落盘。
+  规则仍然不变：**只新建，不启动**——「启动」在 Dockge 面板点，仍由人当二次确认。
+  没接 LLM 时退回「贴 compose」路径，不猜不编。
+- 校验逻辑抽成 `stacks.validate()`，`add_stack` 与页面预览共用同一份判断。

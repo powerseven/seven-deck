@@ -74,22 +74,37 @@ def list_stacks() -> dict[str, Any]:
             "note": "" if ok else "栈目录没挂上（DOCKGE_STACKS_DIR）"}
 
 
+def validate(name: str, compose: str) -> str:
+    """栈名与 compose 的基本检查（add_stack 与页面预览共用）。
+
+    返回空串 = 能落盘；否则一句给人看的原因。不碰磁盘。
+    """
+    name = str(name or "").strip().lower()
+    compose = str(compose or "").strip()
+    if not _NAME.match(name):
+        return "栈名只许小写字母数字和横线（2-41 位）"
+    if not compose:
+        return "compose 是空的"
+    if len(compose.encode("utf-8")) > 60_000:
+        return "compose 内容太长（>60KB），先精简"
+    try:
+        doc = yaml.safe_load(compose)
+    except Exception as exc:  # noqa: BLE001
+        return f"compose 解析失败：{exc}"
+    services = (doc or {}).get("services") if isinstance(doc, dict) else None
+    if not isinstance(services, dict) or not services:
+        return "compose 里没有 services（dockge 栈至少要一个服务）"
+    return ""
+
+
 def add_stack(name: str, compose: str) -> dict[str, Any]:
     """落一份新栈。绝不碰已有目录；成功只说明「compose 文件已就位」，
     启动要用户在 Dockge 面板点（见头上说明）。"""
     name = str(name or "").strip().lower()
     compose = str(compose or "").strip() + "\n"
-    if not _NAME.match(name):
-        return {"ok": False, "error": "栈名只许小写字母数字和横线（2-41 位）"}
-    if len(compose) > 60_000:
-        return {"ok": False, "error": "compose 内容太长（>60KB），先精简"}
-    try:
-        doc = yaml.safe_load(compose)
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": f"compose 解析失败：{exc}"}
-    services = (doc or {}).get("services") if isinstance(doc, dict) else None
-    if not isinstance(services, dict) or not services:
-        return {"ok": False, "error": "compose 里没有 services（dockge 栈至少要一个服务）"}
+    err = validate(name, compose)
+    if err:
+        return {"ok": False, "error": err}
     root = stacks_dir()
     if not root.is_dir():
         return {"ok": False, "error": "栈目录没挂上（DOCKGE_STACKS_DIR），这次什么都没写"}

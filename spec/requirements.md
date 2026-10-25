@@ -349,6 +349,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H97 | Dockge 工具（0046）：`list_stacks` 扫栈目录读出栈名/服务/镜像（0041 同款只读；页面回复不带 env 值）；`add_stack` 只落**新**栈 compose.yaml（重名拒、>60KB 拒、无 services 拒），默认预览、确认落盘、写完进 writes.log；不启动容器、不删不改已有栈——启动去 Dockge 面板点 | 核心能力 | `test_list_stacks_parses_compose`、`test_add_stack_writes_only_new`、`test_tool_preview_then_apply`、`test_intent_and_rule_reply`、`test_run_tool_add_stack_previews` |
 | H98 | 外链启动页（0047）：`GET /go?url=…` 倒数 10 秒自动打开目标站，可停住/立即去；外网收藏与外网服务卡点开全走它；只放行外部 http(s)——内网 IP/localhost/伪协议 400（防内网跳板）；AI 与人共用同一页 | 体验 | `test_go_renders_countdown`、`test_go_rejects_private_and_bad_scheme`、`test_go_public_ip_is_rejected_but_domain_ok` + 公网实测 |
 | H99 | 「打开 X」意图（0047 勘误）：规则层对收藏（内置外网组）精确名/子串匹配，命中回 /go 启动页 Markdown 链接；认不出直说不猜；Hermes agents 的系统提示补「开外站给 /go 链接，不说装 Chromium」 | 体验 | `test_intent_open_and_reply`、`test_style_hint_tells_bots_the_launcher` |
+| H100 | 一句话加容器（0046 勘误）：规则层识别「加一个 X 容器」→ 贴了 compose 就直接用（名字从「叫 xxx」抠），否则 LLM 按 `STACK_DRAFT_PROMPT` 起草 JSON {name, compose}；`stacks.validate()` + 预览链 → 页面确认才落盘；只新建不启动，启动仍在 Dockge 面板 | 核心能力 | `test_add_stack_intent`、`test_add_stack_flow_with_pasted_compose`、`test_add_stack_flow_needs_name`、`test_add_stack_llm_draft`、`test_add_stack_llm_off` |
 
 ## 本期完成定义
 

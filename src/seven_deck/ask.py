@@ -184,6 +184,115 @@ def _reply_open(target: str) -> dict[str, Any]:
     }
 
 
+STACK_DRAFT_PROMPT = (
+    "把用户的一句话诉求写成一份 Dockge 栈（docker compose）。只输出一个 JSON 对象，"
+    "形如 {\"name\": \"栈名\", \"compose\": \"<YAML 文本>\"}，不要代码围栏、不要解释。\n"
+    "规则：\n"
+    "- name 只用小写字母、数字、横线，2-41 位，语义化（如 memos、uptime-kuma）；\n"
+    "- compose 只写 services（不要 version 键）；每个服务给 image 与必要的 restart；\n"
+    "- 端口一律用 ${PORT:-默认端口}:容器端口 形式，避免撞端口；\n"
+    "- 密码/令牌/密钥一律写 ${ENV名} 占位，绝不把真实凭据写进 compose；\n"
+    "- 需要持久化用命名卷（volumes:），不要写宿主绝对路径，除非用户明确给了；\n"
+    "- 不要编造不存在的镜像；不确定就在对应行加 YAML 注释说明「镜像名待确认」。"
+)
+
+
+def _parse_stack_draft(content: str) -> dict[str, str] | None:
+    """从模型回复里抠出 {name, compose}。认不出返回 None，不猜。"""
+    s = str(content or "").strip()
+    s = re.sub(r"^```(?:json)?\s*", "", s)
+    s = re.sub(r"\s*```$", "", s)
+    i, j = s.find("{"), s.rfind("}")
+    if i < 0 or j <= i:
+        return None
+    try:
+        obj = json.loads(s[i : j + 1])
+    except Exception:  # noqa: BLE001
+        return None
+    name = str(obj.get("name") or "").strip().lower()
+    compose = obj.get("compose")
+    if not isinstance(compose, str) or not compose.strip():
+        return None
+    return {"name": name, "compose": compose.strip()}
+
+
+async def _reply_add_stack(text: str, user_name: str = "") -> dict[str, Any]:
+    """「加一个 X 容器」（decisions/0046 勘误）：起草 compose → 预览 → 人点头才落盘。
+
+    两条路：用户直接贴了 compose（带 services:）就照用；否则让 LLM 起草。
+    落盘之后仍然**不启动**——去 Dockge 面板点「启动」，那步是二次确认。
+    """
+    from . import mcp_tools
+    from . import stacks
+
+    compose = ""
+    name = ""
+    if "services:" in text:
+        compose = text[text.index("services:") :].strip()
+        m = re.search(r"(?:叫|名字是|命名为|栈名)[\s:：]*[「『\"]?([a-z0-9][a-z0-9-]{1,40})", text, re.IGNORECASE)
+        name = m.group(1).lower() if m else ""
+        if not name:
+            return {
+                "ok": True,
+                "reply": "compose 收到了，还缺栈名：在话里带一句「叫 xxx」（小写字母/数字/横线，2-41 位）。",
+                "pending": None,
+            }
+    else:
+        if not llm_enabled():
+            return {
+                "ok": True,
+                "reply": (
+                    "没接 LLM，我起不了草。两个办法：把 compose 直接贴给我（带 services:）并说「叫 xxx」；"
+                    "或者说「有哪些容器」看看现有的。"
+                ),
+                "pending": None,
+            }
+        try:
+            resp = await llm_chat(
+                [
+                    {"role": "system", "content": STACK_DRAFT_PROMPT},
+                    {"role": "user", "content": text},
+                ]
+            )
+            content = ((resp.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        except Exception as exc:  # noqa: BLE001 - 模型挂了还能手贴 compose
+            return {
+                "ok": True,
+                "reply": f"起草失败：{exc}\n直接把 compose 贴给我也能继续。",
+                "pending": None,
+            }
+        draft = _parse_stack_draft(content)
+        if not draft:
+            return {
+                "ok": True,
+                "reply": "模型没给出可用的 compose（格式不对）。换个说法，或把 compose 贴给我。",
+                "pending": None,
+            }
+        name, compose = draft["name"], draft["compose"]
+
+    err = stacks.validate(name, compose)
+    if err:
+        return {"ok": True, "reply": f"这份草稿还不能落盘：{err}。改一下再来。", "pending": None}
+
+    summary = f"新建栈「{name}」（compose {len(compose.encode('utf-8'))} 字节）"
+    token = _store_pending(
+        [{"tool": "add_stack", "args": {"name": name, "compose": compose}, "summary": summary}],
+        summary,
+        user=user_name,
+    )
+    preview = await mcp_tools.tool_add_stack(name, compose, apply=False, actor=user_name)
+    head = (preview.get("after") or {}).get("compose_head") or compose
+    return {
+        "ok": True,
+        "reply": (
+            f"草稿好了：栈名「{name}」\n\n```yaml\n{compose if len(compose) < 1800 else head + '\\n…'}\n```\n\n"
+            "确认后我落盘到 Dockge 栈目录（只新建，不碰已有栈）；启动还要去 Dockge 面板点「启动」。"
+        ),
+        "pending": token,
+        "summary": summary,
+    }
+
+
 def parse_intent(text: str) -> dict[str, Any]:
     """把一句话认成一个意图。认不出就返回 kind=unknown，不猜。"""
     t = (text or "").strip()
@@ -290,6 +399,12 @@ def parse_intent(text: str) -> dict[str, Any]:
         r"(有(哪些|什么|那些)|列(出|一下)?|看看|清单|在跑|跑了|几个|踩|盘点)", t
     ):
         return {"kind": "stacks"}
+
+    # 加容器（decisions/0046 勘误）：一句话起草 → 预览 → 确认落盘（启动仍在 Dockge）
+    if re.search(r"(容器|栈|stack)", t, re.IGNORECASE) and re.search(
+        r"(加|新建|部署|起|装|开)\s*(一个|个|新的|新)?", t
+    ):
+        return {"kind": "add_stack", "text": t}
 
     # 开外站（decisions/0047 勘误）：「打开 X」先问收藏，认得出给启动页链接
     m = re.match(r"^(?:打开|开一下|开个)\s*[「『]?(.{1,24}?)[」』]?$", t)
@@ -518,6 +633,7 @@ HELP = (
     "· 我上次看到哪了\n"
     "· 有哪些服务 / 谁挂了\n"
     "· 现在跑着哪些容器 / 有哪些栈\n"
+    "· 加一个 memos 容器（我起草 compose → 预览 → 确认落盘，启动去 Dockge 面板点）\n"
     "· 搜一下 三体 / 找 黑客帝国\n"
     "· 10 分钟后提醒我 关火 / 明天 8:30 提醒我 交房租\n"
     "· 我的提醒\n"
@@ -642,6 +758,8 @@ async def ask_rules(
 
     if kind == "open":
         return _reply_open(intent["target"])
+    if kind == "add_stack":
+        return await _reply_add_stack(intent.get("text") or text, user_name)
 
     if kind == "brief":
         return {"ok": True, "reply": await _reply_brief(binding), "pending": None}
