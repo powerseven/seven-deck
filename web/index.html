@@ -233,6 +233,8 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 .rbar{position:fixed;left:0;right:0;bottom:0;z-index:70;display:none;gap:10px;
   align-items:center;background:rgba(16,18,26,.97);border-top:1px solid var(--line);
   padding:9px 14px calc(9px + env(safe-area-inset-bottom));backdrop-filter:blur(10px)}
+/* hidden 属性必须赢：浮层类写了 display:block，没有这条它们永远关不掉 */
+[hidden]{display:none !important}
 .rbar.on{display:flex;flex-wrap:wrap}
 .rbar .rb-btn{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
   background:var(--panel);color:var(--tx);cursor:pointer;font-size:13px;display:grid;place-items:center}
@@ -1429,7 +1431,7 @@ loadNotifs();
 const AUD = new Audio();
 const PB = { queue: [], qi: -1, tracks: [], ti: 0, total: 0, sync: false,
   src: '', ref: '', ep: '', savedAt: 0, drag: false, pend: 0,
-  lrc: [], li: -1, hist: [] };
+  lrc: [], li: -1, hist: [], lrcOn: true, sub: '' };
 
 function rbPos(){ return (PB.tracks[PB.ti]?.arr || 0) + (AUD.currentTime || 0); }
 function rbFmt(s){
@@ -1453,7 +1455,8 @@ function rbPaint(){
 }
 function rbOpen(title, sub){
   document.getElementById('rbt').textContent = title || '播放';
-  document.getElementById('rbs').textContent = sub || '';
+  PB.sub = sub || '';
+  document.getElementById('rbs').textContent = PB.sub;
   document.getElementById('rbar').classList.add('on');
 }
 function rbClose(){
@@ -1565,29 +1568,37 @@ function toggleHist(){
     </div>`).join('');
   box.innerHTML = rows || '<div class="qi" style="cursor:default">还没放过什么。</div>';
 }
-/* 歌词（decisions/0042）：Emby 歌有内嵌 LRC 轨就浮出来逐行跟 */
+/* 歌词（decisions/0042）：有内嵌 LRC 就**嵌在播放条里**——副行直接放
+   滚动的当前句；点那行浮出全词大面板，点「词」按钮整体开/关歌词。 */
+function setRbs(){
+  const s = document.getElementById('rbs');
+  if (PB.lrcOn && PB.lrc.length && PB.li >= 0) s.textContent = `♪ ${PB.lrc[PB.li][1]}`;
+  else s.textContent = PB.sub;
+}
 async function loadLrc(it){
   PB.lrc = []; PB.li = -1;
-  const box = document.getElementById('rbLyr');
   const btn = document.getElementById('rb-lyric');
+  const box = document.getElementById('rbLyr');
   box.hidden = true; btn.hidden = true; box.innerHTML = '';
-  if (!it || it.src !== 'emby' || !it.ref) return;
+  if (!it || it.src !== 'emby' || !it.ref) { setRbs(); return; }
   try{
     const d = await (await fetch(`/api/player/emby/${encodeURIComponent(it.ref)}/lyrics`)).json();
     PB.lrc = (d.lines || []);
-    if (!PB.lrc.length) return;
+    if (!PB.lrc.length) { setRbs(); return; }
     box.innerHTML = PB.lrc.map((ln, i) => `<div class="ly" data-l="${i}">${esc(ln[1] || ' ')}</div>`).join('');
+    PB.lrcOn = true;
     btn.hidden = false;
-    box.hidden = false;   // 有歌词就默认亮出来
   }catch(e){}
+  setRbs();
 }
 function lrcPaint(){
   if (!PB.lrc.length) return;
   const t = AUD.currentTime || 0;
   let i = -1;
   for (let k = 0; k < PB.lrc.length; k++) { if (PB.lrc[k][0] <= t + 0.2) i = k; }
-  if (i === PB.li) return;
+  if (i === PB.li) { setRbs(); return; }
   PB.li = i;
+  setRbs();
   const box = document.getElementById('rbLyr');
   box.querySelectorAll('.ly.cur').forEach((el) => el.classList.remove('cur'));
   if (i < 0 || box.hidden) return;
@@ -1691,10 +1702,27 @@ window.addEventListener('pagehide', () => {
 (document.getElementById('rb-prev')).onclick = rbPrev;
 (document.getElementById('rb-queue')).onclick = toggleQueue;
 (document.getElementById('rb-hist')).onclick = toggleHist;
-(document.getElementById('rb-lyric')).onclick = () => {
-  const box = document.getElementById('rbLyr');
-  box.hidden = !box.hidden;
+(document.getElementById('rb-lyric')).onclick = (ev) => {
+  ev.stopPropagation();
+  if (PB.lrc.length) {                      // 关歌词：整份收起，副行回到曲目信息
+    PB.lrcOn = !PB.lrcOn;
+    document.getElementById('rbLyr').hidden = true;
+    setRbs();
+  }
 };
+/* 副行就是歌词行：点它浮出全词，点面板任意处收起 */
+(document.getElementById('rbs')).onclick = () => {
+  const box = document.getElementById('rbLyr');
+  if (!PB.lrc.length || !PB.lrcOn) return;
+  if (!box.hidden) { box.hidden = true; return; }
+  document.getElementById('rbQ').hidden = true;
+  document.getElementById('rbHist').hidden = true;
+  box.hidden = false;
+  lrcPaint();
+};
+document.getElementById('rbLyr').addEventListener('click', () => {
+  document.getElementById('rbLyr').hidden = true;
+});
 (document.getElementById('rbHist')).addEventListener('click', (ev) => {
   const row = ev.target.closest('.qi[data-h]');
   if (!row) return;

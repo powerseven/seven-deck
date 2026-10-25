@@ -342,7 +342,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H90 | 进度只写回「继续卡那个人」；没配 key 就只听不记；Emby 音乐不写进度（与卡片口径一致） | 安全 | `test_abs_save_progress_uses_continue_user`、`test_abs_save_progress_needs_root_key`、`test_save_validation_and_dispatch` |
 | H91 | 播放队列：点 ▶ 自动按卡片顺序组队；⏭/⏮ 切条（⏮ 超过 3 秒回条首）；≡ 面板可跳任意条；切换前先上报旧条进度 | 体验 | 公网实测（队列面板切条，进度不丢）；后端零改动（`test_player.py` 全绿） |
 | H92 | 一句话点歌：`play_music` 搜 Emby 歌库（歌名/歌手两路），命中即返回带 `player.items` 的载荷并进队列开播；不写任何外部状态、不走预览确认 | 契约 | `test_intent_recognizes_song_phrases`、`test_play_music_tool_payload`、`test_music_search_title_then_artist` + 公网实测 |
-| H93 | 播放器歌词：Emby 歌有内嵌 LRC 轨时，`GET /api/player/emby/{ref}/lyrics` 返回解析好的 `[秒,一句]` 行，播放条上方浮层逐行跟唱；无歌词/ABS 不显示 | 体验 | `test_parse_lrc_multi_tags_and_skip_metadata`、`test_music_lyrics_uses_subtitle_stream` + 公网实测 |
+| H93 | 播放器歌词：Emby 歌有内嵌 LRC 轨时，`GET /api/player/emby/{ref}/lyrics` 返回解析好的 `[秒,一句]` 行；当前句嵌在播放条副行滚动，点副行浮全词、面板可关、「词」为总开关；无歌词/ABS 不显示 | 体验 | `test_parse_lrc_multi_tags_and_skip_metadata`、`test_music_lyrics_uses_subtitle_stream` + 公网实测 |
 | H94 | 播放历史：开播即记 `.data/plays.log`（同类 60s 内去重、上限 200），播放条 ⏱ 出「最近在听」面板可点回放；不写任何外部状态 | 体验 | `test_player_history_record_and_dedupe`、`test_player_history_and_lyrics_routes_gate` + 公网实测 |
 
 ## 本期完成定义
