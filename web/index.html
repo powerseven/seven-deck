@@ -1535,13 +1535,14 @@ function recPlay(it){
   if (!it || !it.ref) return;
   fetch('/api/player/history', { method: 'POST', headers: {'Content-Type':'application/json'},
     body: JSON.stringify({ src: it.src, ref: it.ref, ep: it.ep || '',
-      title: it.title || '', sub: it.sub || '' }) }).catch(()=>{});
+      title: it.title || '', sub: it.sub || '' }) }).then(() => loadHist()).catch(()=>{});
 }
 async function loadHist(){
   try{
     const d = await (await fetch('/api/player/history?limit=30')).json();
     PB.hist = (d.items || []);
   }catch(e){ PB.hist = []; }
+  return PB.hist;
 }
 function agoOf(ts){
   if (!ts) return '';
@@ -1555,13 +1556,14 @@ function agoOf(ts){
   const d = Math.floor(h/24);
   return d < 7 ? `${d} 天前` : ts.slice(5, 10);
 }
-function toggleHist(){
+async function toggleHist(){
   const box = document.getElementById('rbHist');
   const lyr = document.getElementById('rbLyr');
   lyr.hidden = true;
   if (!box.hidden) { box.hidden = true; return; }
   document.getElementById('rbQ').hidden = true;
   box.hidden = false;
+  await loadHist();                              // ⏱ 每次展开都拉最新的（修：之前从来没人调过它）
   const rows = PB.hist.map((r) => `
     <div class="qi" data-h="1" data-src="${esc(r.src)}" data-ref="${esc(r.ref)}" data-ep="${esc(r.ep||'')}"
          data-t="${esc(r.title)}" data-s="${esc(r.sub||'')}">
@@ -1779,6 +1781,7 @@ async function loadResume(){
   }catch(e){}
 }
 loadResume();
+loadHist();
 (document.getElementById('rb-close')).onclick = rbClose;
 const rbSeek = document.getElementById('rb-seek');
 rbSeek.addEventListener('input', () => { PB.drag = true; });
