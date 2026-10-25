@@ -43,6 +43,20 @@
 - **自动记 Emby 播放进度**：Emby 对音乐进度本来就恒 0
   （recon/emby.md 坑 5），继续卡口径一致，两边都装作没看见。
 
+## 实踩勘误（上线当天）
+
+首版用 `/Users/{uid}/Items` 发起歌库搜索，实测这版 Emby 对它
+**完全无视查询条件**——任何词都恒回第 10 个 `CollectionFolder`
+（电影片、记录片、播放列表…），于是「听 American Collection」
+返回的全是库目录噪声。修正：
+
+- 搜索端点换成 **`/Items?UserId=…&Recursive=true`**（全文搜与
+  按 `ArtistIds` 搜都用它）；换完实测真歌精确命中、歌手路径
+  返回 12 首真歌（recon/emby.md 手记留档）。
+- 保留词面过滤 `_rank` 在适配器里，作为第二道防线：真端点失效
+  或上游又变行为时，宁可回「没搜到」也不把库目录当歌播出去。
+- 测试基线 227（新增 `test_music_search_filters_fuzzy_noise`）。
+
 ## 后果
 
 - 「听 X」→ 队列里 12 首里挑出来就开始播；歌手名也能命中；

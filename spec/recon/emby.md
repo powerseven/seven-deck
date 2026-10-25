@@ -401,3 +401,19 @@ curl -sk "https://emby.tinyseven.cc:7777/Users/Me?api_key=$K"
 - **`SeriesName` 缺失时的兜底未验证**：所有 Episode 都有 `SeriesName`，没造出缺失样本。
 - **未测多用户并发**：`ghost` / `grace` / `kiwi` 三个账号的 Resume 全为 0 条，无法验证"切用户后 Resume 是否正确隔离"。
 - **未验证 key 是否会过期**：本次全程未出现 401，但也没有跨天实测。
+
+## 手记 · 音乐全文搜索（2026-10-25，decisions/0041 实测）
+
+一句话点歌接 Emby 歌库时踩出的实测事实：
+
+- **`/Users/{uid}/Items` 这版 Emby 不干活**：无论带不带 `IncludeItemTypes=Audio`、
+  `searchTerm`、`ArtistIds`，恒返回同一批 **10 个 `CollectionFolder`**
+  （电影片、记录片（剧集）、剧集（国内）、演唱会、播放列表、合集…），
+  条件参数全部被无视。`/Artists?searchTerm=…` 反而正常。
+- **能干活的是 `/Items` 端点**（带 `UserId` + `Recursive=true`）：
+  `IncludeItemTypes=Audio&searchTerm=X` 返回真实曲目（Type=Audio），
+  `ArtistIds=<歌手id>&SortBy=SortName` 返回该歌手全部歌。换端点后
+  「爱在西元前」→ 1 首精确命中，「周杰伦」→ 12 首真歌。
+- 本机没有《American Collection》这类带引号的英文标题可作负样本：
+  全文搜「american」命中 Green Day《American Idiot》等真歌，说明
+  端点换对后词面即真实匹配；previouse 版全噪声是端点问题，不是数据问题。
