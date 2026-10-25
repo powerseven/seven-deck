@@ -34,3 +34,32 @@ def test_go_public_ip_is_rejected_but_domain_ok():
     c = client()
     assert c.get("/go", params={"url": "http://17.142.160.59/"}).status_code == 400
     assert c.get("/go", params={"url": "https://sou-yun.cn/x"}).status_code == 200
+
+
+# ── 「打开 X」意图（0047 勘误）─────────────────────────────────────
+
+def test_intent_open_and_reply(monkeypatch):
+    from seven_deck import ask as m
+
+    assert m.parse_intent("打开 Kimi")["kind"] == "open"
+    assert m.parse_intent("打开 DeepSeek")["kind"] == "open"
+    assert m.parse_intent("看一下状态")["kind"] != "open"
+
+    import seven_deck.bookmarks as bm
+
+    fake = [
+        {"name": "DeepSeek", "url": "https://chat.deepseek.com/", "desc": "对话"},
+        {"name": "Kimi", "url": "https://www.kimi.com/", "desc": "长文"},
+    ]
+    monkeypatch.setattr(bm, "builtin", lambda: fake)
+    out = m._reply_open("deepseek")
+    assert out["ok"] and "/go?url=https%3A%2F%2Fchat.deepseek.com%2F" in out["reply"]
+    out2 = m._reply_open("不存在的站")
+    assert out2["ok"] and "收藏里没有" in out2["reply"]
+
+
+def test_style_hint_tells_bots_the_launcher():
+    from seven_deck.adapters import hermes_agents
+
+    assert "/go?url=" in hermes_agents._STYLE_HINT
+    assert "Chromium" in hermes_agents._STYLE_HINT

@@ -19,6 +19,7 @@ import time
 import uuid
 import logging
 from typing import Any
+from urllib.parse import quote
 
 from .audit import tail
 from .config import settings
@@ -135,6 +136,54 @@ def _clean_target(text: str) -> str:
     return t.strip("「」\"'《》 　")
 
 
+def _reply_open(target: str) -> dict[str, Any]:
+    """「打开 X」（decisions/0047 勘误）：收藏里认得出就给启动页链接。
+
+    /go 自己会把关（只放行外部 http(s)），这里只管名字匹配——
+    精确名优先，其次子串；认不出就直说，不猜。
+    """
+    from . import bookmarks as bm
+
+    t = (target or "").strip().lower()
+    try:
+        items = bm.builtin()
+    except Exception:  # noqa: BLE001 - 收藏挂了这条就认不出，回实话
+        items = []
+    hit = None
+    for b in items:
+        if (b.get("name") or "").lower() == t:
+            hit = b
+            break
+    if hit is None:
+        for b in items:
+            name = (b.get("name") or "").lower()
+            url = (b.get("url") or "").lower()
+            if t and (t in name or t in url):
+                hit = b
+                break
+    if hit:
+        link = f"/go?url={quote(hit['url'], safe='')}&name={quote(hit.get('name') or '', safe='')}"
+        return {
+            "ok": True,
+            "kind": "open",
+            "reply": (
+                f"[打开 {hit['name']}]({link})\n\n"
+                f"经常 {hit['url']} · 点开是启动页，倒数 10 秒自动跳过去；"
+                "要扫码 / 验证码的话先点「停住」。"
+            ),
+            "pending": None,
+        }
+    return {
+        "ok": True,
+        "kind": "open",
+        "reply": (
+            f"收藏里没有叫「{target}」的站。说全名（比如「打开 DeepSeek」「打开 Kimi」），"
+            "或者先把网址收藏进来（外网收藏的「+ 添加」）。"
+        ),
+        "pending": None,
+    }
+
+
 def parse_intent(text: str) -> dict[str, Any]:
     """把一句话认成一个意图。认不出就返回 kind=unknown，不猜。"""
     t = (text or "").strip()
@@ -241,6 +290,11 @@ def parse_intent(text: str) -> dict[str, Any]:
         r"(有(哪些|什么|那些)|列(出|一下)?|看看|清单|在跑|跑了|几个|踩|盘点)", t
     ):
         return {"kind": "stacks"}
+
+    # 开外站（decisions/0047 勘误）：「打开 X」先问收藏，认得出给启动页链接
+    m = re.match(r"^(?:打开|开一下|开个)\s*[「『]?(.{1,24}?)[」』]?$", t)
+    if m and m.group(1).strip() not in ("它", "这个", "一下"):
+        return {"kind": "open", "target": _clean_target(m.group(1))}
 
     # 读：搜索
     # 打头词触发（搜/找/查/有没有/有哪些…）；
@@ -585,6 +639,9 @@ async def ask_rules(
         except Exception as exc:  # noqa: BLE001 - 歌库挂了就一句话说明，别拖垮页面
             return {"ok": True, "reply": f"点歌失败：{exc}", "pending": None}
         return {"ok": True, "reply": out.get("reply") or "没搜到。", "player": out.get("player"), "pending": None}
+
+    if kind == "open":
+        return _reply_open(intent["target"])
 
     if kind == "brief":
         return {"ok": True, "reply": await _reply_brief(binding), "pending": None}
