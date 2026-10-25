@@ -63,3 +63,20 @@ def test_style_hint_tells_bots_the_launcher():
 
     assert "/go?url=" in hermes_agents._STYLE_HINT
     assert "Chromium" in hermes_agents._STYLE_HINT
+
+
+def test_go_sec_param_clamps():
+    c = client()
+    assert 'id="n">1<' in c.get("/go", params={"url": "https://a.com/", "sec": 0}).text
+    assert 'id="n">60<' in c.get("/go", params={"url": "https://a.com/", "sec": 999}).text
+    assert 'id="n">10<' in c.get("/go", params={"url": "https://a.com/"}).text
+
+
+def test_open_reply_mentions_autogo(monkeypatch):
+    from seven_deck import ask as m
+    import seven_deck.bookmarks as bm
+
+    monkeypatch.setattr(bm, "builtin", lambda: [
+        {"name": "Kimi", "url": "https://www.kimi.com/", "desc": ""}])
+    out = m._reply_open("Kimi")
+    assert "10 秒" in out["reply"] and "停住" in out["reply"]

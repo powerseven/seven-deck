@@ -205,6 +205,10 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
   padding:3px 12px;cursor:pointer;background:var(--panel);white-space:nowrap}
 .nowtabs .tab.on{color:var(--acc,#6b7cff);border-color:var(--acc,#6b7cff);background:var(--panel2)}
 .nowtabs .tab:not(.on):hover{color:var(--tx);border-color:var(--line2)}
+/* 自动打开倒计时行（0047 勘误2） */
+.autogo{font-size:12px;color:var(--tx3);margin-top:9px}
+.autogo b{color:var(--acc,#6b7cff);font-variant-numeric:tabular-nums}
+.autogo .lk{cursor:pointer;color:var(--acc,#6b7cff);text-decoration:underline}
 
 .svcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:9px}
 .sc{display:flex;gap:9px;align-items:center;border:1px solid var(--line);border-radius:11px;
@@ -819,6 +823,45 @@ function mdToHtml(src){
   return out.join('\n');
 }
 
+/* ── 自动打开（0047 勘误2）：回复带启动页链接时，页面倒数 10 秒自己开窗 ── */
+let AUTOGO = null;
+function autogoStop(){
+  if (AUTOGO){ clearInterval(AUTOGO.iv); AUTOGO.tip.remove(); AUTOGO = null; }
+}
+function autoGo(reply, bubble){
+  autogoStop();
+  const m = /]\((\/go\?[^)\s]+)\)/.exec(String(reply || ''));
+  if (!m || !bubble) return false;
+  let target = '';
+  try{ target = new URLSearchParams(m[1].split('?')[1]).get('url') || ''; }
+  catch(e){ return false; }
+  if (!/^https?:\/\//.test(target)) return false;
+  let n = 10;
+  const tip = document.createElement('div');
+  tip.className = 'autogo';
+  const paint = () => {
+    tip.innerHTML = '⏱ <b>' + n + '</b> 秒后自动打开 ' + esc(target.replace(/^https?:\/\//, '').replace(/\/$/, '')) +
+      ' · <span class="lk" onclick="autogoStop()">停住</span>';
+  };
+  paint();
+  bubble.appendChild(tip);
+  const iv = setInterval(() => {
+    n--;
+    if (n > 0){ paint(); return; }
+    clearInterval(iv);
+    const w = window.open(target, '_blank');
+    tip.innerHTML = w ? '✓ 已自动打开' : '⏱ 自动打开被浏览器拦了——点上面的启动链接开。';
+    AUTOGO = null;
+  }, 1000);
+  const a = bubble.querySelector('a[href^="/go"]');
+  if (a) a.addEventListener('click', () => {
+    clearInterval(iv); tip.textContent = '⏸ 你自己点了链接，自动开取消';
+    AUTOGO = null;
+  });
+  AUTOGO = { iv, tip };
+  return true;
+}
+
 function addMsg(text, who, err){
   const chat = chatBox();
   chat.hidden = false;
@@ -909,7 +952,8 @@ async function doAsk(text){
   thinking.remove();
   if (r.status === 401) return relogin();
   const d = await r.json();
-  addMsg(d.reply || d.error || '没结果', 'bot', !d.ok);
+  const bub = addMsg(d.reply || d.error || '没结果', 'bot', !d.ok);
+  if (d.reply) autoGo(d.reply, bub);   // 回复里带 /go 链接就倒数自动开（0047 勘误2）
   addCards(d.cards);
   if (d.kind) addNextChips(d.kind, d.cards, d.player);
   if(d.pending) showConfirm(d.pending, d.summary);
@@ -998,6 +1042,7 @@ async function askAgent(text, agent){
     div.classList.add('err');
   } else {
     paint(true);
+    autoGo(out, div);   // agent 的回复带 /go 链接同样倒数自动开（0047 勘误2）
   }
 }
 document.getElementById('askSend').onclick = () => doAsk(document.getElementById('ask').value);

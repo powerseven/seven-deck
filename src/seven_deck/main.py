@@ -176,11 +176,14 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     # PWA（decisions/0025）：manifest 要 application/manifest+json（静态挂载猜不出这个后缀），
     # SW 要 no-cache（否则浏览器按启发式缓存，改了 sw.js 不生效）
     @app.get("/go")
-    async def go_page(request: Request, url: str = Query(""), name: str = Query("")) -> object:
-        """外链启动页（decisions/0047）：倒数 10 秒自动打开目标站，可停住、可立即去。
+    async def go_page(
+        request: Request, url: str = Query(""), name: str = Query(""), sec: int = Query(10)
+    ) -> object:
+        """外链启动页（decisions/0047）：倒数自动打开目标站，可停住、可立即去。
 
         外网收藏 / 外网服务全走这里——人先看到「要开去哪儿」，再数 10 秒；
         AI 打开外站也同人一样给这页（倒计时是给扫码登录等动作留时间的）。
+        `sec=1..60` 定倒计时长度（页内自动打开走 sec=1 的快版，不双重倒数）。
         只跳 http(s) 外部域名；内网地址 / 纯 IP / 非网页 scheme 一律拒绝。
         """
         import ipaddress
@@ -203,11 +206,16 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         if u.scheme not in ("http", "https") or ip_like or looks_lan:
             return JSONResponse({"error": "bad_url"}, status_code=400)
         safe_url = json.dumps(url).replace("<", "\\u003c")
+        try:
+            _sec = int(sec)
+        except (TypeError, ValueError):
+            _sec = 10
+        secs = min(60, max(1, _sec))
         shown = (name or host).strip() or host
         return HTMLResponse(
             f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{shown[:40]} · 10 秒后打开</title>
+<title>{html_escape(shown[:40])} · {secs} 秒后打开</title>
 <style>
 *{{box-sizing:border-box}}
 body{{margin:0;min-height:100vh;display:grid;place-items:center;
@@ -233,14 +241,14 @@ button.st:hover{{background:rgba(255,255,255,.06)}}
   <div class="lg">{html_escape(shown[:2].upper())}</div>
   <h1>{html_escape(shown[:40])}</h1>
   <p class="sub">{html_escape(url[:120])}</p>
-  <div class="cnt" id="n">10</div>
+  <div class="cnt" id="n">{secs}</div>
   <div class="hint">秒后自动打开 · 扫码 / 验证码时点「停住」，慢慢来</div>
   <div class="row"><a class="g" href="{url}">立即打开</a>
     <button class="st" onclick="stop()">停住</button></div>
 </div>
 <script>
 const TARGET = {safe_url};
-let n = 10; let t = null;
+let n = {secs}; let t = null;
 const el = document.getElementById('n');
 t = setInterval(() => {{
   n--; el.textContent = n > 0 ? n : 'GO';
