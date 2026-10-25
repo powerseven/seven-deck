@@ -109,3 +109,44 @@ def test_publish_bad_content_type_and_empty():
                   headers={"Content-Type": "text/plain"}).status_code == 415
     r = c.post("/api/publish", cookies=ck, json={"html": ""})
     assert r.status_code == 400 and "空" in r.json()["error"]
+
+
+# ── 发布专用令牌（0049）─────────────────────────────────────────
+
+def test_publish_token_scope():
+    from seven_deck.main import create_app
+
+    c = TestClient(create_app(mcp_token="global-token"))
+    ck = _login_cookie()
+    made = c.post("/api/publish-tokens", cookies=ck, json={"label": "claude"})
+    assert made.status_code == 200
+    tok = made.json()["token"]
+    assert tok.startswith("pub_")
+
+    # 只在 /api/publish 有效
+    r = c.post("/api/publish", headers={"Authorization": f"Bearer {tok}"},
+               json={"title": "t", "slug": "tok-page", "html": "<div>via token</div>"})
+    assert r.status_code == 200 and r.json()["ok"]
+
+    # 读别的接口：不认
+    assert c.get("/api/pages", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+    assert c.get("/api/publish-tokens", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+    assert c.post("/api/ask", headers={"Authorization": f"Bearer {tok}"},
+                  json={"text": "hi"}).status_code == 401
+
+    # 清单里看不到明文
+    rows = c.get("/api/publish-tokens", cookies=ck).json()["tokens"]
+    assert rows and "token" not in rows[0] and "hash" not in rows[0]
+
+
+def test_publish_token_revoke_and_verify():
+    from seven_deck import publish_tokens
+
+    made = publish_tokens.create("tmp")
+    assert publish_tokens.verify(made["token"])
+    assert not publish_tokens.verify("pub_deadbeef")
+    assert not publish_tokens.verify("random")
+    assert publish_tokens.revoke(made["id"])
+    assert not publish_tokens.verify(made["token"])
+    assert not publish_tokens.revoke(made["id"])
+    assert publish_tokens.list_tokens() == []

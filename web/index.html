@@ -380,6 +380,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
         <h2>我的页面</h2>
         <span class="note" id="pagenote">AI 生成的 HTML 挂在这里就能分享</span>
         <button class="btn ok" style="padding:4px 10px;font-size:11px;margin-left:8px" onclick="openPub()">+ 发布页面</button>
+        <button class="no" style="padding:4px 9px;font-size:11px;margin-left:6px;background:transparent;border:1px solid var(--line2);border-radius:8px;color:var(--tx3);cursor:pointer" onclick="openTok()">令牌</button>
       </div>
       <div class="svcgrid" id="pages"></div>
     </div>
@@ -482,6 +483,27 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <button class="btn no" style="padding:5px 12px" onclick="closeBm()">算了</button>
       <button class="btn ok" style="padding:5px 12px;margin-left:auto" onclick="saveBm()">保存</button>
     </div>
+  </div>
+</div>
+
+<div class="ov" id="tokov" onclick="if(event.target===this)closeTok()">
+  <div class="pal" style="width:min(560px,94vw)">
+    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
+      <strong style="font-weight:500">发布令牌</strong>
+      <div style="font-size:11px;color:var(--tx3);margin-top:5px">
+        只对 <code>POST /api/publish</code>（与「发布页面」）有效的窄权限钥匙；吊销即刻失效。
+        它读不了简报、建不了容器、调不了 ask。
+      </div>
+    </div>
+    <div style="padding:12px 16px 8px">
+      <div id="tokList" style="display:grid;gap:7px;font-size:12px"></div>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <input id="tokLabel" placeholder="备注（比如：Claude 那边）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+        <button class="btn ok" style="padding:6px 12px" onclick="newTok()">生成</button>
+      </div>
+      <div id="tokMsg" style="font-size:11.5px;color:var(--tx3);margin-top:8px;word-break:break-all"></div>
+    </div>
+    <div class="pal-foot"><button class="btn no" style="padding:5px 12px;margin-left:auto" onclick="closeTok()">关</button></div>
   </div>
 </div>
 
@@ -909,6 +931,53 @@ async function savePub(){
   closePub();
   renderPages(await loadPages());
   if (d.url) window.open(d.url, '_blank');
+}
+
+async function loadToks(){
+  const d = await (await fetch('/api/publish-tokens')).json();
+  return d.tokens || [];
+}
+function fmtAgo(ts){
+  if (!ts) return '从未用过';
+  const m = Math.max(0, Math.round((Date.now()/1000 - ts) / 60));
+  if (m < 1) return '刚刚用过';
+  if (m < 60) return m + ' 分钟前用过';
+  const h = Math.round(m / 60);
+  if (h < 48) return h + ' 小时前用过';
+  return Math.round(h / 24) + ' 天前用过';
+}
+async function renderToks(){
+  const rows = await loadToks();
+  const box = document.getElementById('tokList');
+  box.innerHTML = rows.map(t => `
+    <div style="display:flex;gap:8px;align-items:center;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--panel)">
+      <div style="min-width:0;flex:1">
+        <div style="color:var(--tx)">${esc(t.label)}</div>
+        <div style="color:var(--tx3);font-size:10.5px">创建于 ${new Date(t.created*1000).toLocaleDateString()} · ${fmtAgo(t.last_used)}</div>
+      </div>
+      <button style="padding:4px 9px;font-size:11px;background:transparent;border:1px solid var(--line2);border-radius:8px;color:var(--bad);cursor:pointer" onclick="delTok('${t.id}')">吊销</button>
+    </div>`).join('') || '<div style="color:var(--tx3)">还没有令牌。</div>';
+}
+function openTok(){
+  document.getElementById('tokov').classList.add('on');
+  document.getElementById('tokMsg').textContent = '';
+  renderToks();
+}
+function closeTok(){ document.getElementById('tokov').classList.remove('on'); }
+async function newTok(){
+  const msg = document.getElementById('tokMsg');
+  const label = document.getElementById('tokLabel').value.trim();
+  const r = await fetch('/api/publish-tokens', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({label})});
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok){ msg.textContent = '生成失败：' + (d.hint || d.error || '未知'); return; }
+  document.getElementById('tokLabel').value = '';
+  msg.innerHTML = '只显示这一次，复制走：<br><code style="user-select:all;background:var(--bg2);padding:3px 5px;border-radius:6px;font-size:11px">' + esc(d.token) + '</code>';
+  renderToks();
+}
+async function delTok(id){
+  if (!confirm('吊销这枚令牌？用它上传的接口会立刻 401。')) return;
+  await fetch('/api/publish-tokens/' + id, {method:'DELETE'});
+  renderToks();
 }
 
 /* ── 自动打开（0047 勘误2）：回复带启动页链接时，页面倒数 5 秒自己开窗 ── */

@@ -32,6 +32,7 @@ from . import player
 from . import plays
 from . import inprogress
 from . import pages
+from . import publish_tokens
 from .probe import probe_health
 from .registry import health_targets
 from .snapshot import get_snapshot
@@ -342,7 +343,11 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         if user is None and not _check_token(request):
             user = {"name": "token", "role": "admin", "bindings": {}, "id": ""}
         if user is None:
-            return _denied_user()
+            # 发布专用令牌（decisions/0049）：只在这个接口有效，干不了别的
+            scheme, _, value = (request.headers.get("authorization") or "").partition(" ")
+            if scheme.lower() != "bearer" or not publish_tokens.verify(value.strip()):
+                return _denied_user()
+            user = {"name": "publish-token", "role": "publish", "bindings": {}, "id": ""}
         body, err = await _publish_body(request)
         if err is not None:
             return err
@@ -362,6 +367,43 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         out["abs_url"] = base + out["url"]
         out["hint"] = "把 abs_url 给用户，或让他在首页「我的页面」里点开；要改就同 slug 再发一次。"
         return JSONResponse(out)
+
+    def _token_admin(request: Request) -> dict | None:
+        user = _current_user(request)
+        if user is None and not _check_token(request):
+            user = {"name": "token", "role": "admin", "bindings": {}, "id": ""}
+        return user
+
+    @app.get("/api/publish-tokens")
+    async def api_publish_tokens(request: Request) -> JSONResponse:
+        """发布令牌清单（只看元数据，永远不返回明文，decisions/0049）。"""
+        user = _token_admin(request)
+        if user is None:
+            return _denied_user()
+        rows = publish_tokens.list_tokens()
+        return JSONResponse({"ok": True, "count": len(rows), "tokens": rows})
+
+    @app.post("/api/publish-tokens")
+    async def api_publish_token_create(request: Request) -> JSONResponse:
+        """生成一枚发布令牌：明文只在这一次响应里出现。"""
+        user = _token_admin(request)
+        if user is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        out = publish_tokens.create(str((body or {}).get("label") or ""))
+        return JSONResponse(out)
+
+    @app.delete("/api/publish-tokens/{tid}")
+    async def api_publish_token_revoke(request: Request, tid: str) -> JSONResponse:
+        """吊销一枚（立即失效）。删的是凭据本身，不是内容。"""
+        user = _token_admin(request)
+        if user is None:
+            return _denied_user()
+        ok = publish_tokens.revoke(tid)
+        return JSONResponse({"ok": ok, **({} if ok else {"error": "没有这枚令牌"})})
 
     @app.get("/manifest.webmanifest")
     async def webmanifest() -> FileResponse:
