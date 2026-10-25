@@ -6,6 +6,7 @@ import logging
 import secrets
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
+from html import escape as html_escape
 
 import uvicorn
 from fastapi import FastAPI, Query, Request
@@ -174,6 +175,82 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
     # PWA（decisions/0025）：manifest 要 application/manifest+json（静态挂载猜不出这个后缀），
     # SW 要 no-cache（否则浏览器按启发式缓存，改了 sw.js 不生效）
+    @app.get("/go")
+    async def go_page(request: Request, url: str = Query(""), name: str = Query("")) -> object:
+        """外链启动页（decisions/0047）：倒数 10 秒自动打开目标站，可停住、可立即去。
+
+        外网收藏 / 外网服务全走这里——人先看到「要开去哪儿」，再数 10 秒；
+        AI 打开外站也同人一样给这页（倒计时是给扫码登录等动作留时间的）。
+        只跳 http(s) 外部域名；内网地址 / 纯 IP / 非网页 scheme 一律拒绝。
+        """
+        import ipaddress
+        from urllib.parse import urlparse
+
+        u = urlparse(url or "")
+        host = (u.hostname or "").lower()
+        looks_lan = (
+            host in ("localhost", "") or host.startswith(("127.", "10.", "192.168."))
+            or host.endswith((".local", ".lan", ".internal", ".arpa"))
+            or (host.startswith("172.") and host.split(".")[:2][-1].isdigit()
+                and 16 <= int((host.split(".") + ["0"])[1]) <= 31)
+        )
+        ip_like = False
+        try:
+            ipaddress.ip_address(host)
+            ip_like = True
+        except ValueError:
+            pass
+        if u.scheme not in ("http", "https") or ip_like or looks_lan:
+            return JSONResponse({"error": "bad_url"}, status_code=400)
+        safe_url = json.dumps(url).replace("<", "\\u003c")
+        shown = (name or host).strip() or host
+        return HTMLResponse(
+            f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{shown[:40]} · 10 秒后打开</title>
+<style>
+*{{box-sizing:border-box}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;
+  background:#0b0e14;color:#e8eaf2;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif}}
+.card{{text-align:center;padding:44px 52px;border-radius:22px;background:#141824;
+  border:1px solid rgba(255,255,255,.08);box-shadow:0 20px 60px rgba(0,0,0,.45);max-width:86vw}}
+.lg{{width:88px;height:88px;margin:0 auto 18px;border-radius:22px;display:grid;place-items:center;
+  font-size:34px;font-weight:700;color:#fff;letter-spacing:1px;
+  background:linear-gradient(135deg,#4d6bfe,#7b5cff);box-shadow:0 10px 30px rgba(77,107,254,.3)}}
+h1{{margin:0 0 6px;font-size:21px;word-break:break-all}}
+.sub{{margin:0 0 24px;color:#8a90a8;font-size:13px;word-break:break-all}}
+.cnt{{font-size:62px;font-weight:700;color:#4d6bfe;font-variant-numeric:tabular-nums;line-height:1}}
+.hint{{margin-top:10px;color:#8a90a8;font-size:12px}}
+.row{{margin-top:22px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}}
+a.g{{display:inline-block;padding:10px 22px;border-radius:13px;font-size:14px;text-decoration:none;
+  background:#4d6bfe;color:#fff;font-weight:600}}
+a.g:hover{{filter:brightness(1.1)}}
+button.st{{padding:10px 22px;border-radius:13px;font-size:14px;cursor:pointer;
+  border:1px solid rgba(255,255,255,.14);color:#e8eaf2;background:transparent}}
+button.st:hover{{background:rgba(255,255,255,.06)}}
+</style></head><body>
+<div class="card">
+  <div class="lg">{html_escape(shown[:2].upper())}</div>
+  <h1>{html_escape(shown[:40])}</h1>
+  <p class="sub">{html_escape(url[:120])}</p>
+  <div class="cnt" id="n">10</div>
+  <div class="hint">秒后自动打开 · 扫码 / 验证码时点「停住」，慢慢来</div>
+  <div class="row"><a class="g" href="{url}">立即打开</a>
+    <button class="st" onclick="stop()">停住</button></div>
+</div>
+<script>
+const TARGET = {safe_url};
+let n = 10; let t = null;
+const el = document.getElementById('n');
+t = setInterval(() => {{
+  n--; el.textContent = n > 0 ? n : 'GO';
+  if (n <= 0) {{ clearInterval(t); t = null; location.assign(TARGET); }}
+}}, 1000);
+function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
+  document.querySelector('.hint').textContent = '已停住，点「立即打开」再去。'; }}
+</script></body></html>"""
+        )
+
     @app.get("/manifest.webmanifest")
     async def webmanifest() -> FileResponse:
         return FileResponse(

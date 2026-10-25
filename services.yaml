@@ -211,7 +211,7 @@
 - id: ext-deepseek
   name: DeepSeek
   desc: 对话 · 推理
-  url: https://www.deepseek.com/
+  url: https://chat.deepseek.com/
   group: 外网
   mono: DS
   color: "#4d6bfe"

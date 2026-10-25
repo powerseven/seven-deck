@@ -605,7 +605,9 @@ function card(s){
   const cls = s.group === '外网' ? 'sc ext' : 'sc';
   const dot = (s.up === null || s.up === undefined)
     ? '' : `<span class="dot ${s.up ? '' : 'down'}"></span>`;
-  return `<a class="${cls}" href="${esc(s.url)}" target="_blank" rel="noopener" title="${esc(s.url)}">
+  // 外网链接走启动页（decisions/0047）：倒数 10 秒自动打开，可停住
+  const href = s.group === '外网' ? `/go?url=${encodeURIComponent(s.url)}&name=${encodeURIComponent(s.name || '')}` : s.url;
+  return `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(s.url)}">
     <div class="lg" style="background:${esc(s.color)}">${esc(s.mono)}</div>
     <div style="min-width:0"><div class="nm">${esc(s.name)}</div><div class="ds">${esc(s.desc)}</div></div>
     ${dot}</a>`;
@@ -630,7 +632,7 @@ function renderBookmarks(list){
   }
   box.innerHTML = BM_LIST.map(b => `
     <div class="sc ext" style="position:relative">
-      <a href="${esc(b.url)}" target="_blank" rel="noopener" title="${esc(b.url)}"
+      <a href="/go?url=${encodeURIComponent(b.url)}&name=${encodeURIComponent(b.name || '')}" target="_blank" rel="noopener" title="${esc(b.url)}"
          style="display:flex;gap:10px;align-items:center;text-decoration:none;color:inherit;min-width:0;flex:1">
         <div class="lg" style="background:${esc(b.color || '#64748b')}">${esc(b.mono || (b.name||'?').slice(0,2))}</div>
         <div style="min-width:0;flex:1">

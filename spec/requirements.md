@@ -347,6 +347,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H95 | 播放器续播：位置快照 `.data/resume.json`（15s/暂停/页面隐藏三条上报路），自然播完清零；刷新回来播放条摆好「上次听到 X」，▶ 点一下接上；不写外部状态 | 体验 | `test_resume_upsert_top_and_done`、`test_resume_spot_glue_validates`、`test_resume_and_position_routes_gate` + 公网实测 |
 | H96 | AI 驾驶舱（0045）：继续卡不再上页；`GET /api/now` 合并页内快照+服务正账（同键补封面/直达）+下载中任务，一行 4-6 张；「继续上次的」直接回 `player.items`（含 pos）组队继播；规则回答带 `kind` 供前端长下一步芯片 | 体验 | `test_inprogress_merges_and_dedupes`、`test_ask_resume_gives_player`、`test_now_route_gate` + 公网实测 |
 | H97 | Dockge 工具（0046）：`list_stacks` 扫栈目录读出栈名/服务/镜像（0041 同款只读；页面回复不带 env 值）；`add_stack` 只落**新**栈 compose.yaml（重名拒、>60KB 拒、无 services 拒），默认预览、确认落盘、写完进 writes.log；不启动容器、不删不改已有栈——启动去 Dockge 面板点 | 核心能力 | `test_list_stacks_parses_compose`、`test_add_stack_writes_only_new`、`test_tool_preview_then_apply`、`test_intent_and_rule_reply`、`test_run_tool_add_stack_previews` |
+| H98 | 外链启动页（0047）：`GET /go?url=…` 倒数 10 秒自动打开目标站，可停住/立即去；外网收藏与外网服务卡点开全走它；只放行外部 http(s)——内网 IP/localhost/伪协议 400（防内网跳板）；AI 与人共用同一页 | 体验 | `test_go_renders_countdown`、`test_go_rejects_private_and_bad_scheme`、`test_go_public_ip_is_rejected_but_domain_ok` + 公网实测 |
 
 ## 本期完成定义
 
