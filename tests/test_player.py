@@ -171,7 +171,7 @@ def test_emby_audio_item_native_passthrough(emby_env, monkeypatch):
         ),
     )
     item = asyncio.run(emby_audio.audio_item("111554"))
-    assert item["tracks"][0]["url"].endswith("/Audio/111554/stream.flac")
+    assert "/Audio/111554/stream.flac" in item["tracks"][0]["url"]
     # 实测坑：这版 Emby 头鉴权走不通（掉进转码 500），query 里带 key 才透传
     assert "api_key=emby-admin-key" in item["tracks"][0]["url"]
     assert item["tracks"][0]["dur"] == 210.0
