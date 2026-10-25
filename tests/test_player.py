@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 
 import pytest
 
@@ -456,3 +457,115 @@ def test_music_search_filters_fuzzy_noise(emby_env, monkeypatch):
     monkeypatch.setattr(e, "make_client", boom)
     out = asyncio.run(e.music_search("不存在的一首歌xyz"))
     assert out == []
+
+
+# ── 歌词（decisions/0042）───────────────────────────────────────────
+
+def test_parse_lrc_multi_tags_and_skip_metadata():
+    from seven_deck.player import parse_lrc
+
+    raw = (
+        "[al:范特西]\n"
+        "[00:00.00]周杰伦 - 爱在西元前\n"
+        "[00:07.93][01:32.10]词：方文山\n"
+        "[01:05]曲：周杰伦\n"
+        "没时间戳的行不是歌词\n"
+    )
+    lines = parse_lrc(raw)
+    assert lines == [(0.0, "周杰伦 - 爱在西元前"), (7.93, "词：方文山"),
+                     (65.0, "曲：周杰伦"), (92.1, "词：方文山")]
+
+
+def test_music_lyrics_uses_subtitle_stream(emby_env, monkeypatch):
+    from seven_deck.adapters import emby as e
+
+    got = {}
+
+    class LrcResp:
+        status_code = 200
+        text = "﻿[00:00.00]周杰伦 - 爱在西元前"
+
+    class C:
+        def __init__(self, st, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, headers=None, params=None, **kw):
+            got["url"] = url
+            got["params"] = params
+            if "/Users/" in url:
+                return R({"Items": [{"MediaSources": [{
+                    "Id": "mediasource_113359",
+                    "MediaStreams": [
+                        {"Type": "Audio", "Codec": "flac"},
+                        {"Type": "Subtitle", "Codec": "text", "Index": 2},
+                        {"Type": "Subtitle", "Codec": "lrc", "Index": 3},
+                    ]}]}]})
+            return LrcResp()
+
+    monkeypatch.setattr(e, "make_client", lambda st, **kw: C(st))
+    out = asyncio.run(e.music_lyrics("113359"))
+    assert out == {"lrc": "[00:00.00]周杰伦 - 爱在西元前"}
+    assert "Subtitles/3/Stream.lrc" in got["url"]
+
+    # 没有内嵌歌词 → None，页面不显示
+    class C2(C):
+        async def get(self, url, headers=None, params=None, **kw):
+            if "/Users/" in url:
+                return R({"Items": [{"MediaSources": [{"Id": "ms", "MediaStreams": [
+                    {"Type": "Audio", "Codec": "flac"}]}]}]})
+            raise AssertionError("不该走到字幕端点")
+
+    monkeypatch.setattr(e, "make_client", lambda st, **kw: C2(st))
+    assert asyncio.run(e.music_lyrics("113359")) is None
+
+    # ABS 是说话的没有歌词：胶水层直接回空行
+    from seven_deck import player
+    out = asyncio.run(player.lyrics("abs", "some-item"))
+    assert out == {"ok": True, "lines": []}
+
+
+def test_player_history_record_and_dedupe(monkeypatch, tmp_path):
+    from seven_deck import plays as pl
+
+    monkeypatch.setattr(pl, "data_dir", lambda: tmp_path)
+    assert pl.record({"src": "emby", "ref": "113359", "title": "爱在西元前",
+                      "sub": "范特西 · 周杰伦", "ep": ""})
+    assert not pl.record({"src": "emby", "ref": "113359", "title": "爱在西元前",
+                          "sub": "范特西 · 周杰伦", "ep": ""})  # 60 秒内不算新
+    assert pl.record({"src": "emby", "ref": "114504", "title": "爱的飞行日记",
+                      "sub": "周杰伦", "ep": ""})
+    rows = pl.tail(10)
+    assert [r["ref"] for r in rows] == ["114504", "113359"]  # 最新在上
+    assert rows[0]["title"] == "爱的飞行日记"
+
+
+def test_player_history_and_lyrics_routes_gate():
+    """未登录：历史与歌词都要 401，别裸奔。"""
+    from fastapi.testclient import TestClient
+
+    from seven_deck.main import create_app
+    from seven_deck import plays as pl
+
+    import tempfile
+    monkeydir = tempfile.mkdtemp()
+
+    import seven_deck.config as cfg
+
+    old = os.environ.get("DECK_DATA_DIR")
+    os.environ["DECK_DATA_DIR"] = monkeydir
+    try:
+        c = TestClient(create_app(mcp_token=""))
+        assert c.get("/api/player/history").status_code == 401
+        assert c.post("/api/player/history", json={"src": "emby", "ref": "x" * 8}).status_code == 401
+        assert c.get("/api/player/emby/113359/lyrics").status_code == 401
+    finally:
+        if old is None:
+            del os.environ["DECK_DATA_DIR"]
+        else:
+            os.environ["DECK_DATA_DIR"] = old

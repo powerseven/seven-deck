@@ -27,6 +27,7 @@ from .config import ROOT, settings
 from .mcp_http import McpHttpMiddleware
 from .mcp_tools import build_mcp_server
 from . import player
+from . import plays
 from .probe import probe_health
 from .registry import health_targets
 from .snapshot import get_snapshot
@@ -829,6 +830,45 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         return JSONResponse({"ok": True})
 
     # ── 页面内播放器（decisions/0039）────────────────────────────────
+
+    # 播放历史与歌词的路由要先登记，挡在通配的 resolve / index 前面
+    @app.get("/api/player/history")
+    async def api_player_history(request: Request) -> JSONResponse:
+        """最近在听（decisions/0043）：deck 本地只读清单。"""
+        if _current_user(request) is None:
+            return _denied_user()
+        return JSONResponse(
+            {"ok": True, "items": plays.tail(int(request.query_params.get("limit") or 20))}
+        )
+
+    @app.post("/api/player/history")
+    async def api_player_history_post(request: Request) -> JSONResponse:
+        """页面上报「开播」。登录门在路由上；同条 60 秒内重复上报会自动省掉。"""
+        if _current_user(request) is None:
+            return _denied_user()
+        try:
+            body = await request.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        row = plays.record(
+            {
+                "src": str(body.get("src") or ""),
+                "ref": str(body.get("ref") or ""),
+                "ep": str(body.get("ep") or ""),
+                "title": str(body.get("title") or ""),
+                "sub": str(body.get("sub") or ""),
+            }
+        )
+        if str(body.get("ref") or ""):
+            return JSONResponse({"ok": True, "recorded": bool(row)})
+        return JSONResponse({"ok": False, "error": "缺条目"}, status_code=400)
+
+    @app.get("/api/player/{source}/{ref}/lyrics")
+    async def api_player_lyrics(source: str, ref: str, request: Request) -> JSONResponse:
+        """歌词（decisions/0042）：Emby 音源内嵌 LRC。没有就回空行。"""
+        if _current_user(request) is None:
+            return _denied_user()
+        return JSONResponse(await player.lyrics(source, ref))
 
     @app.get("/api/player/{source}/{ref}")
     async def api_player_resolve(source: str, ref: str, request: Request) -> JSONResponse:

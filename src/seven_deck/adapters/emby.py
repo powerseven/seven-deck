@@ -649,3 +649,54 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
                                 first["sub"] = " · ".join(x for x in [first["sub"], aname] if x)
                         return songs[:limit]
     return []
+
+
+async def music_lyrics(item_id: str) -> dict[str, Any] | None:
+    """歌词（decisions/0042）：音频文件 FLAC 里内嵌的 LRC 字幕轨。
+
+    实测这版 Emby：
+    - 音源里带 Subtitle 流（Codec=lrc 带时间轴、text 纯文本）；
+    - `/Audio/{id}/lyrics` 会走 ffmpeg 然后 500（recon/emby.md 坑），
+      能干活的是通用字幕流端点 `/Videos/{id}/{ms}/Subtitles/{idx}/Stream.lrc`。
+
+    没有内嵌歌词（没有 Subtitle 流）返回 None，页面不显示歌词区。
+    """
+    st = _settings()
+    if not (st.emby_url and st.emby_key and st.emby_user):
+        return None
+    headers = {"X-Emby-Token": st.emby_key}
+    async with make_client(st) as client:
+        r = await get_retry(
+            client,
+            f"{st.emby_url}/Users/{st.emby_user}/Items",
+            headers=headers,
+            params={"Ids": str(item_id), "Fields": "MediaSources"},
+        )
+        if r.status_code != 200:
+            return None
+        it = ((r.json() or {}).get("Items") or [{}])[0]
+        src = (it.get("MediaSources") or [{}])[0]
+        mid = str(src.get("Id") or "")
+        if not mid:
+            return None
+        sub = next(
+            (
+                s
+                for s in src.get("MediaStreams") or []
+                if s.get("Type") == "Subtitle" and s.get("Codec") == "lrc"
+            ),
+            None,
+        )
+        if sub is None or sub.get("Index") is None:
+            return None
+        lr = await get_retry(
+            client,
+            f"{st.emby_url}/Videos/{item_id}/{mid}/Subtitles/{sub['Index']}/Stream.lrc",
+            headers=headers,
+        )
+        if lr.status_code != 200:
+            return None
+        text = (lr.text or "").replace("﻿", "").strip()
+        if not text:
+            return None
+        return {"lrc": text}

@@ -253,6 +253,16 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 .rb-q .qi .qt{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rb-q .qi .qs{flex:none;font-size:9.5px;border:1px solid var(--line);border-radius:6px;padding:1px 5px}
 .rb-q .qi.now .qs{border-color:var(--acc,#6b7cff);color:var(--acc,#6b7cff)}
+/* 歌词（decisions/0042）：悬在播放条上方的一叶，逐行跟唱 */
+.rb-lyr{position:fixed;left:50%;transform:translateX(-50%);z-index:80;display:block;
+  bottom:calc(86px + env(safe-area-inset-bottom));width:min(430px,calc(100vw - 28px));
+  max-height:min(40vh,320px);overflow-y:auto;border-radius:13px;
+  background:rgba(16,18,26,.98);border:1px solid var(--line);box-shadow:0 8px 30px rgba(0,0,0,.45);
+  padding:12px 18px;font-size:13px;color:var(--tx3);line-height:2.05;scroll-behavior:smooth}
+.rb-lyr .ly{white-space:pre-wrap;transition:color .2s}
+.rb-lyr .ly.cur{color:var(--tx);font-weight:600}
+/* 播放历史（decisions/0043）：与队列同一套 .rb-q 皮 */
+.rb-q .qi .ht{flex:none;color:var(--tx3);font-size:10.5px;font-variant-numeric:tabular-nums}
 .rbar .rb-mid{flex:1;min-width:180px}
 .rbar .rbt{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rbar .rbs{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -461,10 +471,14 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
     <input type="range" id="rb-seek" min="0" max="1000" value="0" step="1">
     <div class="rb-times"><span id="rb-cur">0:00</span><span id="rb-total">-:-</span></div>
   </div>
+  <button class="rb-btn" id="rb-lyric" title="歌词" hidden>词</button>
   <button class="rb-btn" id="rb-queue" title="播放队列">≡<i class="rb-n" id="rb-n" hidden>N</i></button>
+  <button class="rb-btn" id="rb-hist" title="最近在听">⏱</button>
   <button class="rb-btn" id="rb-close" title="收起">✕</button>
 </div>
 <div class="rb-q" id="rbQ" hidden></div>
+<div class="rb-lyr" id="rbLyr" hidden></div>
+<div class="rb-q" id="rbHist" hidden></div>
 
 <script>
 let DATA = null;
@@ -1414,7 +1428,8 @@ loadNotifs();
    永远不出后端。有声书按轨连播；进度只对「能写回的源」上报。 */
 const AUD = new Audio();
 const PB = { queue: [], qi: -1, tracks: [], ti: 0, total: 0, sync: false,
-  src: '', ref: '', ep: '', savedAt: 0, drag: false, pend: 0 };
+  src: '', ref: '', ep: '', savedAt: 0, drag: false, pend: 0,
+  lrc: [], li: -1, hist: [] };
 
 function rbPos(){ return (PB.tracks[PB.ti]?.arr || 0) + (AUD.currentTime || 0); }
 function rbFmt(s){
@@ -1446,6 +1461,8 @@ function rbClose(){
   PB.tracks = []; PB.sync = false;
   document.getElementById('rbar').classList.remove('on');
   document.getElementById('rbQ').hidden = true;
+  document.getElementById('rbLyr').hidden = true;
+  document.getElementById('rbHist').hidden = true;
 }
 function qData(btn){
   return { src: btn.dataset.src, ref: btn.dataset.ref, ep: btn.dataset.ep || '',
@@ -1482,6 +1499,8 @@ async function loadItem(it){
     PB.tracks = d.tracks; PB.total = d.total || 0; PB.sync = !!d.can_sync;
     PB.src = it.src; PB.ref = it.ref; PB.ep = it.ep;
     document.getElementById('rb-total').textContent = fmtBarTime(d.total || 0);
+    recPlay(it);
+    loadLrc(it);
     const pos = d.current_sec || 0;
     let i = PB.tracks.findIndex((t) => pos >= (t.arr || 0) && pos < (t.arr || 0) + (t.dur || 0) + 1);
     if (i < 0) i = pos > 0 ? PB.tracks.length - 1 : 0;
@@ -1504,6 +1523,79 @@ function startQueue(items){
     ep: x.ep || '', title: x.title || '', sub: x.sub || '' }));
   PB.qi = 0;
   rbOpenItem();
+}
+/* 最近在听（decisions/0043）：开播即记一条，deck 自己的账，不碰外部 */
+function recPlay(it){
+  if (!it || !it.ref) return;
+  fetch('/api/player/history', { method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ src: it.src, ref: it.ref, ep: it.ep || '',
+      title: it.title || '', sub: it.sub || '' }) }).catch(()=>{});
+}
+async function loadHist(){
+  try{
+    const d = await (await fetch('/api/player/history?limit=30')).json();
+    PB.hist = (d.items || []);
+  }catch(e){ PB.hist = []; }
+}
+function agoOf(ts){
+  if (!ts) return '';
+  const s = Date.now() - new Date(ts.replace(' ', 'T')).getTime();
+  if (!(s > 0)) return '';
+  const m = Math.floor(s/60000);
+  if (m < 1) return '刚刚';
+  if (m < 60) return `${m} 分钟前`;
+  const h = Math.floor(m/60);
+  if (h < 24) return `${h} 小时前`;
+  const d = Math.floor(h/24);
+  return d < 7 ? `${d} 天前` : ts.slice(5, 10);
+}
+function toggleHist(){
+  const box = document.getElementById('rbHist');
+  const lyr = document.getElementById('rbLyr');
+  lyr.hidden = true;
+  if (!box.hidden) { box.hidden = true; return; }
+  document.getElementById('rbQ').hidden = true;
+  box.hidden = false;
+  const rows = PB.hist.map((r) => `
+    <div class="qi" data-h="1" data-src="${esc(r.src)}" data-ref="${esc(r.ref)}" data-ep="${esc(r.ep||'')}"
+         data-t="${esc(r.title)}" data-s="${esc(r.sub||'')}">
+      <span class="qt">${esc(r.title || r.ref)}</span>
+      <span class="ht">${esc(r.sub || '')}</span>
+      <span class="qs">${agoOf(r.ts) || esc(r.ts || '').slice(5, 10)}</span>
+    </div>`).join('');
+  box.innerHTML = rows || '<div class="qi" style="cursor:default">还没放过什么。</div>';
+}
+/* 歌词（decisions/0042）：Emby 歌有内嵌 LRC 轨就浮出来逐行跟 */
+async function loadLrc(it){
+  PB.lrc = []; PB.li = -1;
+  const box = document.getElementById('rbLyr');
+  const btn = document.getElementById('rb-lyric');
+  box.hidden = true; btn.hidden = true; box.innerHTML = '';
+  if (!it || it.src !== 'emby' || !it.ref) return;
+  try{
+    const d = await (await fetch(`/api/player/emby/${encodeURIComponent(it.ref)}/lyrics`)).json();
+    PB.lrc = (d.lines || []);
+    if (!PB.lrc.length) return;
+    box.innerHTML = PB.lrc.map((ln, i) => `<div class="ly" data-l="${i}">${esc(ln[1] || ' ')}</div>`).join('');
+    btn.hidden = false;
+    box.hidden = false;   // 有歌词就默认亮出来
+  }catch(e){}
+}
+function lrcPaint(){
+  if (!PB.lrc.length) return;
+  const t = AUD.currentTime || 0;
+  let i = -1;
+  for (let k = 0; k < PB.lrc.length; k++) { if (PB.lrc[k][0] <= t + 0.2) i = k; }
+  if (i === PB.li) return;
+  PB.li = i;
+  const box = document.getElementById('rbLyr');
+  box.querySelectorAll('.ly.cur').forEach((el) => el.classList.remove('cur'));
+  if (i < 0 || box.hidden) return;
+  const row = box.querySelector(`.ly[data-l="${i}"]`);
+  if (row) {
+    row.classList.add('cur');
+    box.scrollTop = Math.max(0, row.offsetTop - box.clientHeight / 2 + 20);
+  }
 }
 function rbNext(){
   if (PB.qi < PB.queue.length - 1) { rbSave(); PB.qi++; rbOpenItem(); }
@@ -1564,6 +1656,7 @@ AUD.addEventListener('timeupdate', () => {
   const el = document.getElementById('rb-seek');
   if (!PB.drag && PB.total > 0) el.value = Math.round(pos / PB.total * 1000);
   document.getElementById('rb-cur').textContent = fmtBarTime(pos);
+  lrcPaint();
   if (PB.sync && Date.now() - PB.savedAt > 20000) { PB.savedAt = Date.now(); rbSave(); }
 });
 AUD.addEventListener('ended', () => {
@@ -1597,6 +1690,18 @@ window.addEventListener('pagehide', () => {
 (document.getElementById('rb-next')).onclick = rbNext;
 (document.getElementById('rb-prev')).onclick = rbPrev;
 (document.getElementById('rb-queue')).onclick = toggleQueue;
+(document.getElementById('rb-hist')).onclick = toggleHist;
+(document.getElementById('rb-lyric')).onclick = () => {
+  const box = document.getElementById('rbLyr');
+  box.hidden = !box.hidden;
+};
+(document.getElementById('rbHist')).addEventListener('click', (ev) => {
+  const row = ev.target.closest('.qi[data-h]');
+  if (!row) return;
+  document.getElementById('rbHist').hidden = true;
+  startQueue([{ src: row.dataset.src, ref: row.dataset.ref, ep: row.dataset.ep || '',
+    title: row.dataset.t || '', sub: row.dataset.s || '' }]);
+});
 (document.getElementById('rb-close')).onclick = rbClose;
 const rbSeek = document.getElementById('rb-seek');
 rbSeek.addEventListener('input', () => { PB.drag = true; });

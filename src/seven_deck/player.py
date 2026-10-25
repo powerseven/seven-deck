@@ -28,6 +28,7 @@ from .adapters.base import make_client
 from .config import settings
 
 _ONLY_ID = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+_LRC_LINE = re.compile(r"^((?:\[\d+:\d+(?:\.\d+)?\])+)(.*)$")
 
 # 从上游响应搬给浏览器的头；其余（server、date…）不搬
 _COPY = {"content-type", "content-length", "content-range", "accept-ranges", "etag"}
@@ -119,3 +120,36 @@ async def save(
         "saved": False,
         "note": "进度没写回：还差「继续卡用户」自己的播放密钥（ABS_ROOT_API_KEY）",
     }
+
+
+def parse_lrc(raw: str) -> list[tuple[float, str]]:
+    """把 LRC 文本拆成（秒, 一句）的列表，时间轴之外的标签行丢掉。
+
+    多时间戳一行（`[00:01.0][00:30.5]同一句`）按多个起点展开。
+    """
+    lines: list[tuple[float, str]] = []
+    for raw_line in (raw or "").splitlines():
+        m = _LRC_LINE.match(raw_line.strip())
+        if not m:
+            continue
+        tags, text = m.group(1), m.group(2).strip()
+        for t in re.findall(r"\[(\d+):(\d+(?:\.\d+)?)\]", tags):
+            lines.append((int(t[0]) * 60 + float(t[1]), text))
+    lines.sort(key=lambda x: x[0])
+    return lines
+
+
+async def lyrics(source: str, ref: str) -> dict[str, Any]:
+    """给前端歌词（decisions/0042）：以来自解析器拆好的（秒，一句）行。
+
+    只有 Emby 歌有（FLAC 内嵌 LRC 轨）；ABS 是说话的，没有这东西。
+    拿不到也如实说（没有/解析失败 → lines 空），页面就不显示歌词区。
+    """
+    if not _clean(source, ref):
+        return {"ok": False, "error": "来源或条目不对", "lines": []}
+    if source != "emby":
+        return {"ok": True, "lines": []}
+    g = await emby_audio.music_lyrics(ref)
+    if not g:
+        return {"ok": True, "lines": []}
+    return {"ok": True, "lines": parse_lrc(g.get("lrc") or "")}
