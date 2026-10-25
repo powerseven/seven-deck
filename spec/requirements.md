@@ -341,6 +341,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H89 | 音频流经 deck 代理：上游令牌不出后端（`api_key` 不进 URL、走 `X-Emby-Token` 头）；Range 照搬；未登录 401 | 安全 | `test_stream_forwards_range_and_copy_headers`、`test_emby_audio_item_native_passthrough` |
 | H90 | 进度只写回「继续卡那个人」；没配 key 就只听不记；Emby 音乐不写进度（与卡片口径一致） | 安全 | `test_abs_save_progress_uses_continue_user`、`test_abs_save_progress_needs_root_key`、`test_save_validation_and_dispatch` |
 | H91 | 播放队列：点 ▶ 自动按卡片顺序组队；⏭/⏮ 切条（⏮ 超过 3 秒回条首）；≡ 面板可跳任意条；切换前先上报旧条进度 | 体验 | 公网实测（队列面板切条，进度不丢）；后端零改动（`test_player.py` 全绿） |
+| H92 | 一句话点歌：`play_music` 搜 Emby 歌库（歌名/歌手两路），命中即返回带 `player.items` 的载荷并进队列开播；不写任何外部状态、不走预览确认 | 契约 | `test_intent_recognizes_song_phrases`、`test_play_music_tool_payload`、`test_music_search_title_then_artist` + 公网实测 |
 
 ## 本期完成定义
 

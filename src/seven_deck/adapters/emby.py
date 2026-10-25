@@ -535,3 +535,83 @@ async def audio_item(item_id: str) -> dict | None:
         "can_sync": False,
         "auth": {},  # 静态端点：query 带 key 即可（带转码头反而进 ffmpeg 路径）
     }
+
+
+# ── 一句话点歌（decisions/0041）────────────────────────────────────
+
+async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
+    """在 Emby 歌库里搜一条话：先按歌名/演唱者/专辑全文搜，空了再按歌手搜。
+
+    返回内部统一格式（字段名不出适配器）：`ref` 是条目 id（配合
+    /api/player/emby/{ref} 取流），`sub` 给播放条的第二行。
+    """
+    q = str(query or "").strip()
+    if not q or limit <= 0:
+        return []
+    st = _settings()
+    if not (st.emby_url and st.emby_key and st.emby_user):
+        return []
+    headers = {"X-Emby-Token": st.emby_key}
+
+    def song(it: dict) -> dict[str, Any]:
+        artists = it.get("Artists") or []
+        sub = " · ".join(x for x in [(it.get("Album") or ""), artists[0] if artists else ""] if x)
+        dur = (it.get("RunTimeTicks") or 0) / TICKS
+        return {
+            "src": "emby",
+            "ref": str(it.get("Id")),
+            "title": str(it.get("Name") or ""),
+            "sub": sub or "Emby 音乐",
+            "dur": round(dur, 1) if dur else None,
+        }
+
+    async with make_client(st) as client:
+        r = await get_retry(
+            client,
+            f"{st.emby_url}/Users/{st.emby_user}/Items",
+            headers=headers,
+            params={
+                "IncludeItemTypes": "Audio",
+                "searchTerm": q,
+                "Limit": limit,
+                "Fields": "",
+            },
+        )
+        if r.status_code == 200:
+            items = (r.json() or {}).get("Items") or []
+            songs = [s for s in (song(it) for it in items) if s["ref"] and s["title"]]
+            if songs:
+                return songs
+        # 全文没搜到：按歌手来找（「听周杰伦」那类说法）
+        ar = await get_retry(
+            client,
+            f"{st.emby_url}/Artists",
+            headers=headers,
+            params={"searchTerm": q, "Limit": 1},
+        )
+        if ar.status_code == 200:
+            artists = (ar.json() or {}).get("Items") or []
+            if artists:
+                aid = str(artists[0].get("Id") or "")
+                if aid:
+                    by = await get_retry(
+                        client,
+                        f"{st.emby_url}/Users/{st.emby_user}/Items",
+                        headers=headers,
+                        params={
+                            "IncludeItemTypes": "Audio",
+                            "ArtistIds": aid,
+                            "SortBy": "SortName",
+                            "Limit": limit,
+                        },
+                    )
+                    if by.status_code == 200:
+                        rows = (by.json() or {}).get("Items") or []
+                        songs = [s for s in (song(it) for it in rows) if s["ref"] and s["title"]]
+                        if songs:
+                            aname = str(artists[0].get("Name") or "")
+                            first = songs[0]
+                            if aname and aname not in first["sub"]:
+                                first["sub"] = " · ".join(x for x in [first["sub"], aname] if x)
+                        return songs
+    return []

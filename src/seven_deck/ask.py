@@ -153,6 +153,18 @@ def parse_intent(text: str) -> dict[str, Any]:
     if t.startswith("提醒") or "提醒我" in t:
         return {"kind": "remind", "text": t}
 
+    # 点歌（decisions/0041）：听/放/播 X → Emby 歌库匹配后直接进播放队列。
+    # 这一意图不写任何外部状态，属于页面本地动作。
+    m = re.match(
+        r"^(?:帮我|请|麻烦)?\s*(?:播放|来|听|放|播)\s*(?:一?首|点|些|几首)?\s*(.+?)"
+        r"(?:(?:这一?首)?歌|的音乐|音乐|的歌)?$",
+        t,
+    )
+    if m:
+        q = m.group(1).strip(" ，,。！!？?")
+        if q and q not in ("什么", "吧", "一首歌", "音乐吧", "歌吧"):
+            return {"kind": "play_music", "query": q}
+
     # 写：标记已看 / 未看
     m = re.search(
         r"(?:把|将|给|帮我)?\s*(.+?)\s*(?:标记为|标为|标成|设为|置为|标记)\s*(已看|看过|看完|未看|没看过)",
@@ -415,6 +427,7 @@ HELP = (
     "· 把 第2期 看到 40 分钟\n"
     "· 收藏 黑客帝国\n"
     "· 刚才改过什么\n"
+    "· 听 一路向北 / 来点周杰伦（歌库点歌，打进页里直接播）\n"
     "· 找一部 4K 的星际穿越（列出片源；挑好后确认加入下载）\n"
     "· 记住 我不吃香菜 / 我的偏好（长期偏好归默认 agent 管）\n"
     "· 新话题（清掉刚才的对话记忆）"
@@ -518,6 +531,15 @@ async def ask_rules(
 
     if kind == "unknown":
         return {"ok": True, "reply": f"没听懂「{intent['text']}」。\n\n{HELP}", "pending": None}
+
+    if kind == "play_music":
+        from . import mcp_tools
+
+        try:
+            out = await mcp_tools.tool_play_music(intent["query"])
+        except Exception as exc:  # noqa: BLE001 - 歌库挂了就一句话说明，别拖垮页面
+            return {"ok": True, "reply": f"点歌失败：{exc}", "pending": None}
+        return {"ok": True, "reply": out.get("reply") or "没搜到。", "player": out.get("player"), "pending": None}
 
     if kind == "brief":
         return {"ok": True, "reply": await _reply_brief(binding), "pending": None}
@@ -853,6 +875,8 @@ LLM_SYSTEM = """\
   不要为了凑格式硬做表，也不要编造数据填表。
 - 要改东西（标记已看、收藏、设进度、暂停种子）时，调用写工具后**只会拿到预览**。
   这时要告诉用户「会变成什么样」，并让用户在页面上点「确认执行」——你不能自己确认。
+- 用户说「听/放一首歌、来点某歌手的歌」时：调 play_music（直接进页内
+  播放队列开播，本地动作、不用预览）。想看歌单本身可先调 search_music。
 - 用户说「找片 / 下载某部片」时：先调 search_downloads 列候选（带序号和体积/做种），
   等用户挑；用户确认某一号后调 add_download（默认只预览，页面点确认才真的加）。
 - 用户说「X 分钟后 / 明天 8 点 提醒我…」时，先把相对时间换算成带 +08:00 的
@@ -862,7 +886,8 @@ LLM_SYSTEM = """\
 
 可用工具：get_brief（今日简报）、list_resume（继续卡）、search_library（跨库搜索，
 结果里的 id 是写工具要用的）、list_services（服务清单）、check_health（谁在线）、
-recent_writes（改动日志），以及四个写工具（set_emby_progress / mark_emby_watched /
+recent_writes（改动日志）、search_music（搜歌）、play_music（点歌开播，本地动作
+不用确认），以及四个写工具（set_emby_progress / mark_emby_watched /
 mark_emby_favorite / set_torrent_paused）。
 """
 
@@ -988,6 +1013,12 @@ async def _run_tool(
         return await mcp_tools.tool_search_downloads(
             str(args.get("query", "")), limit=int(args.get("limit", 8) or 8), actor=actor
         ), None
+    if name == "search_music":
+        return await mcp_tools.tool_search_music(
+            str(args.get("query", "")), limit=int(args.get("limit", 12) or 12)
+        ), None
+    if name == "play_music":
+        return await mcp_tools.tool_play_music(str(args.get("query", ""))), None
 
     if name == "add_reminder":
         return await mcp_tools.tool_add_reminder(

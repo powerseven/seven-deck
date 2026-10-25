@@ -94,6 +94,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 一句话找片（搜资源/加下载） | `spec/decisions/0038-*.md` |
 | 页面内播放器（音乐/有声书原地听） | `spec/decisions/0039-*.md` |
 | 播放队列（组队/切条/出队面板） | `spec/decisions/0040-*.md` |
+| 一句话点歌（AI 入口直用 Emby 歌库） | `spec/decisions/0041-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |

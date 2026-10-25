@@ -898,6 +898,7 @@ async function doAsk(text){
   addMsg(d.reply || d.error || '没结果', 'bot', !d.ok);
   addCards(d.cards);
   if(d.pending) showConfirm(d.pending, d.summary);
+  if (d.player && d.player.items) startQueue(d.player.items);
 }
 
 // 「问谁」下拉（decisions/0023）——数据来自 /api/deck 的 agents，没配就没有这一项
@@ -1496,6 +1497,14 @@ async function rbOpenItem(){
   document.getElementById('rbs').textContent = '取播放信息…';
   await loadItem(it);
 }
+/* 点歌入口（decisions/0041）：ask 拿到 items 直接组队开播 */
+function startQueue(items){
+  if (!items || !items.length) return;
+  PB.queue = items.map((x) => ({ src: x.src || 'emby', ref: String(x.ref),
+    ep: x.ep || '', title: x.title || '', sub: x.sub || '' }));
+  PB.qi = 0;
+  rbOpenItem();
+}
 function rbNext(){
   if (PB.qi < PB.queue.length - 1) { rbSave(); PB.qi++; rbOpenItem(); }
 }
@@ -1539,7 +1548,11 @@ function rbPlay(i, offset){
   AUD.src = `/api/player/${PB.src}/${encodeURIComponent(PB.ref)}/${t.index}`;
   PB.pend = offset || 0;
   AUD.load();
-  AUD.play().catch(() => {});
+  AUD.play().catch(() => {
+    // 手机浏览器拦自动播：不报错，提示一上行
+    const s = document.getElementById('rbs');
+    if (s) s.textContent = '浏览器拦了自动播——点左下 ▶ 开播';
+  });
   rbPaint();
 }
 AUD.addEventListener('loadedmetadata', () => {

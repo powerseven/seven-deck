@@ -80,9 +80,10 @@ READ_TOOLS = {
     "list_bookmarks",
     "list_reminders",
     "search_downloads",
+    "search_music",
 }
 #: 本地数据的写（提醒）：会改东西但不破坏、也不碰外部服务（decisions/0029）
-LOCAL_WRITE_TOOLS = {"add_reminder"}
+LOCAL_WRITE_TOOLS = {"add_reminder", "play_music"}
 WRITE_TOOLS = {
     "set_emby_progress",
     "mark_emby_watched",

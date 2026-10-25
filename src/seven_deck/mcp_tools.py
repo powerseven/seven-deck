@@ -6,6 +6,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from .audit import tail as recent_write_log
+from .adapters import emby
 from .config import settings
 from .probe import probe_health
 from .registry import health_targets, load_services
@@ -203,6 +204,40 @@ async def tool_add_download(index: int, apply: bool = False, actor: str = "") ->
         return await moviepilot_dl.add(int(index), actor=actor, apply=apply)
     except Exception as exc:  # noqa: BLE001
         return _failure(exc)
+
+
+async def tool_search_music(query: str, limit: int = 12) -> dict[str, Any]:
+    """在 Emby 歌库里搜歌（只读）。结果可直接交给 play_music。"""
+    try:
+        songs = await emby.music_search(str(query), limit=max(1, min(limit, 30)))
+        return {"ok": True, "query": query, "count": len(songs), "items": songs}
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_play_music(query: str) -> dict[str, Any]:
+    """一句话点歌：翻到匹配的歌并给出「进队列开播」的动作。
+
+    播放不改任何外部状态（Emby 的音乐进度本来就不记，见 recon/emby.md
+    坑 5），所以这是本地动作，不走预览/确认。没搜到就如实说。
+    """
+    songs = await tool_search_music(str(query), 12)
+    if not songs.get("ok"):
+        return songs
+    items = songs.get("items") or []
+    if not items:
+        return {
+            "ok": True,
+            "reply": f"歌库里没搜到「{query}」相关的歌。换个名字，或者要找片子请说「搜 X」。",
+            "player": None,
+        }
+    names = "、".join(f"《{s['title']}》" for s in items[:3])
+    more = f" 等 {len(items)} 首" if len(items) > 3 else ""
+    return {
+        "ok": True,
+        "reply": f"从 Emby 歌库找到了：{names}{more}，开始播第一首，其余在队列里。",
+        "player": {"items": items[:12]},
+    }
 
 
 async def tool_recent_writes(limit: int = 20) -> dict[str, Any]:
@@ -541,6 +576,30 @@ def build_mcp_server() -> MCPServer:
     )
     async def add_download_tool(index: int, apply: bool = False) -> dict[str, Any]:
         return await tool_add_download(index, apply=apply)
+
+    @server.tool(
+        name="search_music",
+        title="搜歌",
+        description=(
+            "在 Emby 歌库里搜歌（只读）：按歌名/演唱者/专辑全文搜，空了再按歌手搜。"
+            "返回 items：src=emby、ref=条目 id、title、sub。"
+        ),
+        annotations=READ_ONLY,
+    )
+    async def search_music_tool(query: str, limit: int = 12) -> dict[str, Any]:
+        return await tool_search_music(query, limit=limit)
+
+    @server.tool(
+        name="play_music",
+        title="点歌开播",
+        description=(
+            "一句话点歌：搜 Emby 歌库并把结果直接送进页面播放队列开播（第一首即播，"
+            "其余排在队列里）。不加进度、不改收藏，无外部状态变化，不必先预览。"
+        ),
+        annotations=LOCAL_WRITE,
+    )
+    async def play_music_tool(query: str) -> dict[str, Any]:
+        return await tool_play_music(query)
 
     @server.tool(
         name="add_reminder",

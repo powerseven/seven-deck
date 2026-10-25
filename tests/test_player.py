@@ -306,3 +306,115 @@ def test_save_validation_and_dispatch(monkeypatch):
     out = asyncio.run(player.save("abs", "i-abc", 30, 300, "ep-1"))
     assert out["saved"] is True
     assert calls["args"] == ("i-abc", 30.0, 300.0, "ep-1")
+
+
+# ── 一句话点歌（decisions/0041）────────────────────────────────────
+
+def test_music_search_title_then_artist(emby_env, monkeypatch):
+    """全文搜先命中歌名；没有时按歌手搜。"""
+    from seven_deck.adapters import emby as e
+
+    class SeqC:
+        def __init__(self, calls):
+            self.calls = calls
+            self.i = 0
+
+        async def get(self, url, headers=None, **kw):
+            fn = self.calls[min(self.i, len(self.calls) - 1)]
+            self.i += 1
+            if fn is None:
+                return R({"Items": []})
+            return R(fn)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(e, "make_client", lambda st, **kw: SeqC([]))
+    # 第 1 步全文搜命中
+    c1 = SeqC([
+        {"Items": [
+            {"Id": "900", "Name": "一路向北", "Artists": ["周杰伦"], "Album": "十一月的萧邦",
+             "RunTimeTicks": 300_000_000},
+        ]},
+        None,
+        None,
+    ])
+    monkeypatch.setattr(e, "make_client", lambda st, **kw: c1)
+    out = asyncio.run(e.music_search("一路向北"))
+    assert len(out) == 1
+    assert out[0] == {"src": "emby", "ref": "900", "title": "一路向北",
+                      "sub": "十一月的萧邦 · 周杰伦", "dur": 30.0}
+
+    # 全文空 → 歌手搜
+    c2 = SeqC([
+        None,  # 全文搜空
+        {"Items": [{"Id": "a-1", "Name": "周杰伦"}]},  # 歌手命中
+        {"Items": [
+            {"Id": "901", "Name": "七里香", "Artists": [], "Album": "七里香", "RunTimeTicks": 0},
+            {"Id": "", "Name": "坏数据"},
+        ]},
+    ])
+    monkeypatch.setattr(e, "make_client", lambda st, **kw: c2)
+    out = asyncio.run(e.music_search("周杰伦"))
+    assert [x["ref"] for x in out] == ["901"]
+    assert "周杰伦" in out[0]["sub"]
+
+
+def test_play_music_tool_payload(monkeypatch):
+    from seven_deck import mcp_tools as mt
+
+    async def fake_search(query, limit=12):
+        return {"ok": True, "query": query, "count": 2,
+                "items": [{"src": "emby", "ref": "900", "title": "一路向北",
+                           "sub": "周杰伦", "dur": 300.0},
+                          {"src": "emby", "ref": "901", "title": "七里香",
+                           "sub": "周杰伦", "dur": None}]}
+
+    monkeypatch.setattr(mt, "tool_search_music", fake_search)
+    out = asyncio.run(mt.tool_play_music("一路向北"))
+    assert out["ok"] is True
+    assert out["player"]["items"][0]["ref"] == "900"
+    assert "一路向北" in out["reply"]
+
+    async def fake_empty(query, limit=12):
+        return {"ok": True, "query": query, "count": 0, "items": []}
+
+    monkeypatch.setattr(mt, "tool_search_music", fake_empty)
+    out = asyncio.run(mt.tool_play_music(" nonexistent "))
+    assert out["player"] is None
+    assert "没搜到" in out["reply"]
+
+
+def test_intent_recognizes_song_phrases():
+    from seven_deck.ask import parse_intent
+
+    for phrase, q in (("听 一路向北", "一路向北"), ("来点周杰伦", "周杰伦"),
+                      ("播放晴天", "晴天"), ("放一首告白气球", "告白气球"),
+                      ("帮我听七里香的歌", "七里香")):
+        i = parse_intent(phrase)
+        assert i["kind"] == "play_music", phrase
+        assert i["query"] == q, phrase
+    # 别的话别被误抓
+    assert parse_intent("搜一下 三体")["kind"] != "play_music"
+    assert parse_intent("有哪些提醒")["kind"] == "reminders"
+
+
+def test_ask_rules_raises_queue(monkeypatch):
+    """ask_rules(play_music) 返回带 player 的载荷，前端据此组队。"""
+    import seven_deck.mcp_tools as mcp
+    from seven_deck import ask as m
+
+    async def fake_play(query):
+        assert query == "一路向北"
+        return {"ok": True,
+                "reply": "从 Emby 歌库找到了：…",
+                "player": {"items": [{"src": "emby", "ref": "900", "title": "一路向北",
+                                      "sub": "周杰伦", "dur": 300.0}]}}
+
+    monkeypatch.setattr(mcp, "tool_play_music", fake_play)
+    out = asyncio.run(m.ask_rules("听 一路向北"))
+    assert out["ok"] is True
+    assert out["player"]["items"][0]["title"] == "一路向北"
