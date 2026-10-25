@@ -350,6 +350,7 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H98 | 外链启动页（0047）：`GET /go?url=…` 倒数 10 秒自动打开目标站，可停住/立即去；外网收藏与外网服务卡点开全走它；只放行外部 http(s)——内网 IP/localhost/伪协议 400（防内网跳板）；AI 与人共用同一页 | 体验 | `test_go_renders_countdown`、`test_go_rejects_private_and_bad_scheme`、`test_go_public_ip_is_rejected_but_domain_ok` + 公网实测 |
 | H99 | 「打开 X」意图（0047 勘误）：规则层对收藏（内置外网组）精确名/子串匹配，命中回 /go 启动页 Markdown 链接；认不出直说不猜；Hermes agents 的系统提示补「开外站给 /go 链接，不说装 Chromium」 | 体验 | `test_intent_open_and_reply`、`test_style_hint_tells_bots_the_launcher` |
 | H100 | 一句话加容器（0046 勘误）：规则层识别「加一个 X 容器」→ 贴了 compose 就直接用（名字从「叫 xxx」抠），否则 LLM 按 `STACK_DRAFT_PROMPT` 起草 JSON {name, compose}；`stacks.validate()` + 预览链 → 页面确认才落盘；只新建不启动，启动仍在 Dockge 面板 | 核心能力 | `test_add_stack_intent`、`test_add_stack_flow_with_pasted_compose`、`test_add_stack_flow_needs_name`、`test_add_stack_llm_draft`、`test_add_stack_llm_off` |
+| H101 | 发布页（0048）：`POST /api/publish`（JSON 或 multipart `file`）接收单文件 HTML，Bearer `MCP_TOKEN` 或登录即可；落 `.data/pages/<slug>/`（2MB 上限、同 slug 覆盖、不删除）；`/pub/<slug>/` 访问，默认登录可见、`public=true` 任何人可看；响应带 CSP `sandbox`（无 allow-same-origin）隔离源；首页「我的页面」+ 发布弹层；MCP `list_pages`/`publish_page` | 核心能力 | `test_publish_and_serve_public`、`test_private_page_needs_login`、`test_publish_multipart_file_upload`、`test_publish_with_token_header`、`test_publish_bad_content_type_and_empty` + 公网实测 |
 
 ## 本期完成定义
 

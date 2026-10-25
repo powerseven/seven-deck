@@ -375,6 +375,13 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
         <button class="btn ok" style="padding:4px 10px;font-size:11px;margin-left:8px" onclick="openBm()">+ 添加</button>
       </div>
       <div class="svcgrid" id="ext"></div>
+
+      <div class="sh" style="margin-top:24px">
+        <h2>我的页面</h2>
+        <span class="note" id="pagenote">AI 生成的 HTML 挂在这里就能分享</span>
+        <button class="btn ok" style="padding:4px 10px;font-size:11px;margin-left:8px" onclick="openPub()">+ 发布页面</button>
+      </div>
+      <div class="svcgrid" id="pages"></div>
     </div>
     <div>
       <div class="sh" style="margin-top:0"><h2>数据源</h2></div>
@@ -474,6 +481,34 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
     <div class="pal-foot" style="align-items:center;gap:8px">
       <button class="btn no" style="padding:5px 12px" onclick="closeBm()">算了</button>
       <button class="btn ok" style="padding:5px 12px;margin-left:auto" onclick="saveBm()">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="pubov" onclick="if(event.target===this)closePub()">
+  <div class="pal" style="width:min(680px,94vw)">
+    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
+      <strong style="font-weight:500">发布页面</strong>
+      <div style="font-size:11px;color:var(--tx3);margin-top:5px">
+        贴一段单文件 HTML（样式/脚本内联）。发布后地址是 <code>/pub/&lt;地址名&gt;/</code>；
+        默认登录可见，勾「公开」则任何人可看。页面跑在隔离源里，碰不到 deck 的数据。
+      </div>
+    </div>
+    <div style="padding:12px 16px 8px;display:grid;gap:8px;font-size:12px">
+      <input id="pubTitle" placeholder="标题（比如：家庭周报）" autocomplete="off"
+             style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+      <input id="pubSlug" placeholder="地址名（小写字母/数字/横线，可留空自动取）" autocomplete="off"
+             style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+      <textarea id="pubHtml" rows="10" placeholder="<html>…</html>"
+                style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.45;resize:vertical;outline:none"></textarea>
+      <label style="display:flex;gap:7px;align-items:center;color:var(--tx3)">
+        <input type="checkbox" id="pubPublic"> 公开（任何人凭地址可看，不需要登录）
+      </label>
+      <div id="pubMsg" style="color:var(--bad);font-size:11.5px"></div>
+    </div>
+    <div class="pal-foot" style="align-items:center;gap:8px">
+      <button class="btn no" style="padding:5px 12px" onclick="closePub()">算了</button>
+      <button class="btn ok" style="padding:5px 12px;margin-left:auto" onclick="savePub()">发布</button>
     </div>
   </div>
 </div>
@@ -588,6 +623,7 @@ function render(d){
   }).join('');
 
   loadBookmarks().then(renderBookmarks);   // 外网收藏单独渲染（自带摘要）
+  loadPages().then(renderPages);           // 我的页面（0048）
 
   const up = services.filter(s => s.up !== null && s.up !== undefined);
   const alive = up.filter(s => s.up).length;
@@ -821,6 +857,58 @@ function mdToHtml(src){
     out.push('<p>' + buf.map(b => mdInline(mdEsc(b))).join('<br>') + '</p>');
   }
   return out.join('\n');
+}
+
+/* ── 我的页面（decisions/0048）：AI 生成的 HTML 挂 /pub/<slug>/ ── */
+let PAGE_LIST = [];
+async function loadPages(){
+  try{
+    const d = await (await fetch('/api/pages')).json();
+    return d.pages || [];
+  }catch(e){ return []; }
+}
+function renderPages(list){
+  PAGE_LIST = list || [];
+  const box = document.getElementById('pages');
+  document.getElementById('pagenote').textContent = PAGE_LIST.length
+    ? `${PAGE_LIST.length} 个页面 · 点开即看`
+    : 'AI 生成的 HTML 挂在这里就能分享';
+  box.innerHTML = PAGE_LIST.map(p => `
+    <a class="sc ext" href="/pub/${encodeURIComponent(p.slug)}/" target="_blank" rel="noopener"
+       title="${esc('/pub/' + p.slug + '/')}">
+      <div class="lg" style="background:#334155">${esc((p.title || p.slug).slice(0, 2))}</div>
+      <div style="min-width:0"><div class="nm">${esc(p.title || p.slug)}</div>
+        <div class="ds">${p.public ? '公开' : '仅登录可见'} · ${Math.max(1, Math.round((p.bytes || 0) / 1024))} KB</div></div>
+    </a>`).join('') || '<div style="color:var(--tx3);font-size:13px">还没有发布过页面。</div>';
+}
+function openPub(){
+  document.getElementById('pubov').classList.add('on');
+  document.getElementById('pubTitle').value = '';
+  document.getElementById('pubSlug').value = '';
+  document.getElementById('pubHtml').value = '';
+  document.getElementById('pubPublic').checked = false;
+  document.getElementById('pubMsg').textContent = '';
+}
+function closePub(){ document.getElementById('pubov').classList.remove('on'); }
+async function savePub(){
+  const msg = document.getElementById('pubMsg');
+  const body = {
+    title: document.getElementById('pubTitle').value.trim(),
+    slug: document.getElementById('pubSlug').value.trim(),
+    html: document.getElementById('pubHtml').value,
+    public: document.getElementById('pubPublic').checked,
+  };
+  if (!body.html.trim()){ msg.textContent = '先贴一段 HTML'; return; }
+  msg.textContent = '发布中…';
+  let r;
+  try{
+    r = await fetch('/api/pages', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  }catch(e){ msg.textContent = '连不上服务端'; return; }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok){ msg.textContent = '没发上：' + (d.hint || d.error || '未知'); return; }
+  closePub();
+  renderPages(await loadPages());
+  if (d.url) window.open(d.url, '_blank');
 }
 
 /* ── 自动打开（0047 勘误2）：回复带启动页链接时，页面倒数 5 秒自己开窗 ── */

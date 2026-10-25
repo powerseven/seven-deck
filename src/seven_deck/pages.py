@@ -1,0 +1,149 @@
+"""发布页（decisions/0048）：把 AI 生成的 HTML 挂到 `/pub/<slug>/` 下。
+
+存储是磁盘，不是数据库：
+
+    .data/pages/<slug>/
+      index.html     页面本体（单文件，样式/脚本内联）
+      meta.json      {slug, title, public, created, bytes}
+
+两条边界：
+
+1. **只做新建/覆盖，不做删除**（和 add_stack 同规矩；删除是危险操作，留给人）。
+2. **发布页跑在隔离源里**：渲染时带 `CSP: sandbox`（无 allow-same-origin），
+   所以页面拿不到 deck 的 cookie、调不了 deck 的 API——AI 写的脚本再野，
+   也进不了驾驶舱同源。代价是发布页不能用同源相对路径取 deck 的文件。
+
+访问规则：默认要 deck 登录；`public=true` 时任何人可看（slug 就是分享地址）。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from .audit import data_dir, record
+
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
+MAX_BYTES = 2 * 1024 * 1024  # 单页 2MB：够放 inline 的图/脚本，再多就该拆资源了
+
+
+def pages_dir() -> Path:
+    d = data_dir() / "pages"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _dir(slug: str) -> Path:
+    return pages_dir() / slug
+
+
+def _read_meta(slug: str) -> dict[str, Any] | None:
+    p = _dir(slug) / "meta.json"
+    if not p.exists():
+        return None
+    try:
+        meta = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - 坏掉的 meta 当成没有，不炸页面
+        return None
+    return meta if isinstance(meta, dict) else None
+
+
+def list_pages() -> list[dict[str, Any]]:
+    """所有已发布页，最新的在前。"""
+    rows: list[dict[str, Any]] = []
+    for d in pages_dir().iterdir():
+        if not d.is_dir() or not (d / "index.html").exists():
+            continue
+        meta = _read_meta(d.name) or {}
+        rows.append({
+            "slug": d.name,
+            "title": str(meta.get("title") or d.name),
+            "public": bool(meta.get("public")),
+            "created": float(meta.get("created") or 0),
+            "bytes": int(meta.get("bytes") or (d / "index.html").stat().st_size),
+        })
+    rows.sort(key=lambda r: r["created"], reverse=True)
+    return rows
+
+
+def get_page(slug: str) -> dict[str, Any] | None:
+    slug = str(slug or "").strip().lower()
+    if not _SLUG.match(slug):
+        return None
+    f = _dir(slug) / "index.html"
+    if not f.exists():
+        return None
+    meta = _read_meta(slug) or {}
+    return {
+        "slug": slug,
+        "title": str(meta.get("title") or slug),
+        "public": bool(meta.get("public")),
+        "html": f.read_text(encoding="utf-8"),
+    }
+
+
+def suggest_slug(title: str) -> str:
+    """从标题里抠一个像样的 slug；中文标题抠不出来就退成时间戳名字。"""
+    base = re.sub(r"[^a-z0-9]+", "-", str(title or "").lower()).strip("-")
+    base = base[:32].strip("-")
+    if len(base) >= 2 and _SLUG.match(base) and re.search(r"[a-z]", base):
+        return base
+    return "page-" + time.strftime("%m%d-%H%M%S")
+
+
+def validate(slug: str, html: str) -> str:
+    """返回空串表示能发布，否则一句给人看的原因。"""
+    slug = str(slug or "").strip().lower()
+    html = str(html or "")
+    if not _SLUG.match(slug):
+        return "地址名只许小写字母数字和横线（2-41 位），例如 my-report"
+    if not html.strip():
+        return "HTML 是空的"
+    if len(html.encode("utf-8")) > MAX_BYTES:
+        return f"HTML 太大（>{MAX_BYTES // 1024 // 1024}MB），先精简或把素材外链"
+    low = html.lower()
+    if "<html" not in low and "<body" not in low and "<div" not in low and "<!doctype" not in low:
+        return "这不像一段 HTML（没找到 <html>/<body>/<div>）"
+    return ""
+
+
+def publish(
+    slug: str, html: str, title: str = "", public: bool = False, actor: str = ""
+) -> dict[str, Any]:
+    """发布（或覆盖）一页。返回 {ok, slug, title, public, bytes, replaced}。"""
+    slug = str(slug or "").strip().lower()
+    html = str(html or "").strip()
+    err = validate(slug, html)
+    if err:
+        return {"ok": False, "error": err}
+    d = _dir(slug)
+    replaced = (d / "index.html").exists()
+    d.mkdir(parents=True, exist_ok=True)
+    body = html + ("\n" if not html.endswith("\n") else "")
+    (d / "index.html").write_text(body, encoding="utf-8")
+    meta = {
+        "slug": slug,
+        "title": str(title or slug).strip()[:80] or slug,
+        "public": bool(public),
+        "created": time.time(),
+        "bytes": len(body.encode("utf-8")),
+    }
+    (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    record(
+        "page.publish",
+        {"slug": slug, "title": meta["title"], "public": meta["public"], "bytes": meta["bytes"]},
+        {"ok": True, "replaced": replaced},
+        user=actor,
+    )
+    return {
+        "ok": True,
+        "slug": slug,
+        "title": meta["title"],
+        "public": meta["public"],
+        "bytes": meta["bytes"],
+        "replaced": replaced,
+        "url": f"/pub/{slug}/",
+    }

@@ -15,6 +15,7 @@ from .snapshot import get_snapshot
 from . import bookmarks
 from . import reminders
 from . import stacks
+from . import pages as pages_mod
 from .adapters import moviepilot_dl
 from . import summaries
 from . import users as users_mod
@@ -244,6 +245,44 @@ async def tool_play_music(query: str) -> dict[str, Any]:
 async def tool_recent_writes(limit: int = 20) -> dict[str, Any]:
     rows = recent_write_log(limit=max(1, min(limit, 100)))
     return {"ok": True, "count": len(rows), "writes": rows}
+
+
+async def tool_list_pages() -> dict[str, Any]:
+    """已发布页清单（decisions/0048，只读）。"""
+    try:
+        rows = pages_mod.list_pages()
+        return {"ok": True, "count": len(rows), "pages": rows}
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_publish_page(
+    html: str, title: str = "", slug: str = "", public: bool = False,
+    apply: bool = False, actor: str = "",
+) -> dict[str, Any]:
+    """发布一页单文件 HTML 到 /pub/<slug>/（decisions/0048）。
+
+    默认只预览；apply=true 才落盘。同 slug 覆盖算编辑，不做删除。
+    默认要登录才能看；public=true 则任何人可看（slug 即分享地址）。
+    """
+    slug = str(slug or "").strip().lower() or pages_mod.suggest_slug(title)
+    if not apply:
+        exists = pages_mod.get_page(slug)
+        err = pages_mod.validate(slug, html)
+        return {
+            "ok": not err,
+            "preview": True,
+            **({"error": err} if err else {}),
+            "before": f"已有页面「{exists['title']}」（{len(exists['html'])} 字节）" if exists else "没有这个页面",
+            "after": {
+                "slug": slug,
+                "title": title or slug,
+                "public": bool(public),
+                "bytes": len(str(html).encode("utf-8")),
+            },
+            "hint": "确认无误后加 apply=true 才写盘；页面地址 /pub/" + slug + "/",
+        }
+    return pages_mod.publish(slug, html, title=title, public=public, actor=actor)
 
 
 async def tool_list_stacks() -> dict[str, Any]:
@@ -723,6 +762,36 @@ def build_mcp_server() -> MCPServer:
     )
     async def get_deck(force_refresh: bool = False) -> dict[str, Any]:
         return await tool_get_deck(force_refresh=force_refresh, binding=None)
+
+    @server.tool(
+        name="list_pages",
+        title="已发布页面",
+        description=(
+            "列出挂在 /pub/<slug>/ 下的发布页（decisions/0048）：标题、地址名、是否公开、大小。"
+            "只读；内容用浏览器打开对应地址看。"
+        ),
+        annotations=READ_ONLY,
+    )
+    async def list_pages() -> dict[str, Any]:
+        return await tool_list_pages()
+
+    @server.tool(
+        name="publish_page",
+        title="发布 HTML 页面",
+        description=(
+            "把一段单文件 HTML 发布到 /pub/<slug>/（decisions/0048）。默认只预览，"
+            "确认后 apply=true 才写盘。同 slug 覆盖（算编辑），不能删除。"
+            "默认要 deck 登录才能看；public=true 时任何人可看。"
+            "页面被 CSP sandbox 隔离：拿不到 deck 的 cookie、调不了 deck 的 API。"
+        ),
+        annotations=WRITE,
+    )
+    async def publish_page(
+        html: str, title: str = "", slug: str = "", public: bool = False, apply: bool = False
+    ) -> dict[str, Any]:
+        return await tool_publish_page(
+            html=html, title=title, slug=slug, public=public, apply=apply
+        )
 
     @server.tool(
         name="list_stacks",

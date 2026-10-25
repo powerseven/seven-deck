@@ -642,6 +642,7 @@ HELP = (
     "· 我上次看到哪了\n"
     "· 有哪些服务 / 谁挂了\n"
     "· 现在跑着哪些容器 / 有哪些栈\n"
+    "· 我发布了哪些页面 / 把这段 HTML 发布出去\n"
     "· 加一个 memos 容器（我起草 compose → 预览 → 确认落盘，启动去 Dockge 面板点）\n"
     "· 搜一下 三体 / 找 黑客帝国\n"
     "· 10 分钟后提醒我 关火 / 明天 8:30 提醒我 交房租\n"
@@ -1091,6 +1092,15 @@ async def _apply_step(
             str(args.get("name") or ""), str(args.get("compose") or ""), apply=True, actor=actor
         )
 
+    if tool == "publish_page":
+        from . import mcp_tools
+
+        return await mcp_tools.tool_publish_page(
+            str(args.get("html") or ""), title=str(args.get("title") or ""),
+            slug=str(args.get("slug") or ""), public=bool(args.get("public")),
+            apply=True, actor=actor,
+        )
+
     if tool == "mark_emby_watched":
         return await mark_emby_watched(
             args["item_id"], args["watched"], apply=True,
@@ -1164,6 +1174,7 @@ WRITE_TOOLS = {
     "set_torrent_paused",
     "sync_library_index",
     "add_stack",
+    "publish_page",
 }
 
 
@@ -1200,6 +1211,8 @@ def _write_summary(tool: str, args: dict[str, Any], preview: dict[str, Any]) -> 
         return f"{'暂停' if args.get('paused') else '恢复'}种子 {args.get('torrent_hash', '')[:12]}"
     if tool == "add_stack":
         return f"新建栈「{args.get('name', '')}」"
+    if tool == "publish_page":
+        return f"发布页面「{args.get('title') or args.get('slug') or '未命名'}」"
     return tool
 
 
@@ -1246,6 +1259,12 @@ async def _run_tool(
                 str(forced.get("item_id", "")), bool(forced.get("favorite")),
                 apply=False, binding=binding, actor=actor,
             )
+        elif name == "publish_page":
+            preview = await mcp_tools.tool_publish_page(
+                str(forced.get("html", "")), title=str(forced.get("title", "")),
+                slug=str(forced.get("slug", "")), public=bool(forced.get("public")),
+                apply=False, actor=actor,
+            )
         elif name == "add_stack":
             preview = await mcp_tools.tool_add_stack(
                 str(forced.get("name", "")), str(forced.get("compose", "")),
@@ -1273,6 +1292,8 @@ async def _run_tool(
         return await mcp_tools.tool_list_services(group=args.get("group")), None
     if name == "list_stacks":
         return await mcp_tools.tool_list_stacks(), None
+    if name == "list_pages":
+        return await mcp_tools.tool_list_pages(), None
     if name == "check_health":
         return await mcp_tools.tool_check_health(), None
     if name == "search_library":

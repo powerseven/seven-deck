@@ -101,6 +101,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | AI 驾驶舱改版（继续卡退役、正在进行的） | `spec/decisions/0045-*.md` |
 | Dockge 工具（list_stacks / add_stack，只落新栈） | `spec/decisions/0046-*.md` |
 | 外链启动页 /go（倒数自动打开，外网收藏全走它） | `spec/decisions/0047-*.md` |
+| 发布页 /pub（外部 AI 传 HTML、/api/publish、sandbox 隔离） | `spec/decisions/0048-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |

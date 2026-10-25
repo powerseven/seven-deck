@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import secrets
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
@@ -30,6 +31,7 @@ from .mcp_tools import build_mcp_server
 from . import player
 from . import plays
 from . import inprogress
+from . import pages
 from .probe import probe_health
 from .registry import health_targets
 from .snapshot import get_snapshot
@@ -258,6 +260,108 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
   document.querySelector('.hint').textContent = '已停住，点「立即打开」再去。'; }}
 </script></body></html>"""
         )
+
+    @app.get("/pub/{slug}")
+    @app.get("/pub/{slug}/")
+    async def published_page(request: Request, slug: str) -> object:
+        """发布页（decisions/0048）：/pub/<slug>/ 直接给磁盘上的单文件 HTML。
+
+        默认要 deck 登录；public=true 时任何人可看（slug 就是分享链接）。
+        渲染带 `CSP: sandbox`（没有 allow-same-origin）——发布页在独立源里跑，
+        拿不到 deck 的 cookie，也调不了 deck 的 API。
+        """
+        from fastapi.responses import HTMLResponse as _HTML
+
+        page = pages.get_page(slug)
+        if page is None:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        if not page["public"]:
+            user = _current_user(request)
+            if user is None and not _check_token(request):
+                user = {"name": "token", "role": "admin", "bindings": {}, "id": ""}
+            if user is None:
+                return _denied_user()
+        resp = _HTML(content=page["html"])
+        resp.headers["Content-Security-Policy"] = (
+            "sandbox allow-scripts allow-forms allow-modals allow-popups "
+            "allow-popups-to-escape-sandbox allow-downloads"
+        )
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+    @app.get("/api/pages")
+    async def api_pages(request: Request) -> JSONResponse:
+        """已发布页清单（登录门）。"""
+        user = _current_user(request)
+        if user is None and not _check_token(request):
+            user = {"name": "token", "role": "admin", "bindings": {}, "id": ""}
+        if user is None:
+            return _denied_user()
+        rows = pages.list_pages()
+        return JSONResponse({"ok": True, "count": len(rows), "pages": rows})
+
+    async def _publish_body(request: Request) -> tuple[dict | None, JSONResponse | None]:
+        """收发布请求：JSON 或 multipart（file/html 字段），两条都给外部 agent 用。"""
+        ctype = (request.headers.get("content-type") or "").lower()
+        if "application/json" in ctype:
+            try:
+                body = await request.json()
+            except Exception:
+                return None, JSONResponse(
+                    {"error": "bad_request", "hint": "JSON 解析失败"}, status_code=400)
+            return (body if isinstance(body, dict) else {}), None
+        if "multipart/form-data" in ctype or "application/x-www-form-urlencoded" in ctype:
+            form = await request.form()
+            html = form.get("html")
+            if html is None:
+                up = form.get("file")
+                if up is not None and hasattr(up, "read"):
+                    html = (await up.read()).decode("utf-8", "replace")
+            return {
+                "html": html or "",
+                "title": form.get("title") or "",
+                "slug": form.get("slug") or "",
+                "public": str(form.get("public") or "").lower() in ("1", "true", "yes", "on"),
+            }, None
+        return None, JSONResponse(
+            {"error": "unsupported_media_type",
+             "hint": "用 application/json，或 multipart/form-data（字段 file 或 html）"},
+            status_code=415)
+
+    @app.post("/api/pages")
+    @app.post("/api/publish")
+    async def api_publish_page(request: Request) -> JSONResponse:
+        """发布 / 覆盖一页（登录或 MCP_TOKEN）。外部 agent 的入口，见 decisions/0048。
+
+        - JSON：`{"title": "...", "slug": "...", "html": "<html>…", "public": false}`
+        - 表单：multipart 的 `file`（上传 .html）或 `html` 字段
+        只写磁盘、只新建/覆盖，不删任何东西；返回相对 url 与绝对 abs_url。
+        """
+        user = _current_user(request)
+        if user is None and not _check_token(request):
+            user = {"name": "token", "role": "admin", "bindings": {}, "id": ""}
+        if user is None:
+            return _denied_user()
+        body, err = await _publish_body(request)
+        if err is not None:
+            return err
+        body = body or {}
+        title = str(body.get("title") or "").strip()
+        slug = str(body.get("slug") or "").strip().lower() or pages.suggest_slug(title)
+        out = pages.publish(
+            slug,
+            str(body.get("html") or ""),
+            title=title,
+            public=bool(body.get("public")),
+            actor=(user or {}).get("name", ""),
+        )
+        if not out.get("ok"):
+            return JSONResponse(out, status_code=400)
+        base = (os.getenv("DECK_PUBLIC_URL", "").strip() or str(request.base_url)).rstrip("/")
+        out["abs_url"] = base + out["url"]
+        out["hint"] = "把 abs_url 给用户，或让他在首页「我的页面」里点开；要改就同 slug 再发一次。"
+        return JSONResponse(out)
 
     @app.get("/manifest.webmanifest")
     async def webmanifest() -> FileResponse:
