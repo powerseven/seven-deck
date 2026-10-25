@@ -199,6 +199,13 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 .nowbar .nc-b .t{font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nowbar .nc-b .s{font-size:10px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+/* 「正在进行的」镜头过滤（0045 勘误）：行不变，tab 只是滤镜 */
+.nowtabs{display:flex;gap:6px;margin:2px 0 7px}
+.nowtabs .tab{font-size:12px;color:var(--tx3);border:1px solid var(--line);border-radius:16px;
+  padding:3px 12px;cursor:pointer;background:var(--panel);white-space:nowrap}
+.nowtabs .tab.on{color:var(--acc,#6b7cff);border-color:var(--acc,#6b7cff);background:var(--panel2)}
+.nowtabs .tab:not(.on):hover{color:var(--tx);border-color:var(--line2)}
+
 .svcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:9px}
 .sc{display:flex;gap:9px;align-items:center;border:1px solid var(--line);border-radius:11px;
   background:var(--panel);padding:9px 10px;cursor:pointer;transition:.15s;position:relative;
@@ -346,6 +353,12 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
   </div>
 
   <div class="sh" style="margin-top:18px"><h2>正在进行的</h2><span class="note" id="now-note">接着手头的事</span></div>
+  <div class="nowtabs" id="nowtabs">
+    <span class="tab on" data-t="">全部</span>
+    <span class="tab" data-t="video">电影</span>
+    <span class="tab" data-t="music">音乐</span>
+    <span class="tab" data-t="book">书</span>
+  </div>
   <div class="nowbar" id="nowbar"></div>
 
   <div class="split">
@@ -1411,15 +1424,24 @@ loadNotifs();
 
 /* ── 「正在进行的」（decisions/0045）──────────────────────────── */
 const fmtSpd = (b) => b >= 1e6 ? `${(b/1e6).toFixed(1)} MB/s` : `${Math.round(b/1e3)} KB/s`;
-async function loadNow(){
+/* 镜头过滤（0045 勘误）：一行货不变，tab 只是滤镜。下载只归「全部」 */
+let NOW_ITEMS = [], NOW_TAB = '';
+const lensOf = x => (x.kind === 'download') ? '' :
+  (x.src === 'abs' ? 'book' : (x.kind === 'audio' ? 'music' : 'video'));
+function nowTick(){
+  document.querySelectorAll('#nowtabs .tab').forEach(el =>
+    el.classList.toggle('on', el.dataset.t === NOW_TAB));
   const box = document.getElementById('nowbar');
-  let items = [];
-  try{
-    const d = await (await fetch('/api/now')).json();
-    items = d.items || [];
-  }catch(e){}
+  const items = NOW_ITEMS.filter(x => !NOW_TAB || lensOf(x) === NOW_TAB);
+  const tint = NOW_TAB ? (NOW_ITEMS.filter(x => lensOf(x) === NOW_TAB).length) : NOW_ITEMS.length;
   document.getElementById('now-note').textContent =
-    items.length ? `${items.length} 件挂起的事` : '顺着即问即播';
+    tint ? `${tint} 件挂起的事` : '这一格还空着——用嘴开始';
+  if (tint === 0 && NOW_TAB){   // 空镜头给一句「怎么开始」：全是指向已有问法的字面
+    const seed = {video: '搜一下 黑客帝国', music: '听点周杰伦', book: '继续上次的'}[NOW_TAB];
+    box.innerHTML = `<div class="chips" style="border:none;margin:4px 0 0;padding:2px">
+      <span class="chip on" onclick="doAsk('${seed}')">问一句开始：${seed}</span></div>`;
+    return;
+  }
   box.innerHTML = items.map((x) => {
     const pctw = x.kind === 'download'
       ? Math.round((x.pos || 0) * 100)
@@ -1442,6 +1464,19 @@ async function loadNow(){
     </a>`;
   }).join('') || '<div style="color:var(--tx3);font-size:12.5px;padding:4px 2px">现在没有挂起的事——问一句，或点歌听点什么。</div>';
 }
+async function loadNow(){
+  try{
+    const d = await (await fetch('/api/now')).json();
+    NOW_ITEMS = d.items || [];
+  }catch(e){}
+  nowTick();
+}
+document.getElementById('nowtabs').addEventListener('click', (ev) => {
+  const el = ev.target.closest('.tab');
+  if (!el) return;
+  NOW_TAB = (NOW_TAB === el.dataset.t) ? '' : el.dataset.t;
+  nowTick();
+});
 
 /* ── 往返的下一步（decisions/0045）：回答长出建议，点一下就是下一问 ── */
 const NEXT = {

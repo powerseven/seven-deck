@@ -14,6 +14,7 @@ from .search import search_all
 from .snapshot import get_snapshot
 from . import bookmarks
 from . import reminders
+from . import stacks
 from .adapters import moviepilot_dl
 from . import summaries
 from . import users as users_mod
@@ -243,6 +244,41 @@ async def tool_play_music(query: str) -> dict[str, Any]:
 async def tool_recent_writes(limit: int = 20) -> dict[str, Any]:
     rows = recent_write_log(limit=max(1, min(limit, 100)))
     return {"ok": True, "count": len(rows), "writes": rows}
+
+
+async def tool_list_stacks() -> dict[str, Any]:
+    """列 Dockge 栈目录（decisions/0046，只读）：每个栈的 compose 服务与镜像。"""
+    try:
+        out = stacks.list_stacks()
+        return {"ok": True, "count": out["count"], "stacks": out["stacks"], "note": out["note"]}
+    except Exception as exc:  # noqa: BLE001
+        return _failure(exc)
+
+
+async def tool_add_stack(name: str, compose: str, apply: bool = False, actor: str = "") -> dict[str, Any]:
+    """落一份新栈的 compose.yaml（decisions/0046）。
+
+    默认只预览；apply=true 才真写。只允许**新建**：已有栈一律拒绝；
+    不做删除 / 改名 / 改已有 compose。落盘不等于启动——启动去 Dockge
+    面板点「启动」，那一步是天生的二次确认。写完记 writes.log。
+    """
+    name, compose = str(name or ""), str(compose or "")
+    if not apply:
+        return {
+            "ok": True,
+            "preview": True,
+            "before": "没有这个栈",
+            "after": {
+                "name": name,
+                "compose_head": compose[:400],
+                "bytes": len(compose.encode("utf-8")),
+            },
+            "hint": "请在页面上点「确认执行」；真的启动还要去 Dockge 面板点「启动」。",
+        }
+    out = stacks.add_stack(name, compose)
+    if out.get("ok"):
+        record_write("stack.add", {"name": name, "bytes": len(compose.encode("utf-8"))}, {"ok": True}, actor)
+    return out
 
 
 async def tool_add_reminder(text: str, due: str, actor: str = "") -> dict[str, Any]:
@@ -687,5 +723,32 @@ def build_mcp_server() -> MCPServer:
     )
     async def get_deck(force_refresh: bool = False) -> dict[str, Any]:
         return await tool_get_deck(force_refresh=force_refresh, binding=None)
+
+    @server.tool(
+        name="list_stacks",
+        title="Dockge 栈清单",
+        description=(
+            "列出 Dockge 管的栈（decisions/0046）：扫 Dockge 的栈目录，"
+            "读每份 compose.yaml，返回栈名、服务名、镜像、端口与环境变量样本。"
+            "只读，不看容器实际运行状态（那要问 Docker，这里说明的是「栈里定义了什么」）。"
+        ),
+        annotations=READ_ONLY,
+    )
+    async def list_stacks() -> dict[str, Any]:
+        return await tool_list_stacks()
+
+    @server.tool(
+        name="add_stack",
+        title="新建 Dockge 栈",
+        description=(
+            "新建一个 Dockge 栈（decisions/0046）：把 compose 内容落到栈目录下"
+            "一个**新**子目录的 compose.yaml。只许新建——已有栈一律拒绝，"
+            "不做删除 / 改名 / 修改已有 compose，也不自己启动容器：落盘后让用户"
+            "去 Dockge 面板确认并点「启动」。默认只预览，确认后 apply=true 才真的写。"
+        ),
+        annotations=WRITE,
+    )
+    async def add_stack(name: str, compose: str, apply: bool = False) -> dict[str, Any]:
+        return await tool_add_stack(name=name, compose=compose, apply=apply)
 
     return server

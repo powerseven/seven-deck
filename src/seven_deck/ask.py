@@ -236,6 +236,12 @@ def parse_intent(text: str) -> dict[str, Any]:
     if re.search(r"(改过|动过|日志|记录|动过什么)", t):
         return {"kind": "writes"}
 
+    # 读：Dockge 栈清单（decisions/0046）——「有哪些容器在跑」这类
+    if re.search(r"(栈|容器|dockge|docker|stack)", t, re.IGNORECASE) and re.search(
+        r"(有(哪些|什么|那些)|列(出|一下)?|看看|清单|在跑|跑了|几个|踩|盘点)", t
+    ):
+        return {"kind": "stacks"}
+
     # 读：搜索
     # 打头词触发（搜/找/查/有没有/有哪些…）；
     # 「找一部 4K 的 X / 来点片源」：找片源，不是库内搜索（decisions/0038）
@@ -457,6 +463,7 @@ HELP = (
     "· 状态怎么样 / 今天的简报\n"
     "· 我上次看到哪了\n"
     "· 有哪些服务 / 谁挂了\n"
+    "· 现在跑着哪些容器 / 有哪些栈\n"
     "· 搜一下 三体 / 找 黑客帝国\n"
     "· 10 分钟后提醒我 关火 / 明天 8:30 提醒我 交房租\n"
     "· 我的提醒\n"
@@ -586,6 +593,25 @@ async def ask_rules(
         return {"ok": True, "reply": reply, "cards": cards, "player": player_payload, "pending": None}
     if kind == "services":
         return {"ok": True, "reply": await _reply_services(), "pending": None}
+    if kind == "stacks":
+        from . import mcp_tools
+
+        out = await mcp_tools.tool_list_stacks()
+        rows = out.get("stacks") or []
+        if not rows:
+            return {"ok": True, "reply": out.get("note") or "栈目录现在看不了（没挂上）。", "pending": None}
+        lines = [f"Dockge 栈目录里有 {out.get('count')} 个栈："]
+        for s in rows[:12]:
+            svcs = "、".join(
+                str((x.get("image") or "").split("/")[-1] or x.get("name"))
+                for x in (s.get("services") or [])
+            )
+            lines.append(f"· {s['name']}：{svcs or '（没有服务定义）'}")
+        if out.get("count") and out.get("count") > 12:
+            lines.append(f"· …还有 {out['count'] - 12} 个没列出来")
+        lines.append("")
+        lines.append("要加新容器：把想要什么说清楚（或给我 compose 内容），我先出预览，确认后落盘——启动要去 Dockge 面板点。")
+        return {"ok": True, "reply": "\n".join(lines), "pending": None}
     if kind == "health":
         return {"ok": True, "reply": await _reply_health(), "pending": None}
     if kind == "writes":
@@ -867,6 +893,13 @@ async def _apply_step(
 
         return await mcp_tools.tool_add_download(int(args.get("index") or 0), apply=True, actor=actor)
 
+    if tool == "add_stack":
+        from . import mcp_tools
+
+        return await mcp_tools.tool_add_stack(
+            str(args.get("name") or ""), str(args.get("compose") or ""), apply=True, actor=actor
+        )
+
     if tool == "mark_emby_watched":
         return await mark_emby_watched(
             args["item_id"], args["watched"], apply=True,
@@ -924,10 +957,12 @@ LLM_SYSTEM = """\
   页面会把它们合成一次预览、一次确认，用户点头后按顺序一起执行。
 
 可用工具：get_brief（今日简报）、list_resume（继续卡）、search_library（跨库搜索，
-结果里的 id 是写工具要用的）、list_services（服务清单）、check_health（谁在线）、
+结果里的 id 是写工具要用的）、list_services（服务清单）、list_stacks（Dockge 栈：
+现在有哪些容器/栈、里面是什么镜像）、check_health（谁在线）、
 recent_writes（改动日志）、search_music（搜歌）、play_music（点歌开播，本地动作
-不用确认），以及四个写工具（set_emby_progress / mark_emby_watched /
-mark_emby_favorite / set_torrent_paused）。
+不用确认），以及写工具（set_emby_progress / mark_emby_watched /
+mark_emby_favorite / set_torrent_paused / add_stack——add_stack 落一份
+**新**容器的 compose，已有栈一律不改不删）。
 """
 
 WRITE_TOOLS = {
@@ -937,6 +972,7 @@ WRITE_TOOLS = {
     "mark_emby_favorite",
     "set_torrent_paused",
     "sync_library_index",
+    "add_stack",
 }
 
 
@@ -971,6 +1007,8 @@ def _write_summary(tool: str, args: dict[str, Any], preview: dict[str, Any]) -> 
         return f"把第 {args.get('index')} 个候选加入下载"
     if tool == "set_torrent_paused":
         return f"{'暂停' if args.get('paused') else '恢复'}种子 {args.get('torrent_hash', '')[:12]}"
+    if tool == "add_stack":
+        return f"新建栈「{args.get('name', '')}」"
     return tool
 
 
@@ -1017,6 +1055,11 @@ async def _run_tool(
                 str(forced.get("item_id", "")), bool(forced.get("favorite")),
                 apply=False, binding=binding, actor=actor,
             )
+        elif name == "add_stack":
+            preview = await mcp_tools.tool_add_stack(
+                str(forced.get("name", "")), str(forced.get("compose", "")),
+                apply=False, actor=actor,
+            )
         else:
             preview = await mcp_tools.tool_set_torrent_paused(
                 str(forced.get("torrent_hash", "")), bool(forced.get("paused")),
@@ -1037,6 +1080,8 @@ async def _run_tool(
         return await mcp_tools.tool_get_deck(force_refresh=bool(args.get("force_refresh")), binding=binding), None
     if name == "list_services":
         return await mcp_tools.tool_list_services(group=args.get("group")), None
+    if name == "list_stacks":
+        return await mcp_tools.tool_list_stacks(), None
     if name == "check_health":
         return await mcp_tools.tool_check_health(), None
     if name == "search_library":

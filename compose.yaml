@@ -16,6 +16,9 @@ services:
       TZ: Asia/Shanghai
     volumes:
       - /volume5/docker/dockge/stacks/seven-deck:/app
+      # Dockge 栈目录（decisions/0046）：list_stacks 扫它、add_stack 只落新目录。
+      # 代码保证只写「不存在的名字」——不改 / 删任何已有栈。
+      - /volume5/docker/dockge/stacks:/nasstacks
       - /volume2/Books/calibre book/metadata.db:/data/calibre/metadata.db:ro
       - /volume5/docker/calibre-web/calibre-web/app.db:/data/calibre/app.db:ro
     ports:
