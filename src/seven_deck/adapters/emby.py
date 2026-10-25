@@ -502,13 +502,15 @@ _BROWSER_OK = {"flac", "mp3", "m4a", "aac", "wav", "m4b"}
 async def audio_item(item_id: str) -> dict | None:
     """一首音乐的可播信息（decisions/0039）。
 
-    有原格式且浏览器能放就走原样透传 `/Audio/{id}/stream.{container}`
-    （实测整文件 200、无 Range）；不认识的格式退到 `/Audio/{id}/universal`
-    的 aac 转码流（实测 200 audio/mp4）。`api_key` 不进 URL——鉴权头由
-    转发层带着打上游，浏览器永远只见 deck 自己的地址。
+    实测（这版 Emby）：
+    - 有原格式且浏览器能放：`/Audio/{id}/stream.{container}` **query 带
+      `api_key`、不带任何鉴权头**才走原样透传——带上 `X-Emby-Token` 头
+      反而会被当作要转码，掉进 "Error starting ffmpeg" 500；
+    - 不认识的格式退到 `/Audio/{id}/universal` 的 aac 转码流。
 
-    进度不写回：Emby 对音乐的进度本来就是恒 0（recon/emby.md 坑 5），
-    继续卡也不给音乐出秒级进度，两边说法一致。
+    `api_key` 只出现在 deck→Emby 的内网一跳，浏览器永远只见 deck 自己
+    的地址。进度不写回：Emby 对音乐的进度本来就是恒 0
+    （recon/emby.md 坑 5），继续卡也不给音乐出秒级进度，两边口径一致。
     """
     st = _settings()
     if not (st.emby_url and st.emby_key and st.emby_user):
@@ -531,9 +533,7 @@ async def audio_item(item_id: str) -> dict | None:
         container = str(src.get("Container") or it.get("Container") or "").split(",")[0].strip().lower()
         dur = (it.get("RunTimeTicks") or 0) / TICKS
         if container in _BROWSER_OK:
-            # 实测：这版 Emby 的 /Audio/{id}/stream.{container} 收头鉴权会掉进
-            # ffmpeg 转码然后 500；query 里带 api_key 才走原样透传。
-            # key 只出现在 deck→Emby 的内网一跳，浏览器只跟 deck 说话。
+            # 见上面的实测：query 鉴权 + 不带头
             url = f"{st.emby_url}/Audio/{item_id}/stream.{container}?api_key={st.emby_key}"
         else:
             url = (
@@ -546,5 +546,5 @@ async def audio_item(item_id: str) -> dict | None:
         "total": round(dur, 1) if dur else None,
         "current_sec": None,
         "can_sync": False,
-        "auth": headers,
+        "auth": {},  # 流请求不打鉴权头（带上反而触发转码，见上）
     }

@@ -19,8 +19,9 @@
    - ABS：`GET /api/items/{id}/file/{ino}`（实测带 Range 206）；
    - Emby：原格式透传 `stream.{container}`，浏览器放不了的格式退到
      `universal?AudioCodec=aac`（实测 200）。实测坑：这版 Emby 的流端点
-     收头鉴权会掉进 ffmpeg 转码然后 500，**query 里必须带 `api_key`
-     才走透传**——key 只出现在 deck→Emby 的内网一跳；
+     收 `X-Emby-Token` 头会被当作要转码（"Error starting ffmpeg" 500），
+     **query 带 `api_key`、不打任何头才走透传**——key 只出现在
+     deck→Emby 的内网一跳；
    - Range 头原样搬，白名单里的响应头照搬，其余不搬。
 3. **进度写回有身份问题，先说透再说做**：
    - 继续卡读的是 `ABS_USER_ID`（root）的进度；
