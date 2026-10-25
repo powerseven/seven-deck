@@ -590,15 +590,19 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
         return [s for s, _ in hits]
 
     async with make_client(st) as client:
+        # 注意（实测这版 Emby）：/Users/{uid}/Items 无论什么条件都只回
+        # 一批 CollectionFolder（电影片/记录片…），条件根本不生效；
+        # 真正能搜歌的是 /Items + UserId + Recursive=true。
         r = await get_retry(
             client,
-            f"{st.emby_url}/Users/{st.emby_user}/Items",
+            f"{st.emby_url}/Items",
             headers=headers,
             params={
+                "UserId": st.emby_user,
+                "Recursive": "true",
                 "IncludeItemTypes": "Audio",
                 "searchTerm": q,
                 "Limit": limit * 5,
-                "Fields": "",
             },
         )
         if r.status_code == 200:
@@ -622,9 +626,11 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
                 if aid:
                     by = await get_retry(
                         client,
-                        f"{st.emby_url}/Users/{st.emby_user}/Items",
+                        f"{st.emby_url}/Items",
                         headers=headers,
                         params={
+                            "UserId": st.emby_user,
+                            "Recursive": "true",
                             "IncludeItemTypes": "Audio",
                             "ArtistIds": aid,
                             "SortBy": "SortName",
