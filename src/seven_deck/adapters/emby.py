@@ -565,6 +565,30 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
             "dur": round(dur, 1) if dur else None,
         }
 
+    def _hit(s: dict, q: str) -> int:
+        """词面校验：Emby 的全文搜太宽（目录名/路径都能命中），要在这一
+        层把假阳性拦掉。返回相关度（0 = 不沾边）。"""
+        ql = q.casefold()
+        t = s["title"].casefold().replace('"', "").replace("'", "")
+        fields = " ".join([s["title"], s["sub"]]).casefold().replace('"', "").replace("'", "")
+        if t == ql:
+            return 100
+        if t.startswith(ql):
+            return 80
+        if ql in t:
+            return 60
+        if ql in fields:
+            return 40
+        return 0
+
+    def _rank(songs: list[dict[str, Any]], q: str) -> list[dict[str, Any]]:
+        scored = [(s, _hit(s, q)) for s in songs]
+        hits = [(s, sc) for s, sc in scored if sc > 0]
+        if not hits:
+            return []
+        hits.sort(key=lambda x: (-x[1], x[0]["title"]))
+        return [s for s, _ in hits]
+
     async with make_client(st) as client:
         r = await get_retry(
             client,
@@ -573,21 +597,23 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
             params={
                 "IncludeItemTypes": "Audio",
                 "searchTerm": q,
-                "Limit": limit,
+                "Limit": limit * 5,
                 "Fields": "",
             },
         )
         if r.status_code == 200:
             items = (r.json() or {}).get("Items") or []
-            songs = [s for s in (song(it) for it in items) if s["ref"] and s["title"]]
+            songs = _rank(
+                [s for s in (song(it) for it in items) if s["ref"] and s["title"]], q
+            )
             if songs:
-                return songs
-        # 全文没搜到：按歌手来找（「听周杰伦」那类说法）
+                return songs[:limit]
+        # 词面校验后没有真命中：按歌手来找（「听周杰伦」那类说法）
         ar = await get_retry(
             client,
             f"{st.emby_url}/Artists",
             headers=headers,
-            params={"searchTerm": q, "Limit": 1},
+            params={"searchTerm": q, "Limit": 3},
         )
         if ar.status_code == 200:
             artists = (ar.json() or {}).get("Items") or []
@@ -607,11 +633,13 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
                     )
                     if by.status_code == 200:
                         rows = (by.json() or {}).get("Items") or []
-                        songs = [s for s in (song(it) for it in rows) if s["ref"] and s["title"]]
+                        songs = [
+                            s for s in (song(it) for it in rows) if s["ref"] and s["title"]
+                        ]
                         if songs:
                             aname = str(artists[0].get("Name") or "")
                             first = songs[0]
                             if aname and aname not in first["sub"]:
                                 first["sub"] = " · ".join(x for x in [first["sub"], aname] if x)
-                        return songs
+                        return songs[:limit]
     return []

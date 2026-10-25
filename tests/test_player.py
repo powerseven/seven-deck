@@ -418,3 +418,41 @@ def test_ask_rules_raises_queue(monkeypatch):
     out = asyncio.run(m.ask_rules("听 一路向北"))
     assert out["ok"] is True
     assert out["player"]["items"][0]["title"] == "一路向北"
+
+
+def test_music_search_filters_fuzzy_noise(emby_env, monkeypatch):
+    """Emby 的 searchTerm 很宽（目录名都能命中），词面校验要拦假阳性（decisions/0041）。"""
+    from seven_deck.adapters import emby as e
+
+    class SeqC:
+        def __init__(self):
+            self.i = 0
+
+        async def get(self, url, headers=None, **kw):
+            self.i += 1
+            data = {
+                1: {"Items": [
+                    {"Id": "37177", "Name": "电影片", "Artists": [], "Album": "电影片", "RunTimeTicks": 0},
+                    {"Id": "900", "Name": '"American Collection" Theme', "Artists": [],
+                     "Album": "American Collection", "RunTimeTicks": 60_000_000},
+                ]},
+            }
+            return R(data.get(self.i, {"Items": []}))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(e, "make_client", lambda st, **kw: SeqC())
+    # 真歌名命中，垃圾被拦
+    out = asyncio.run(e.music_search("American Collection"))
+    assert [x["ref"] for x in out] == ["900"]
+    # 不存在的词：两路都空
+    c2 = SeqC()
+    def boom(st, **kw):
+        return c2
+    monkeypatch.setattr(e, "make_client", boom)
+    out = asyncio.run(e.music_search("不存在的一首歌xyz"))
+    assert out == []
