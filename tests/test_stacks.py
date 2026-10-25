@@ -155,3 +155,14 @@ def test_add_stack_confirm_end_to_end(stack_root):
         "加一个容器叫 deck-e2e：\nservices:\n  web:\n    image: nginx:alpine\n"))
     dup = asyncio.run(m.confirm(again["pending"], user_name="seven"))
     assert not dup["ok"] and "已存在" in dup["reply"]
+
+
+def test_list_stacks_accepts_compose_yml_variant(stack_root):
+    from seven_deck import stacks
+
+    (stack_root / "legacy-yml").mkdir()
+    (stack_root / "legacy-yml" / "compose.yml").write_text(
+        "services:\n  x:\n    image: busybox\n", encoding="utf-8")
+    rows = {s["name"]: s for s in stacks.list_stacks()["stacks"]}
+    assert "legacy-yml" in rows  # NAS 上有栈用 compose.yml，不能漏
+    assert rows["legacy-yml"]["services"][0]["image"] == "busybox"

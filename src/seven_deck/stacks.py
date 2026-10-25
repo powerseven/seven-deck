@@ -44,10 +44,10 @@ def list_stacks() -> dict[str, Any]:
     out: list[dict[str, Any]] = []
     if root.is_dir():
         for d in sorted(root.iterdir()):
-            cf = d / "compose.yaml"
-            if not (cf.exists() or (d / "docker-compose.yml").exists()):
+            names = ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")
+            cf = next((d / n for n in names if (d / n).exists()), None)
+            if cf is None:
                 continue
-            cf = cf if cf.exists() else d / "docker-compose.yml"
             services: list[dict[str, Any]] = []
             try:
                 doc = yaml.safe_load(cf.read_text(encoding="utf-8")) or {}
