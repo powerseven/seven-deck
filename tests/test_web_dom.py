@@ -161,3 +161,21 @@ def test_esc_must_not_escape_single_quote():
         "但对内联事件属性是错的（实体先被解回 '）。JS 串请用 jsq（decisions/0055）"
     )
 
+
+
+def test_brief_sits_at_the_page_end():
+    """今日简报收在页尾（0059）：服务与右栏之后、页脚之前。
+
+    顶部只留问候；简报的大字、「今日简报」一行和需要留意的事都在页尾同一块里。
+    守的是顺序，不锁具体标签——以后换 section 写法也不该红。
+    """
+    html = _page()
+    split = html.index('class="split"')
+    front = html.index('class="front"')
+    foot = html.index('class="foot"')
+    assert split < front < foot, "简报没在页尾：它得排在服务区之后、页脚之前"
+    brief = html[front:foot]
+    for marker in ('id="lead"', 'class="kicker">今日简报', 'id="blist"'):
+        assert marker in brief, f"页尾的简报块里缺 {marker}"
+    head = html[:html.index('class="intent"')]
+    assert 'id="lead"' not in head and 'id="blist"' not in head, "报头下面不该再留简报"

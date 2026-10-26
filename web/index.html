@@ -81,10 +81,10 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .notif-i .ntime{font-size:10px;color:var(--tx3);margin-left:auto;white-space:nowrap;padding-top:3px;
   font-family:var(--mono)}
 
-/* ── 头版：问候 + 简报 ─────────────────────────────────────────────── */
+/* ── 头版：问候留在报头，简报收在页尾（0059）───────────────────────── */
 .front{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:34px;align-items:start;
-  padding:34px 0 6px}
-.greet{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--tx3);margin-bottom:14px}
+  margin-top:40px;padding:24px 0 6px;border-top:1px solid var(--line)}
+.greet{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--tx3);margin:28px 0 0}
 .greet::after{content:"";display:block;width:38px;height:2px;background:var(--acc);margin-top:8px}
 .lead{font-family:var(--serif);font-size:clamp(23px,3.1vw,37px);font-weight:500;line-height:1.32;
   letter-spacing:-.015em;text-wrap:pretty;max-width:26ch}
@@ -391,17 +391,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
     </div>
   </header>
 
-  <section class="front">
-    <div>
-      <div class="greet" id="greet">你好</div>
-      <h1 class="lead" id="lead">正在读取 NAS 状态…</h1>
-      <div class="byline"><span class="kicker">今日简报</span><span id="bmeta">加载中</span></div>
-    </div>
-    <aside class="brief">
-      <div class="brief-h">需要留意的事</div>
-      <ul class="brief-list" id="blist"></ul>
-    </aside>
-  </section>
+  <div class="greet" id="greet">你好</div>
 
   <div class="intent">
     <div class="ibox">
@@ -465,6 +455,18 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
       <div class="svcgrid stack" id="pages"></div>
     </div>
   </div>
+
+  <!-- 今日简报收在页尾：先看到问句框和正在进行的，简报留作收束 -->
+  <section class="front">
+    <div>
+      <h1 class="lead" id="lead">正在读取 NAS 状态…</h1>
+      <div class="byline"><span class="kicker">今日简报</span><span id="bmeta">加载中</span></div>
+    </div>
+    <aside class="brief">
+      <div class="brief-h">需要留意的事</div>
+      <ul class="brief-list" id="blist"></ul>
+    </aside>
+  </section>
 
   <div class="foot">
     <span id="footmeta">—</span>
