@@ -236,15 +236,6 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 /* 收藏行右侧要留出编辑/删除按钮的位置（JS 里是 absolute 定位的两个 .iconbtn） */
 .svcgrid.stack.extg .sc{padding-right:74px}
 
-.srcbox{border-top:1px solid var(--line)}
-.src-h{padding:10px 0;border-bottom:1px solid var(--line);font-size:12px;color:var(--tx2)}
-.src-i{padding:9px 0;border-bottom:1px solid var(--line);font-size:12.5px;display:flex;
-  align-items:center;gap:9px}
-.src-i:last-child{border-bottom:none}
-.src-i>div{min-width:0;flex:1}
-.src-i .n{font-size:10.5px;color:var(--tx3);font-family:var(--mono);white-space:nowrap}
-.src-i .err{font-size:10.5px;color:var(--bad);margin-top:2px;font-family:var(--mono)}
-
 .foot{margin-top:44px;padding-top:12px;border-top:3px double var(--line2);
   font-size:11px;font-family:var(--mono);color:var(--tx3);display:flex;gap:18px;flex-wrap:wrap;
   justify-content:space-between}
@@ -329,7 +320,13 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   /* 播放条一开就压住页脚：手机上它有两行（139px），底部的留白要跟着加，
      否则最后一屏内容永远被盖住。条子收起后恢复 */
   body.rb-on .wrap{padding-bottom:calc(200px + env(safe-area-inset-bottom))}
-  .svcgrid{grid-template-columns:minmax(0,1fr)}
+  /* 服务一行两个：一行一个在手机上太费纵向空间（0060）。外网收藏 / 我的页面
+     有说明和编辑钮，靠 .svcgrid.stack 的更高优先级仍是单列 */
+  .svcgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+  #groups .sc{padding:8px 0;gap:9px}
+  #groups .sc .lg{width:24px;height:24px;font-size:9px}
+  #groups .sc>div:nth-child(2){padding-right:9px}
+  .sh.gh{margin:18px 0 6px}
   .nowbar{grid-template-columns:minmax(0,1fr)}
   .lead{font-size:23px}
   .np-name{font-size:18px}
@@ -434,9 +431,6 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
       <div id="groups"></div>
     </div>
     <div class="rail">
-      <div class="sh"><h2>数据源</h2></div>
-      <div class="srcbox" id="sources"></div>
-
       <div class="sh">
         <h2>外网收藏</h2>
         <span class="note" id="extnote">一句「这站是干嘛的」</span>
@@ -752,13 +746,6 @@ function render(d){
   health.innerHTML = `<span class="dot" style="background:var(--${tone})"></span>${up.length ? alive + ' / ' + up.length + ' 在线' : '未探测'}`;
   health.title = up.length ? `探过 ${up.length} 个服务，${alive} 个在线` : '还没有探测过各服务的状态';
   document.getElementById('snote').textContent = `${services.filter(s=>s.group!=='外网').length} 项 · 点击直达`;
-
-  document.getElementById('sources').innerHTML = (d.meta.sources || []).map(s => `
-    <div class="src-i">
-      <span class="dot" style="background:var(--${s.ok?'ok':'bad'})"></span>
-      <div><div>${esc(s.name)}</div>${s.error ? `<div class="err">${esc(s.error).slice(0,70)}</div>` : ''}</div>
-      <span class="n">${s.ok ? s.items + ' 条' : '降级'}</span>
-    </div>`).join('');
 
   document.getElementById('footmeta').textContent =
     '快照 ' + (d.brief.generated_at || '').replace('T',' ') + (d.meta.cached ? ' · 缓存' : ' · 实时');

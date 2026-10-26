@@ -179,3 +179,16 @@ def test_brief_sits_at_the_page_end():
         assert marker in brief, f"页尾的简报块里缺 {marker}"
     head = html[:html.index('class="intent"')]
     assert 'id="lead"' not in head and 'id="blist"' not in head, "报头下面不该再留简报"
+
+
+def test_homepage_no_longer_shows_the_data_source_panel():
+    """数据源面板撤出首页（0060）：在线数与异常已经在报头健康点和简报里。
+
+    只删渲染、留下 `#sources` 的壳，会得到一个永远空着的标题；只删壳、
+    留下 `getElementById('sources').innerHTML`，渲染会当场抛 TypeError。
+    所以两边都得没有。
+    """
+    html = _page()
+    assert 'id="sources"' not in html
+    assert ">数据源<" not in html
+    assert "getElementById('sources')" not in html

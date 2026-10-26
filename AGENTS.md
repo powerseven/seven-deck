@@ -113,6 +113,8 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 前端版式与色板（浅色杂志感、变量名不许改、服务色块的墨色写死） | `spec/decisions/0057-*.md` |
 | 窄屏版式（问句框换行、播放条两行、弹层竖排；iframe 真视口量溢出） | `spec/decisions/0058-*.md` |
 | 首页信息顺序（今日简报收页尾、问候留报头） | `spec/decisions/0059-*.md` |
+| 首页不再显示数据源面板 | `spec/decisions/0060-*.md` |
+| 手机上的服务两列（只压服务目录） | `spec/decisions/0061-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |

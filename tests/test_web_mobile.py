@@ -56,15 +56,32 @@ def test_mobile_player_and_modal_rules_stay():
 def test_single_column_grids_allow_the_track_to_shrink():
     """`1fr` 的下限是 min-content：真站的长标题把「正在进行的」轨道顶到 500px
     （比 390 的手机还宽）。单列网格一律写 `minmax(0,1fr)`，轨道才跟着容器缩。
+
+    0060 之后 `.svcgrid` 在手机上是两列，但每一列同样要写 `minmax(0,1fr)`；
+    外网收藏 / 我的页面（`.svcgrid.stack`）仍是单列。
     """
     css = _page()
     mobile = _mobile_block()
     assert "minmax(0,1fr)" in _rule(css, ".svcgrid.stack")
-    for sel in (".svcgrid", ".nowbar", ".u-grid"):
+    for sel in (".nowbar", ".u-grid"):
         assert "minmax(0,1fr)" in _rule(mobile, sel), sel
+    assert "repeat(2,minmax(0,1fr))" in _rule(mobile, ".svcgrid")
     wide = css.split("@media(max-width:980px)", 1)[1].split("@media(max-width:680px)", 1)[0]
     for sel in (".split", ".front"):
         assert "minmax(0,1fr)" in _rule(wide, sel), sel
+
+
+def test_mobile_services_go_two_up():
+    """手机上的服务一行两个（0060）：一行一个太费纵向空间。
+
+    只压缩 #groups 里的服务行；右栏的外网收藏 / 我的页面有编辑钮和摘要，
+    继续单列。
+    """
+    mobile = _mobile_block()
+    grid = _rule(mobile, ".svcgrid")
+    assert "repeat(2,minmax(0,1fr))" in grid and "gap:0 16px" in grid
+    assert "padding:8px 0" in _rule(mobile, "#groups .sc")
+    assert "width:24px" in _rule(mobile, "#groups .sc .lg")
 
 
 def test_player_bar_toggles_the_body_class_it_is_styled_by():
