@@ -1,57 +1,84 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>登录 · Seven's Deck</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%236b7cff'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'>S</text></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23101419'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='%23f2f4f6' font-family='Georgia,serif'>S</text></svg>">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<meta name="theme-color" content="#08090c">
+<meta name="theme-color" content="#f2f4f6">
 <style>
+/* 登录页跟首页同一套纸墨（首页是浅色杂志感），只是这里没人手动切主题，
+   所以按系统的深浅色自动走：白天纸白，晚上自动是深那张。
+   变量名与首页一致，将来两边要合一套 tokens 直接搬。 */
 :root{
-  --bg:#08090c; --panel:#111419; --panel2:#161a21;
-  --line:#1f242d; --line2:#2a3140;
-  --tx:#e9ecf1; --tx2:#8f98a6; --tx3:#5d6673;
-  --acc:#6b7cff; --acc2:#8f9dff; --ok:#3ddc97; --bad:#ff6b6b;
+  --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --bg:#f2f4f6; --panel:#ffffff; --panel2:#e9edf2;
+  --line:#d8dde5; --line2:#c3cbd7;
+  --tx:#101419; --tx2:#3b4250; --tx3:#5f6673;
+  --acc:#2f4bb8; --ok:#0f7a52; --bad:#b3261e;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0b0d11; --panel:#12161d; --panel2:#181e27;
+    --line:#232a35; --line2:#333d4c;
+    --tx:#e9ecf1; --tx2:#a7b0be; --tx3:#7d8797;
+    --acc:#93a4ff; --ok:#4ecf9a; --bad:#f2726d;
+  }
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--tx);min-height:100vh;
-  font:14px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;
-  -webkit-font-smoothing:antialiased;display:grid;place-items:center}
-body::before{content:"";position:fixed;inset:0;pointer-events:none;
-  background:radial-gradient(900px 500px at 12% -8%,rgba(107,124,255,.12),transparent 70%)}
-.card{position:relative;z-index:1;width:min(340px,90vw);border:1px solid var(--line);
-  border-radius:18px;background:linear-gradient(180deg,var(--panel2),var(--panel));
-  padding:26px 24px 22px;box-shadow:0 30px 70px -30px #000}
-.brand{display:flex;align-items:center;gap:9px;font-weight:500;justify-content:center}
-.mark{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;
-  background:linear-gradient(135deg,var(--acc),#9a6bff);color:#fff;font-size:13px;font-weight:600}
-.sub{color:var(--tx3);font-size:12px;text-align:center;margin:8px 0 20px}
-label{display:block;font-size:11.5px;color:var(--tx2);margin:12px 0 5px}
-input{width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:10px;
-  color:var(--tx);font:14px inherit;padding:10px 12px;outline:none}
-input:focus{border-color:var(--acc)}
-.btn{width:100%;margin-top:18px;border:none;border-radius:10px;padding:10px;
-  background:linear-gradient(135deg,var(--acc),#8a5cff);color:#fff;font:14px/1 inherit;
-  cursor:pointer;transition:.15s}
-.btn:hover{filter:brightness(1.1)}
-.btn:disabled{opacity:.55;cursor:default}
-.err{display:none;margin-top:12px;font-size:12.5px;color:var(--bad);
-  border:1px solid rgba(255,107,107,.3);background:rgba(255,107,107,.08);
-  border-radius:9px;padding:8px 11px}
+  font:14px/1.65 var(--sans);-webkit-font-smoothing:antialiased;
+  display:grid;place-items:center;padding:28px 20px calc(28px + env(safe-area-inset-bottom))}
+.sheet{width:min(360px,100%)}
+.brand{display:flex;align-items:center;gap:11px;padding-bottom:16px;
+  border-bottom:3px double var(--line2)}
+.mark{width:32px;height:32px;border-radius:4px;display:grid;place-items:center;flex:none;
+  background:var(--tx);color:var(--bg);font-family:var(--serif);font-size:19px;font-weight:600;line-height:1}
+.np-name{font-family:var(--serif);font-size:21px;font-weight:600;line-height:1.2}
+.np-issue{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--tx3);
+  margin-top:2px;text-transform:uppercase}
+.sub{color:var(--tx2);font-size:13px;margin:20px 0 4px;font-family:var(--serif);line-height:1.5}
+label{display:block;font-size:11px;font-family:var(--mono);letter-spacing:.04em;
+  color:var(--tx3);margin:18px 0 6px}
+input{width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:7px;
+  color:var(--tx);font:14.5px/1.4 var(--sans);padding:11px 12px;outline:none;transition:.15s}
+input:focus{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.btn{width:100%;margin-top:22px;border:none;border-radius:7px;padding:12px;
+  background:var(--tx);color:var(--bg);font:600 14px/1 var(--sans);cursor:pointer;transition:.15s}
+.btn:hover{background:var(--acc);color:#fff}
+.btn:disabled{opacity:.5;cursor:default}
+.err{display:none;margin-top:14px;font-size:12.5px;color:var(--bad);
+  border:1px solid var(--bad);border-radius:7px;padding:9px 12px;background:var(--panel)}
 .err.on{display:block}
-.hint{color:var(--tx3);font-size:11.5px;margin-top:16px;line-height:1.5}
+.hint{color:var(--tx3);font-size:11.5px;margin-top:18px;line-height:1.6;
+  padding-top:14px;border-top:1px solid var(--line)}
+.who{margin:22px 0 4px}
+.who-t{font-size:11px;font-family:var(--mono);color:var(--tx3);margin-bottom:9px;letter-spacing:.04em}
+.who-list{display:flex;gap:8px;flex-wrap:wrap}
+.pick{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);
+  border-radius:7px;padding:8px 12px;color:var(--tx);font-family:inherit;font-size:13px;cursor:pointer;transition:.15s}
+.pick:hover{border-color:var(--acc);color:var(--acc)}
+.pick .p0{width:20px;height:20px;border-radius:4px;display:grid;place-items:center;font-size:10px;
+  background:var(--tx);color:var(--bg);font-family:var(--serif);font-weight:600}
 </style>
 </head>
 <body>
-<form class="card" onsubmit="return submitForm(event)">
-  <div class="brand"><span class="mark">S</span>Seven's Deck</div>
+<form class="sheet" onsubmit="return submitForm(event)">
+  <div class="brand">
+    <span class="mark">S</span>
+    <div>
+      <div class="np-name">Seven's Deck</div>
+      <div class="np-issue">NAS 家庭中枢</div>
+    </div>
+  </div>
   <div class="sub" id="sub">这台 NAS 的驾驶舱</div>
 
-  <div id="who" style="display:none;margin-bottom:14px">
-    <div style="font-size:11px;color:#8f98a6;margin-bottom:6px">这台设备上登录过的账号</div>
-    <div id="whoList" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-    <div style="height:1px;background:#1f242d;margin:14px 0 4px"></div>
+  <div class="who" id="who" style="display:none">
+    <div class="who-t">这台设备上登录过的账号</div>
+    <div class="who-list" id="whoList"></div>
   </div>
 
   <label for="name">姓名</label>
@@ -91,15 +118,11 @@ async function paintSaved(){
     if (!r.ok) return;
     const rows = (await r.json()).sessions || [];
     if (!rows.length) return;
-    const box = $('who');
-    box.style.display = 'block';
+    $('who').style.display = 'block';
+    // 颜色一律走变量，别在这里写死 hex：首页有深浅两套，写死的值在另一套下会看不见
     $('whoList').innerHTML = rows.map(u =>
-      `<button type="button" onclick="pickUser('${u.id}')"
-        style="display:flex;align-items:center;gap:8px;background:#161a21;border:1px solid #2a3140;border-radius:10px;
-               padding:7px 12px;color:#e9ecf1;font-family:inherit;font-size:13px;cursor:pointer">
-        <span style="width:20px;height:20px;border-radius:7px;display:grid;place-items:center;font-size:10px;
-          background:linear-gradient(135deg,#6b7cff,#9a6bff);color:#fff">${esc((u.name || '?').slice(0,1))}</span>
-        ${esc(u.name)}</button>`).join('');
+      `<button type="button" class="pick" onclick="pickUser('${esc(u.id)}')">
+        <span class="p0">${esc((u.name || '?').slice(0,1))}</span>${esc(u.name)}</button>`).join('');
   }catch(e){}
 }
 

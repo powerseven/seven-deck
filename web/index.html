@@ -1,344 +1,394 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Seven's Deck</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%236b7cff'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'>S</text></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%23101419'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='white' font-family='Georgia,serif'>S</text></svg>">
 <!-- PWA（decisions/0025）：加到主屏当全家入口 -->
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#08090c">
+<meta name="theme-color" content="#f2f4f6">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Deck">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
+/* ── 版式与色板 ──────────────────────────────────────────────────────
+   这一页是「浅色杂志感」：冷调纸白 + 墨黑 + 一条藏青，正文无衬线、
+   标题用衬线、数字与状态用等宽。三条约束记在这里，别下次又"顺手收紧"：
+
+   1. 变量名（--bg/--panel/--tx2/--line2/…）不能改：弹窗、绑定行、成员行、
+      令牌行等一大片是 JS 模板里的**内联样式**在用它们（grep var(-- 有几十处）。
+      改版式只改值，改名字会让那些内联样式当场失效（变成透明/黑字）。
+   2. 缺省主题是浅色，深色是 html[data-theme="dark"] 的覆盖。所以 :root 里
+      放浅色的值，任何没带 data-theme 的场合也是浅色。
+   3. 不用渐变、不用毛玻璃当装饰、卡片圆角封顶 12px；分隔靠 1px 细线。
+   ────────────────────────────────────────────────────────────────── */
 :root{
-  --bg:#08090c; --bg2:#0c0e13; --panel:#111419; --panel2:#161a21;
-  --line:#1f242d; --line2:#2a3140;
-  --tx:#e9ecf1; --tx2:#8f98a6; --tx3:#5d6673;
-  --acc:#6b7cff; --acc2:#8f9dff; --ok:#3ddc97; --warn:#ffb020; --bad:#ff6b6b;
+  --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  /* 纸与墨（缺省 = 浅色） */
+  --bg:#f2f4f6; --bg2:#ffffff; --panel:#ffffff; --panel2:#e9edf2;
+  --line:#d8dde5; --line2:#c3cbd7;
+  --tx:#101419; --tx2:#3b4250; --tx3:#5f6673;
+  --acc:#2f4bb8; --acc2:#1f3690; --ok:#0f7a52; --warn:#8a5a00; --bad:#b3261e;
+  --scrim:rgba(18,22,28,.42); --shadow:0 14px 34px -18px rgba(16,20,25,.45);
 }
-html[data-theme="light"]{
-  --bg:#f7f8fa; --bg2:#fff; --panel:#fff; --panel2:#f2f4f7;
-  --line:#e6e9ef; --line2:#d7dce5;
-  --tx:#14171c; --tx2:#5d6673; --tx3:#8f98a6;
-  --acc:#4c5ce0; --acc2:#6b7cff; --ok:#12b981; --warn:#d97706; --bad:#e11d48;
+html[data-theme="dark"]{
+  --bg:#0b0d11; --bg2:#0f1218; --panel:#12161d; --panel2:#181e27;
+  --line:#232a35; --line2:#333d4c;
+  --tx:#e9ecf1; --tx2:#a7b0be; --tx3:#7d8797;
+  --acc:#93a4ff; --acc2:#b8c4ff; --ok:#4ecf9a; --warn:#e0a338; --bad:#f2726d;
+  --scrim:rgba(3,5,8,.68); --shadow:0 18px 40px -20px rgba(0,0,0,.85);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--tx);min-height:100vh;
-  font:14px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;
-  -webkit-font-smoothing:antialiased}
-body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
-  background:radial-gradient(900px 500px at 12% -8%,rgba(107,124,255,.10),transparent 70%),
-             radial-gradient(700px 400px at 92% 4%,rgba(61,220,151,.055),transparent 70%)}
-html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 12% -8%,rgba(76,92,224,.07),transparent 70%),
-  radial-gradient(700px 400px at 92% 4%,rgba(18,185,129,.05),transparent 70%)}
-.wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:0 26px 70px;
-  /* 加到主屏后没有浏览器地址栏，内容要让开刘海与底部横条（decisions/0025） */
-  padding-left:calc(26px + env(safe-area-inset-left));
-  padding-right:calc(26px + env(safe-area-inset-right));
-  padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+  font:14px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+/* 加到主屏后没有浏览器地址栏，内容要让开刘海与底部横条（decisions/0025） */
+.wrap{position:relative;z-index:1;max-width:1120px;margin:0 auto;padding:0 28px 76px;
+  padding-left:calc(28px + env(safe-area-inset-left));
+  padding-right:calc(28px + env(safe-area-inset-right));
+  padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 
-.top{display:flex;align-items:center;gap:14px;padding:20px 0 8px}
-.brand{display:flex;align-items:center;gap:9px;font-weight:500;letter-spacing:-.2px}
-.mark{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;
-  background:linear-gradient(135deg,var(--acc),#9a6bff);color:#fff;font-size:13px;font-weight:600}
-.health{margin-left:4px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--tx2);
-  border:1px solid var(--line);border-radius:20px;padding:3px 10px 3px 8px;background:var(--panel)}
-.dot{width:6px;height:6px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,151,.14)}
-.top .spacer{flex:1}
-.iconbtn{position:relative;width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:var(--panel);
-  color:var(--tx2);display:grid;place-items:center;cursor:pointer;transition:.15s}
+/* ── 报头 ─────────────────────────────────────────────────────────── */
+.mast{display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  padding:22px 0 12px;border-bottom:3px double var(--line2)}
+.np{display:flex;align-items:center;gap:11px}
+.mark{width:32px;height:32px;border-radius:4px;display:grid;place-items:center;flex:none;
+  background:var(--tx);color:var(--bg);font-family:var(--serif);font-size:19px;font-weight:600;line-height:1}
+.np-name{font-family:var(--serif);font-size:21px;font-weight:600;letter-spacing:.01em;line-height:1.2}
+.np-issue{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--tx3);
+  margin-top:2px;text-transform:uppercase}
+.mast-r{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.health{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;
+  color:var(--tx2);border:1px solid var(--line);border-radius:6px;padding:4px 9px;background:var(--panel)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex:none}
+.iconbtn{position:relative;width:32px;height:32px;border-radius:7px;border:1px solid var(--line);
+  background:var(--panel);color:var(--tx2);display:grid;place-items:center;cursor:pointer;transition:.15s}
 .iconbtn:hover{color:var(--tx);border-color:var(--line2);background:var(--panel2)}
-.badge{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;border-radius:8px;
-  background:var(--bad);color:#fff;font-size:9px;line-height:15px;text-align:center;padding:0 3px;
-  font-weight:600;box-shadow:0 0 0 2px var(--bg);font-family:ui-monospace,Menlo,monospace}
-.notif{position:fixed;top:64px;right:20px;width:min(390px,calc(100vw - 24px));max-height:min(62vh,520px);
-  overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:14px;
-  box-shadow:0 24px 60px rgba(0,0,0,.45);z-index:60;padding:6px}
-.notif-i{display:flex;gap:9px;padding:10px;border-radius:10px}
+.badge{position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;border-radius:8px;
+  background:var(--bad);color:#fff;font-size:9px;line-height:16px;text-align:center;padding:0 3px;
+  font-weight:600;font-family:var(--mono)}
+.notif{position:fixed;top:70px;right:22px;width:min(390px,calc(100vw - 24px));max-height:min(62vh,520px);
+  overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:12px;
+  box-shadow:var(--shadow);z-index:60;padding:6px}
+.notif-i{display:flex;gap:10px;padding:10px;border-radius:8px}
 .notif-i:hover{background:var(--panel2)}
-.notif-i .nd{width:7px;height:7px;border-radius:50%;margin-top:6px;flex:none}
-.notif-i .nt{font-size:13px;line-height:1.45}
+.notif-i .nd{width:5px;height:5px;margin-top:7px;flex:none;background:var(--acc)}
+.notif-i .nt{font-size:13px;line-height:1.5}
 .notif-i .nb{font-size:12px;color:var(--tx2);margin-top:2px}
-.notif-i .ntime{font-size:10px;color:var(--tx3);margin-left:auto;white-space:nowrap;padding-top:2px;
-  font-family:ui-monospace,Menlo,monospace}
-.kbd{border:1px solid var(--line2);border-bottom-width:2px;border-radius:6px;padding:2px 6px;
-  font-size:11px;color:var(--tx2);font-family:ui-monospace,Menlo,monospace}
+.notif-i .ntime{font-size:10px;color:var(--tx3);margin-left:auto;white-space:nowrap;padding-top:3px;
+  font-family:var(--mono)}
 
-.hello{padding:24px 0 18px}
-.hello h1{font-size:25px;font-weight:500;letter-spacing:-.5px}
-.hello p{color:var(--tx2);font-size:13.5px;margin-top:5px}
-
-.brief{position:relative;border:1px solid var(--line);border-radius:18px;overflow:hidden;
-  background:linear-gradient(180deg,var(--panel2),var(--panel));padding:19px 21px 17px;margin-bottom:22px}
-.brief::after{content:"";position:absolute;inset:0;border-radius:18px;pointer-events:none;
-  background:linear-gradient(90deg,rgba(107,124,255,.15),transparent 42%);opacity:.55}
-.brief-h{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--acc2);margin-bottom:11px;position:relative}
-.brief-h .gap{flex:1;color:var(--tx3);font-size:11.5px}
-.brief-lead{font-size:14.5px;line-height:1.75;position:relative}
-.brief-list{list-style:none;margin-top:13px;display:grid;gap:8px;position:relative}
-.brief-list li{display:flex;gap:9px;font-size:13.5px;color:var(--tx2);align-items:flex-start}
-.brief-list li .b{width:5px;height:5px;border-radius:50%;margin-top:8px;flex:none;background:var(--acc)}
+/* ── 头版：问候 + 简报 ─────────────────────────────────────────────── */
+.front{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:34px;align-items:start;
+  padding:34px 0 6px}
+.greet{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--tx3);margin-bottom:14px}
+.greet::after{content:"";display:block;width:38px;height:2px;background:var(--acc);margin-top:8px}
+.lead{font-family:var(--serif);font-size:clamp(23px,3.1vw,37px);font-weight:500;line-height:1.32;
+  letter-spacing:-.015em;text-wrap:pretty;max-width:26ch}
+.byline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:16px;
+  font-family:var(--mono);font-size:11px;color:var(--tx3)}
+.byline .kicker{color:var(--acc2);letter-spacing:.06em}
+.brief{border-left:1px solid var(--line);padding-left:22px}
+.brief-h{font-family:var(--serif);font-size:15px;font-weight:600;margin-bottom:12px}
+.brief-list{list-style:none;display:grid;gap:10px}
+.brief-list li{display:flex;gap:10px;font-size:13px;line-height:1.6;color:var(--tx2);align-items:flex-start}
+.brief-list li .b{width:5px;height:5px;border-radius:0;margin-top:8px;flex:none;background:var(--acc)}
 .brief-list li.warn .b{background:var(--warn)}
 .brief-list li.ok .b{background:var(--ok)}
-.brief-list .ev{font-size:11px;color:var(--tx3);border:1px solid var(--line);border-radius:5px;
-  padding:0 5px;margin-left:7px;white-space:nowrap}
+.brief-list li.bad .b{background:var(--bad)}
+.brief-list .ev{display:inline-block;font-size:10.5px;color:var(--tx3);border:1px solid var(--line);
+  border-radius:4px;padding:0 5px;margin-left:7px;white-space:nowrap;font-family:var(--mono)}
 
-.sh{display:flex;align-items:baseline;gap:10px;margin:24px 0 12px}
-.sh h2{font-size:12px;font-weight:500;color:var(--tx3);letter-spacing:1.4px;text-transform:uppercase}
-.sh .note{font-size:12px;color:var(--tx3)}
-.sh .more{margin-left:auto;font-size:12px;color:var(--tx2)}
+/* ── 节标题：一行细线 ─────────────────────────────────────────────── */
+.sh{display:flex;align-items:baseline;gap:11px;margin:32px 0 12px;padding-bottom:7px;
+  border-bottom:1px solid var(--line)}
+.sh h2{font-family:var(--serif);font-size:17px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.sh .note{font-size:11.5px;color:var(--tx3);font-family:var(--mono);white-space:nowrap}
+.sh>button,.sh .acts{margin-left:auto;flex:none;white-space:nowrap}
+.sh .acts{display:inline-flex;align-items:baseline;gap:8px}
+/* 右栏只有 300px：标题 + 说明 + 按钮放不下时，让按钮整组换到细线内一侧，
+   而不是把「我的页面」这种四字标题挤成两行 */
+.rail .sh{flex-wrap:wrap;row-gap:4px}
+/* 服务目录里的小分组头（JS 模板发的 .sh.gh）：比栏目头低一级 */
+.sh.gh{margin:26px 0 8px}
+.sh.gh h2{font-size:14px;color:var(--tx2)}
 
-.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}
-.rc{border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden;
-  cursor:pointer;transition:.18s;text-decoration:none;color:inherit;display:block}
-.rc:hover{border-color:var(--line2);transform:translateY(-2px);box-shadow:0 12px 28px -14px rgba(0,0,0,.6)}
-.rc-art{height:104px;position:relative;overflow:hidden;
-  background:linear-gradient(140deg,#2a2f45,#1a1e2b)}
-.rc-art img{width:100%;height:100%;object-fit:cover;display:block}
-.rc-art .tag{position:absolute;top:8px;left:10px;font-size:10px;letter-spacing:.5px;
-  color:rgba(255,255,255,.9);background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.15);
-  border-radius:5px;padding:1px 6px;backdrop-filter:blur(4px)}
-.rc-art .fallback{position:absolute;inset:0;display:grid;place-items:center;font-size:24px;
-  color:rgba(255,255,255,.5);letter-spacing:-.5px}
-.rc-body{padding:11px 13px 13px}
-.rc-body .t{font-size:13.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rc-body .s{font-size:11.5px;color:var(--tx3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bar{height:3px;border-radius:2px;background:var(--line2);margin-top:10px;overflow:hidden}
-.bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,var(--acc),var(--acc2))}
-.rc-foot{display:flex;justify-content:space-between;font-size:11px;color:var(--tx3);margin-top:6px}
-.no-progress{font-size:11px;color:var(--tx3);margin-top:10px}
-
-.intent{margin:24px 0 4px}
-.ibox{border:1px solid var(--line2);border-radius:16px;background:var(--panel);padding:12px 13px 10px}
+/* ── 提问台 ───────────────────────────────────────────────────────── */
+.intent{margin:26px 0 4px}
+.ibox{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:12px 13px 10px}
+.ibox:focus-within{border-color:var(--acc)}
 .irow{display:flex;align-items:center;gap:10px}
-.irow input{flex:1;background:none;border:none;outline:none;color:var(--tx);font-size:14.5px;
-  font-family:inherit;padding:5px 0}
-.irow input::placeholder{color:var(--tx3)}
-/* 「问谁」下拉（decisions/0023）：只有配了 agent 才出现 */
-.target{flex:none;max-width:112px;background:var(--bg2);border:1px solid var(--line2);
-  border-radius:8px;color:var(--tx2);font-size:11.5px;padding:4px 5px;outline:none;cursor:pointer}
+.irow input{flex:1;background:none;border:none;outline:none;color:var(--tx);font-size:15px;
+  font-family:var(--serif);padding:6px 0}
+.irow input::placeholder{color:var(--tx3);font-family:var(--sans);font-size:14px}
+.target{flex:none;max-width:118px;background:var(--bg2);border:1px solid var(--line2);
+  border-radius:6px;color:var(--tx2);font-size:11.5px;font-family:var(--mono);padding:5px 6px;outline:none;cursor:pointer}
 .target:hover{border-color:var(--acc)}
-/* 流式输出时的光标 */
-.cur{display:inline-block;width:6px;height:14px;margin-left:2px;vertical-align:-2px;
-  background:var(--acc);border-radius:1px;animation:blink 1s steps(2,start) infinite}
+.send{width:30px;height:30px;border-radius:7px;border:1px solid var(--line2);background:transparent;
+  color:var(--tx3);display:grid;place-items:center;flex:none;cursor:pointer;transition:.15s}
+.send:hover{color:var(--tx);border-color:var(--line2);background:var(--panel2)}
+#askSend{background:var(--tx);border-color:var(--tx);color:var(--bg)}
+#askSend:hover{background:var(--acc);border-color:var(--acc);color:#fff}
+.chips{display:flex;gap:7px;flex-wrap:wrap;padding:11px 2px 2px;border-top:1px solid var(--line);margin-top:9px}
+.chip{font-size:11.5px;font-family:var(--mono);color:var(--tx2);border:1px solid var(--line2);
+  border-radius:5px;padding:4px 10px;cursor:pointer;background:var(--bg2);white-space:nowrap;transition:.15s}
+.chip:hover{color:var(--tx);border-color:var(--acc);background:var(--panel2)}
+.cur{display:inline-block;width:5px;height:14px;margin-left:3px;vertical-align:-2px;
+  background:var(--acc);border-radius:0;animation:blink 1s steps(2,start) infinite}
 .muted{color:var(--tx3)}
 @keyframes blink{to{visibility:hidden}}
-.send{width:30px;height:30px;border-radius:9px;border:none;background:var(--line2);color:var(--tx3);
-  display:grid;place-items:center;flex:none}
-.chips{display:flex;gap:7px;flex-wrap:wrap;padding:10px 2px 2px;border-top:1px solid var(--line);margin-top:9px}
-.chip{font-size:12px;color:var(--tx3);border:1px dashed var(--line2);border-radius:20px;
-  padding:4px 11px;cursor:not-allowed;background:var(--bg2);white-space:nowrap;opacity:.7}
-.chip.on{cursor:pointer;color:var(--acc2);border-style:solid;border-color:var(--line2);opacity:1}
-.chip.on:hover{background:var(--panel2);color:var(--tx)}
-.phase{font-size:11px;color:var(--warn);border:1px solid rgba(255,176,32,.3);
-  background:rgba(255,176,32,.08);border-radius:20px;padding:2px 9px;margin-left:auto}
 
-.chat{margin-top:11px;border-top:1px solid var(--line);padding-top:11px;display:grid;gap:9px}
-.msg{font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.chat{margin-top:11px;padding-top:4px;display:grid;gap:2px;padding-left:58px}
+.msg{position:relative;font-size:13.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word;
+  color:var(--tx);padding:9px 0;border-top:1px solid var(--line)}
+.chat>.msg:first-child{border-top:none}
+.msg::before{position:absolute;left:-58px;top:9px;width:50px;text-align:right;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;color:var(--tx3)}
+.msg.me::before{content:'你问'}
+.msg.bot::before{content:'deck'}
+.msg.err{color:var(--bad)}
+.msg.err::before{content:'没成'}
 /* 机器人回复的 Markdown（decisions/0022）：块级元素自己管换行 */
 .msg.md{white-space:normal}
 .msg.md p{margin:5px 0}
-.msg.md h3,.msg.md h4,.msg.md h5,.msg.md h6{margin:9px 0 4px;font-size:13.5px;font-weight:600}
-.msg.md a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(107,124,255,.35)}
+.msg.md h3,.msg.md h4,.msg.md h5,.msg.md h6{margin:11px 0 5px;font-size:14px;font-weight:600;font-family:var(--serif)}
+.msg.md a{color:var(--acc);text-decoration:none;border-bottom:1px solid var(--line2)}
 .msg.md a:hover{border-bottom-color:var(--acc)}
 .msg.md ul,.msg.md ol{margin:5px 0;padding-left:19px}
 .msg.md li{margin:2px 0}
 .msg.md code{background:var(--bg2);border:1px solid var(--line);border-radius:4px;
-  padding:1px 4px;font-size:12px;font-family:ui-monospace,Menlo,monospace}
-.msg.md pre{background:var(--bg2);border:1px solid var(--line);border-radius:9px;
-  padding:9px 11px;overflow:auto;margin:7px 0}
+  padding:1px 5px;font-size:12px;font-family:var(--mono)}
+.msg.md pre{background:var(--bg2);border:1px solid var(--line);border-radius:8px;
+  padding:10px 12px;overflow:auto;margin:8px 0}
 .msg.md pre code{background:none;border:0;padding:0;font-size:12px}
-.msg.md blockquote{margin:6px 0;padding-left:10px;border-left:2px solid var(--line2);color:var(--tx2)}
-.msg.md hr{border:0;border-top:1px solid var(--line);margin:9px 0}
-.msg.md img{max-width:100%;border-radius:9px;display:block;margin:7px 0;border:1px solid var(--line)}
-.msg.md table{border-collapse:collapse;margin:7px 0;font-size:12.5px;display:block;overflow-x:auto;max-width:100%}
-.msg.md th,.msg.md td{border:1px solid var(--line);padding:4px 9px;text-align:left;vertical-align:top}
-.msg.md th{background:var(--bg2);font-weight:500;white-space:nowrap}
-.msg.md tr:nth-child(even) td{background:rgba(127,127,127,.04)}
-.cards{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px}
-.card{flex:none;width:88px;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;
-  overflow:hidden;text-decoration:none;color:var(--tx)}
-.card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:var(--bg)}
+.msg.md blockquote{margin:7px 0;padding-left:11px;border-left:2px solid var(--line2);color:var(--tx2)}
+.msg.md hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+.msg.md img{max-width:100%;border-radius:6px;display:block;margin:8px 0;border:1px solid var(--line)}
+.msg.md table{border-collapse:collapse;margin:8px 0;font-size:12.5px;display:block;overflow-x:auto;max-width:100%}
+.msg.md th,.msg.md td{border:1px solid var(--line);padding:5px 10px;text-align:left;vertical-align:top}
+.msg.md th{background:var(--bg2);font-weight:600;white-space:nowrap}
+.msg.md tr:nth-child(even) td{background:rgba(127,127,127,.05)}
+.cards{display:flex;gap:9px;overflow-x:auto;padding:6px 0 8px}
+.card{flex:none;width:92px;background:var(--panel);border:1px solid var(--line);border-radius:6px;
+  overflow:hidden;text-decoration:none;color:var(--tx);transition:.15s}
+.card img{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:var(--bg2)}
 .card.nocover{aspect-ratio:2/3;display:flex;align-items:center;justify-content:center;font-size:30px}
 .card.nocover::before{content:'🎬'}
-.card .cap{font-size:10px;line-height:1.35;padding:4px 5px;
+.card .cap{font-size:10.5px;line-height:1.4;padding:5px 6px;color:var(--tx2);
   display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.card:hover{border-color:var(--acc)}
-.msg.me{color:var(--tx2);border-left:2px solid var(--line2);padding-left:9px}
-.msg.bot{color:var(--tx);border-left:2px solid var(--acc);padding-left:9px}
-.msg.bot.err{border-left-color:var(--bad);color:var(--bad)}
+.card:hover{border-color:var(--acc);color:var(--tx)}
 .askrow{display:flex;gap:8px;align-items:center;padding:8px 0 2px}
-.askrow input{flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;
+.askrow input{flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:7px;
   color:var(--tx);font-size:13px;font-family:inherit;padding:7px 10px;outline:none}
 .askrow input:focus{border-color:var(--acc)}
-.btn{border:1px solid var(--line2);background:var(--panel2);color:var(--tx);border-radius:9px;
-  padding:6px 13px;font-size:12.5px;cursor:pointer;font-family:inherit}
-.btn:hover{border-color:var(--acc);color:var(--acc2)}
-.btn.ok{border-color:rgba(61,220,151,.4);color:var(--ok);background:rgba(61,220,151,.08)}
-.btn.no{border-color:var(--line2);color:var(--tx3)}
+.btn{border:1px solid var(--line2);background:var(--panel2);color:var(--tx);border-radius:7px;
+  padding:5px 12px;font-size:12px;cursor:pointer;font-family:var(--mono);transition:.15s}
+.btn:hover{border-color:var(--acc);color:var(--acc2);background:var(--panel)}
+.btn.ok{border-color:var(--acc);color:var(--acc2);background:var(--panel)}
+.btn.no{border-color:var(--line);color:var(--tx3);background:transparent}
 .confirm{display:flex;gap:8px;align-items:center;margin-top:4px}
 
-.split{display:grid;grid-template-columns:1fr 300px;gap:24px;align-items:start}
-/* 「正在进行的」（decisions/0045）：三份真账合成，播挂即刷新 */
-.nowbar{display:flex;gap:9px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
-.nowbar::-webkit-scrollbar{display:none}
-.nowbar .nc{flex:none;width:138px;border-radius:12px;border:1px solid var(--line);
-  background:var(--panel);overflow:hidden;position:relative;display:block;min-height:118px}
-.nowbar .nc:hover{border-color:var(--acc,#6b7cff)}
-.nowbar .nc-a{position:relative;height:76px;display:grid;place-items:center;background:rgba(255,255,255,.05)}
-.nowbar .nc-a img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.nowbar .nc-a .fb{font-size:12px;color:var(--tx3);font-weight:600}
-.nowbar .tag{position:absolute;top:5px;left:5px;font-size:8.5px;letter-spacing:.5px;
-  border:1px solid var(--line);border-radius:5px;padding:1px 4px;background:rgba(16,18,26,.7);color:var(--tx3)}
-.nowbar .nb{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.12)}
-.nowbar .nb i{display:block;height:100%;background:var(--acc,#6b7cff)}
-.nowbar .nc-b{padding:6px 8px}
-.nowbar .nc-b .t{font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nowbar .nc-b .s{font-size:10px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
-/* 「正在进行的」镜头过滤（0045 勘误）：行不变，tab 只是滤镜 */
-.nowtabs{display:flex;gap:6px;margin:2px 0 7px}
-.nowtabs .tab{font-size:12px;color:var(--tx3);border:1px solid var(--line);border-radius:16px;
-  padding:3px 12px;cursor:pointer;background:var(--panel);white-space:nowrap}
-.nowtabs .tab.on{color:var(--acc,#6b7cff);border-color:var(--acc,#6b7cff);background:var(--panel2)}
+/* ── 正在进行的：封面 + 一句进度，按镜头分组 ───────────────────────── */
+.nowtabs{display:flex;gap:7px;margin:14px 0 12px}
+.nowtabs .tab{font-size:11.5px;font-family:var(--mono);color:var(--tx2);border:1px solid var(--line);
+  border-radius:5px;padding:4px 12px;cursor:pointer;background:var(--panel);white-space:nowrap;transition:.15s}
+.nowtabs .tab.on{color:var(--bg);border-color:var(--tx);background:var(--tx)}
 .nowtabs .tab:not(.on):hover{color:var(--tx);border-color:var(--line2)}
-/* 自动打开倒计时行（0047 勘误2） */
-.autogo{font-size:12px;color:var(--tx3);margin-top:9px}
-.autogo b{color:var(--acc,#6b7cff);font-variant-numeric:tabular-nums}
-.autogo .lk{cursor:pointer;color:var(--acc,#6b7cff);text-decoration:underline}
+.nowbar{display:grid;grid-template-columns:repeat(auto-fill,minmax(268px,1fr));gap:0 30px}
+.nowbar .nc{display:flex;gap:13px;align-items:flex-start;text-decoration:none;color:inherit;
+  padding:12px 0 13px;border-bottom:1px solid var(--line);min-height:0;background:none;border-radius:0}
+.nowbar .nc-a{position:relative;flex:none;width:72px;height:100px;border-radius:4px;overflow:hidden;
+  background:var(--panel2);display:grid;place-items:center}
+.nowbar .nc-a img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.nowbar .nc-a .fb{position:relative;font-family:var(--serif);font-size:17px;color:var(--tx3)}
+.nowbar .tag{position:absolute;top:5px;left:5px;font-size:9px;font-family:var(--mono);letter-spacing:.04em;
+  border:1px solid rgba(255,255,255,.35);border-radius:3px;padding:0 4px;background:rgba(12,15,20,.72);color:#f2f4f6}
+.nowbar .nb{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(127,127,127,.3)}
+.nowbar .nb i{display:block;height:100%;background:var(--acc)}
+.nowbar .nc-b{flex:1;min-width:0;padding:1px 0}
+.nowbar .nc-b .t{font-size:13.5px;font-weight:600;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:.15s}
+.nowbar .nc-b .s{font-size:11px;color:var(--tx3);font-family:var(--mono);margin-top:5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nowbar .nc:hover .nc-b .t{color:var(--acc)}
+.autogo{font-size:11.5px;font-family:var(--mono);color:var(--tx3);margin-top:10px}
+.autogo b{color:var(--acc2)}
+.autogo .lk{cursor:pointer;color:var(--acc2);text-decoration:underline}
 
-.svcgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(146px,1fr));gap:9px}
-.sc{display:flex;gap:9px;align-items:center;border:1px solid var(--line);border-radius:11px;
-  background:var(--panel);padding:9px 10px;cursor:pointer;transition:.15s;position:relative;
-  text-decoration:none;color:inherit}
-.sc:hover{border-color:var(--line2);background:var(--panel2);transform:translateY(-1px)}
-.sc .lg{width:29px;height:29px;border-radius:8px;display:grid;place-items:center;flex:none;
-  font-size:10px;font-weight:600;color:#fff;letter-spacing:.2px}
-.sc .nm{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sc .ds{font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sc .dot{position:absolute;top:8px;right:8px;width:5px;height:5px;box-shadow:none}
+/* ── 服务目录 / 收藏 / 我的页面：一行一条，靠细线分组 ──────────────── */
+.split{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:44px;align-items:start}
+.svcgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 34px}
+.svcgrid.stack{grid-template-columns:1fr;gap:0}
+.sc{display:flex;gap:11px;align-items:center;position:relative;padding:10px 0;
+  border-bottom:1px solid var(--line);text-decoration:none;color:inherit;transition:.15s}
+.sc .lg{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;flex:none;
+  font-size:9.5px;font-weight:600;color:#fff;letter-spacing:.02em;font-family:var(--mono)}
+.sc .nm{font-size:13px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:.15s}
+.sc .ds{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.sc:hover .nm{color:var(--acc)}
+.sc>div:nth-child(2){min-width:0;flex:1}
+.sc .dot{position:absolute;top:50%;right:1px;margin-top:-3px}
 .sc .dot.down{background:var(--bad)}
-.sc.ext{background:transparent;border-style:dashed;opacity:.85}
+.sc.ext{background:transparent;border-bottom-color:var(--line)}
+.sc.ext .nm::after{content:' ↗';font-size:10px;color:var(--tx3)}
+/* 收藏行右侧要留出编辑/删除按钮的位置（JS 里是 absolute 定位的两个 .iconbtn） */
+.svcgrid.stack.extg .sc{padding-right:74px}
 
-.srcbox{border:1px solid var(--line);border-radius:14px;background:var(--panel);overflow:hidden}
-.src-h{padding:12px 14px;border-bottom:1px solid var(--line);font-size:12px;color:var(--tx2)}
-.src-i{padding:10px 14px;border-bottom:1px solid var(--line);font-size:12.5px;display:flex;
-  align-items:center;gap:8px}
+.srcbox{border-top:1px solid var(--line)}
+.src-h{padding:10px 0;border-bottom:1px solid var(--line);font-size:12px;color:var(--tx2)}
+.src-i{padding:9px 0;border-bottom:1px solid var(--line);font-size:12.5px;display:flex;
+  align-items:center;gap:9px}
 .src-i:last-child{border-bottom:none}
-.src-i .n{margin-left:auto;font-size:11px;color:var(--tx3)}
-.src-i .err{font-size:11px;color:var(--bad);margin-top:2px}
+.src-i>div{min-width:0;flex:1}
+.src-i .n{font-size:10.5px;color:var(--tx3);font-family:var(--mono);white-space:nowrap}
+.src-i .err{font-size:10.5px;color:var(--bad);margin-top:2px;font-family:var(--mono)}
 
-.foot{margin-top:32px;padding-top:14px;border-top:1px solid var(--line);
-  font-size:11.5px;color:var(--tx3);display:flex;gap:16px;flex-wrap:wrap}
+.foot{margin-top:44px;padding-top:12px;border-top:3px double var(--line2);
+  font-size:11px;font-family:var(--mono);color:var(--tx3);display:flex;gap:18px;flex-wrap:wrap;
+  justify-content:space-between}
 
-.ov{position:fixed;inset:0;background:rgba(3,4,7,.62);backdrop-filter:blur(6px);
-  z-index:100;display:none;align-items:flex-start;justify-content:center;padding-top:14vh}
+/* ── 浮层（命令面板 / 成员 / 绑定 / 令牌 / 发布）───────────────────── */
+.ov{position:fixed;inset:0;background:var(--scrim);z-index:100;display:none;
+  align-items:flex-start;justify-content:center;padding-top:13vh}
 .ov.on{display:flex}
-.pal{width:min(600px,92vw);border:1px solid var(--line2);border-radius:16px;background:var(--panel);
-  overflow:hidden;box-shadow:0 40px 90px -30px #000}
+.pal{width:min(600px,92vw);border:1px solid var(--line2);border-radius:12px;background:var(--panel);
+  overflow:hidden;box-shadow:var(--shadow)}
 .pal input{width:100%;background:none;border:none;outline:none;padding:15px 17px;color:var(--tx);
   font-size:15px;font-family:inherit;border-bottom:1px solid var(--line)}
 .pal-list{max-height:44vh;overflow:auto;padding:6px}
-.pi{display:flex;align-items:center;gap:10px;padding:8px 11px;border-radius:9px;cursor:pointer;font-size:13px}
-.pi.sel{background:rgba(107,124,255,.12)}
-.pi .lg{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:9px;
-  font-weight:600;color:#fff;flex:none}
-.pi .sub{color:var(--tx3);font-size:11.5px;margin-left:auto}
-.pal-foot{padding:8px 13px;border-top:1px solid var(--line);font-size:11px;color:var(--tx3);display:flex;gap:13px}
-.skel{height:104px;border-radius:14px;background:var(--panel);border:1px solid var(--line);animation:sk 1.4s infinite}
-@keyframes sk{0%,100%{opacity:.5}50%{opacity:.9}}
-@media(max-width:980px){.split{grid-template-columns:1fr}.grid3{grid-template-columns:1fr 1fr}}
-@media(max-width:680px){.wrap{padding:0 15px 55px}.grid3{grid-template-columns:1fr}
-  .hello h1{font-size:20px}}
-/* ── 页面内播放器（decisions/0039、0040 队列）────────────── */
-.rplay{position:absolute;right:7px;bottom:7px;width:30px;height:30px;border-radius:50%;
-  border:0;background:rgba(15,17,24,.85);color:#fff;cursor:pointer;display:grid;
-  place-items:center;font-size:12px;box-shadow:0 1px 6px rgba(0,0,0,.4);z-index:2}
-.rplay:hover{background:var(--acc,#6b7cff)}
-.rbar{position:fixed;left:0;right:0;bottom:0;z-index:70;display:none;gap:10px;
-  align-items:center;background:rgba(16,18,26,.97);border-top:1px solid var(--line);
-  padding:9px 14px calc(9px + env(safe-area-inset-bottom));backdrop-filter:blur(10px)}
+.pi{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:7px;cursor:pointer;font-size:13px}
+.pi.sel{background:var(--panel2)}
+.pi .lg{width:22px;height:22px;border-radius:5px;display:grid;place-items:center;font-size:9px;
+  font-weight:600;color:#fff;flex:none;font-family:var(--mono)}
+.pi .sub{color:var(--tx3);font-size:11px;font-family:var(--mono);margin-left:auto}
+.pal-foot{padding:9px 14px;border-top:1px solid var(--line);font-size:10.5px;font-family:var(--mono);
+  color:var(--tx3);display:flex;gap:14px}
+
 /* hidden 属性必须赢：浮层类写了 display:block，没有这条它们永远关不掉 */
 [hidden]{display:none !important}
+
+/* ── 页面内播放器（decisions/0039、0040 队列）────────────────────── */
+.rplay{position:absolute;right:5px;bottom:8px;width:26px;height:26px;border-radius:50%;
+  border:1px solid var(--line);background:var(--panel);color:var(--tx);cursor:pointer;display:grid;
+  place-items:center;font-size:10px;z-index:2}
+.rplay:hover{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+.rbar{position:fixed;left:0;right:0;bottom:0;z-index:70;display:none;gap:10px;
+  align-items:center;background:var(--panel);border-top:1px solid var(--line);
+  box-shadow:0 -10px 26px -20px rgba(0,0,0,.5);
+  padding:9px 16px calc(9px + env(safe-area-inset-bottom))}
 .rbar.on{display:flex;flex-wrap:wrap}
-.rbar .rb-btn{flex:none;width:34px;height:34px;border-radius:50%;border:1px solid var(--line);
-  background:var(--panel);color:var(--tx);cursor:pointer;font-size:13px;display:grid;place-items:center}
-.rbar .rb-btn:hover{border-color:var(--acc,#6b7cff)}
+.rbar .rb-btn{flex:none;width:32px;height:32px;border-radius:50%;border:1px solid var(--line2);
+  background:transparent;color:var(--tx);cursor:pointer;font-size:12px;display:grid;place-items:center;transition:.15s}
+.rbar .rb-btn:hover{border-color:var(--acc);color:var(--acc2)}
 .rbar .rb-ctl{display:flex;gap:5px;flex:none}
 .rb-n{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;border-radius:8px;
-  background:var(--acc,#6b7cff);color:#fff;font-size:9px;font-style:normal;line-height:15px;padding:0 3px}
+  background:var(--acc);color:#fff;font-size:9px;font-style:normal;line-height:15px;padding:0 3px;font-family:var(--mono)}
 .rb-q{position:fixed;left:50%;transform:translateX(-50%);z-index:80;display:block;
   bottom:calc(86px + env(safe-area-inset-bottom));width:min(430px,calc(100vw - 28px));
-  max-height:min(46vh,360px);overflow-y:auto;border-radius:13px;
-  background:rgba(16,18,26,.98);border:1px solid var(--line);box-shadow:0 8px 30px rgba(0,0,0,.45)}
-.rb-q .qi{display:flex;align-items:center;gap:9px;padding:7px 11px;cursor:pointer;font-size:12.5px;
-  color:var(--tx3);border-bottom:1px solid var(--line)}
+  max-height:min(46vh,360px);overflow-y:auto;border-radius:12px;
+  background:var(--panel);border:1px solid var(--line2);box-shadow:var(--shadow)}
+.rb-q .qi{display:flex;align-items:center;gap:9px;padding:8px 12px;cursor:pointer;font-size:12.5px;
+  color:var(--tx2);border-bottom:1px solid var(--line)}
 .rb-q .qi:last-child{border-bottom:0}
-.rb-q .qi:hover{background:rgba(107,124,255,.1)}
-.rb-q .qi.now{color:var(--tx);background:rgba(107,124,255,.14)}
-.rb-q .qi .qq{flex:none;width:20px;text-align:right;color:var(--tx3);font-variant-numeric:tabular-nums}
+.rb-q .qi:hover{background:var(--panel2)}
+.rb-q .qi.now{color:var(--tx);background:var(--panel2);font-weight:600}
+.rb-q .qi .qq{flex:none;width:20px;text-align:right;color:var(--tx3);font-family:var(--mono)}
 .rb-q .qi .qt{min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rb-q .qi .qs{flex:none;font-size:9.5px;border:1px solid var(--line);border-radius:6px;padding:1px 5px}
-.rb-q .qi.now .qs{border-color:var(--acc,#6b7cff);color:var(--acc,#6b7cff)}
+.rb-q .qi .qs{flex:none;font-size:9.5px;font-family:var(--mono);border:1px solid var(--line2);border-radius:4px;padding:1px 5px}
+.rb-q .qi.now .qs{border-color:var(--acc);color:var(--acc2)}
 /* 歌词（decisions/0042）：悬在播放条上方的一叶，逐行跟唱 */
 .rb-lyr{position:fixed;left:50%;transform:translateX(-50%);z-index:80;display:block;
   bottom:calc(86px + env(safe-area-inset-bottom));width:min(430px,calc(100vw - 28px));
-  max-height:min(40vh,320px);overflow-y:auto;border-radius:13px;
-  background:rgba(16,18,26,.98);border:1px solid var(--line);box-shadow:0 8px 30px rgba(0,0,0,.45);
-  padding:12px 18px;font-size:13px;color:var(--tx3);line-height:2.05;scroll-behavior:smooth}
+  max-height:min(40vh,320px);overflow-y:auto;border-radius:12px;
+  background:var(--panel);border:1px solid var(--line2);box-shadow:var(--shadow);
+  padding:13px 18px;font-size:13px;color:var(--tx3);line-height:2.05;scroll-behavior:smooth}
 .rb-lyr .ly{white-space:pre-wrap;transition:color .2s}
 .rb-lyr .ly.cur{color:var(--tx);font-weight:600}
 /* 播放历史（decisions/0043）：与队列同一套 .rb-q 皮 */
-.rb-q .qi .ht{flex:none;color:var(--tx3);font-size:10.5px;font-variant-numeric:tabular-nums}
+.rb-q .qi .ht{flex:none;color:var(--tx3);font-size:10.5px;font-family:var(--mono)}
 .rbar .rb-mid{flex:1;min-width:180px}
 .rbar .rbt{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rbar .rbs{font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rbar input[type=range]{width:100%;margin:3px 0 1px;accent-color:var(--acc,#6b7cff)}
-.rbar .rb-times{display:flex;justify-content:space-between;font-size:10.5px;color:var(--tx3);font-variant-numeric:tabular-nums}
+.rbar .rbs{font-size:11px;color:var(--tx3);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rbar input[type=range]{width:100%;margin:4px 0 2px;height:3px;accent-color:var(--acc)}
+.rbar .rb-times{display:flex;justify-content:space-between;font-size:10.5px;color:var(--tx3);font-family:var(--mono)}
+
+/* ── 断点 ─────────────────────────────────────────────────────────── */
+@media(max-width:980px){
+  .split{grid-template-columns:1fr;gap:8px}
+  .front{grid-template-columns:1fr;gap:26px}
+  .brief{border-left:none;padding-left:0;border-top:1px solid var(--line);padding-top:18px}
+}
+@media(max-width:680px){
+  .wrap{padding:0 16px 58px}
+  .svcgrid{grid-template-columns:1fr}
+  .nowbar{grid-template-columns:1fr}
+  .lead{font-size:23px}
+  .np-name{font-size:18px}
+  .chat{padding-left:44px}
+  .msg::before{left:-44px;width:38px}
+  .mast{padding-top:16px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;scroll-behavior:auto !important}
+}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="top">
-    <div class="brand"><span class="mark">S</span>Seven's Deck</div>
-    <div class="health" id="health"><span class="dot"></span>连接中…</div>
-    <div class="spacer"></div>
-    <button class="iconbtn" id="btnBell" onclick="openNotif()" title="通知">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
-      <span class="badge" id="bellBadge" hidden>0</span></button>
-    <button class="iconbtn" onclick="openPal()" title="命令面板">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg></button>
-    <button class="iconbtn" onclick="refresh()" title="重新抓取">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></button>
-    <button class="iconbtn" onclick="toggleTheme()" title="主题">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-    <button class="iconbtn" id="btnBind" onclick="openBind()" title="应用绑定（免登录用）" hidden>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="14" r="4"/><path d="M11 11l9-9"/><path d="M16 6l3 3"/><path d="M13.5 8.5l2.5 2.5"/></svg></button>
-    <button class="iconbtn" id="btnAccount" onclick="openAccount()" title="我的账号（个人令牌 / 改密码）">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6"/></svg></button>
-    <button class="iconbtn" id="btnUsers" onclick="openUsers()" title="成员管理" hidden>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 13.6c2.9.2 5.5 2 5.5 5"/></svg></button>
-    <div class="health" id="me" onclick="openSwitch()" title="谁在用（切换成员）" style="cursor:pointer">
-      <span class="dot"></span><span id="meName">…</span></div>
-  </div>
+  <header class="mast">
+    <div class="np">
+      <span class="mark">S</span>
+      <div>
+        <div class="np-name">Seven's Deck</div>
+        <div class="np-issue" id="issue">NAS 家庭中枢</div>
+      </div>
+    </div>
+    <div class="mast-r">
+      <div class="health" id="health"><span class="dot"></span>连接中…</div>
+      <button class="iconbtn" id="btnBell" onclick="openNotif()" title="通知">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span class="badge" id="bellBadge" hidden>0</span></button>
+      <button class="iconbtn" onclick="openPal()" title="命令面板">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg></button>
+      <button class="iconbtn" onclick="refresh()" title="重新抓取">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></button>
+      <button class="iconbtn" onclick="toggleTheme()" title="主题">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+      <button class="iconbtn" id="btnBind" onclick="openBind()" title="应用绑定（免登录用）" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="14" r="4"/><path d="M11 11l9-9"/><path d="M16 6l3 3"/><path d="M13.5 8.5l2.5 2.5"/></svg></button>
+      <button class="iconbtn" id="btnAccount" onclick="openAccount()" title="我的账号（个人令牌 / 改密码）">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6"/></svg></button>
+      <button class="iconbtn" id="btnUsers" onclick="openUsers()" title="成员管理" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 13.6c2.9.2 5.5 2 5.5 5"/></svg></button>
+      <div class="health" id="me" onclick="openSwitch()" title="谁在用（切换成员）" style="cursor:pointer">
+        <span class="dot"></span><span id="meName">…</span></div>
+    </div>
+  </header>
 
-  <div class="hello">
-    <h1 id="greet">你好</h1>
-    <p id="lead">正在读取 NAS 状态…</p>
-  </div>
+  <section class="front">
+    <div>
+      <div class="greet" id="greet">你好</div>
+      <h1 class="lead" id="lead">正在读取 NAS 状态…</h1>
+      <div class="byline"><span class="kicker">今日简报</span><span id="bmeta">加载中</span></div>
+    </div>
+    <aside class="brief">
+      <div class="brief-h">需要留意的事</div>
+      <ul class="brief-list" id="blist"></ul>
+    </aside>
+  </section>
 
   <div class="intent">
     <div class="ibox">
       <div class="irow">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="var(--tx3)" style="flex:none"><path d="M12 2l2.2 6.1L20.5 10l-5.1 3.5 1.9 6.3L12 16.2 6.7 19.8l1.9-6.3L3.5 10l6.3-1.9z"/></svg>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="var(--acc)" style="flex:none"><path d="M12 2l2.2 6.1L20.5 10l-5.1 3.5 1.9 6.3L12 16.2 6.7 19.8l1.9-6.3L3.5 10l6.3-1.9z"/></svg>
         <input id="ask" placeholder="问一句：现在什么状态？我上次看到哪了？" autocomplete="off">
         <select id="askTarget" class="target" title="问谁" hidden>
           <option value="deck">deck 自己</option>
         </select>
-        <button class="send" id="askClear" title="清空对话" style="border-left:1px solid var(--line2);color:var(--tx3)">
+        <button class="send" id="askClear" title="清空对话">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
         </button>
         <button class="send" id="askSend" title="发送">
@@ -356,7 +406,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
       <div class="chat" id="chat" hidden></div>    </div>
   </div>
 
-  <div class="sh" style="margin-top:18px"><h2>正在进行的</h2><span class="note" id="now-note">接着手头的事</span></div>
+  <div class="sh"><h2>正在进行的</h2><span class="note" id="now-note">接着手头的事</span></div>
   <div class="nowtabs" id="nowtabs">
     <span class="tab on" data-t="">全部</span>
     <span class="tab" data-t="video">电影</span>
@@ -369,36 +419,33 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
     <div>
       <div class="sh"><h2>服务</h2><span class="note" id="snote"></span></div>
       <div id="groups"></div>
-      <div class="sh" style="margin-top:24px">
-        <h2>外网收藏</h2>
-        <span class="note" id="extnote">每条会配一句「这站是干嘛的」</span>
-        <button class="btn ok" style="padding:4px 10px;font-size:11px;margin-left:8px" onclick="openBm()">+ 添加</button>
-      </div>
-      <div class="svcgrid" id="ext"></div>
+    </div>
+    <div class="rail">
+      <div class="sh"><h2>数据源</h2></div>
+      <div class="srcbox" id="sources"></div>
 
-      <div class="sh" style="margin-top:24px">
+      <div class="sh">
+        <h2>外网收藏</h2>
+        <span class="note" id="extnote">一句「这站是干嘛的」</span>
+        <button class="btn ok" onclick="openBm()">+ 添加</button>
+      </div>
+      <div class="svcgrid stack extg" id="ext"></div>
+
+      <div class="sh">
         <h2>我的页面</h2>
         <span class="note" id="pagenote">AI 生成的 HTML 挂在这里就能分享</span>
-        <button class="btn ok" style="padding:4px 10px;font-size:11px;margin-left:8px" onclick="openPub()">+ 发布页面</button>
-        <button class="no" style="padding:4px 9px;font-size:11px;margin-left:6px;background:transparent;border:1px solid var(--line2);border-radius:8px;color:var(--tx3);cursor:pointer" onclick="openTok()">令牌</button>
+        <span class="acts">
+          <button class="btn ok" onclick="openPub()">+ 发布页面</button>
+          <button class="btn no" onclick="openTok()">令牌</button>
+        </span>
       </div>
-      <div class="svcgrid" id="pages"></div>
+      <div class="svcgrid stack" id="pages"></div>
     </div>
-    <div>
-      <div class="sh" style="margin-top:0"><h2>数据源</h2></div>
-      <div class="srcbox" id="sources"></div>
-    </div>
-  </div>
-
-  <div class="brief" id="brief" style="margin-top:22px">
-    <div class="brief-h">今日简报<span class="gap" id="bmeta">加载中</span></div>
-    <div class="brief-lead" id="blead">—</div>
-    <ul class="brief-list" id="blist"></ul>
   </div>
 
   <div class="foot">
     <span id="footmeta">—</span>
-    <span>点击卡片直达 · 悬停看完整地址</span>
+    <span>点击条目直达 · 悬停看完整地址</span>
   </div>
 </div>
 
@@ -413,7 +460,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 <div class="ov" id="uov" onclick="if(event.target===this)closeUsers()">
   <div class="pal" style="width:min(660px,94vw)">
     <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
-      <strong style="font-weight:500">成员管理</strong>
+      <strong style="font-weight:500;flex:none;white-space:nowrap">成员管理</strong>
       <span style="font-size:11.5px;color:var(--tx3)">给家里人开账号、分配他们在应用里的身份（读进度用）；免登录的「应用绑定」每人在自己的钥匙图标里做，应用密码不经过别人</span>
     </div>
     <div class="pal-list" id="ulist" style="max-height:56vh;padding:10px 14px"></div>
@@ -428,7 +475,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 <div class="ov" id="sov" onclick="if(event.target===this)closeSwitch()">
   <div class="pal" style="width:min(420px,92vw)">
     <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
-      <strong style="font-weight:500">谁在用</strong>
+      <strong style="font-weight:500;flex:none;white-space:nowrap">谁在用</strong>
       <span style="font-size:11.5px;color:var(--tx3)">这台设备上登录过的人，点一下直接切</span>
     </div>
     <div class="pal-list" id="slist" style="max-height:50vh;padding:8px 10px"></div>
@@ -444,14 +491,14 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 <div class="ov" id="aov" onclick="if(event.target===this)closeAccount()">
   <div class="pal" style="width:min(560px,94vw)">
     <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
-      <strong style="font-weight:500">我的账号</strong>
+      <strong style="font-weight:500;flex:none;white-space:nowrap">我的账号</strong>
       <span style="font-size:11.5px;color:var(--tx3)">个人令牌给手机快捷指令/脚本用；撤销只影响自己这一枚</span>
     </div>
     <div class="pal-list" style="max-height:58vh;padding:12px 14px">
       <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">个人令牌</div>
-      <div id="tokList" style="font-size:12.5px"></div>
+      <div id="myTokList" style="font-size:12.5px"></div>
       <div style="display:flex;gap:8px;margin:8px 0 10px">
-        <input id="tokLabel" placeholder="用途（如 手机快捷指令）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
+        <input id="myTokLabel" placeholder="用途（如 手机快捷指令）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
         <button class="btn ok" onclick="addToken()">生成</button>
       </div>
       <div id="tokFresh" style="display:none;font-size:11.5px;color:var(--warn);word-break:break-all;margin-bottom:14px"></div>
@@ -469,7 +516,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 <div class="ov" id="bmov" onclick="if(event.target===this)closeBm()">
   <div class="pal" style="width:min(520px,94vw)">
     <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
-      <strong style="font-weight:500" id="bmTitle">添加收藏</strong>
+      <strong style="font-weight:500;flex:none;white-space:nowrap" id="bmTitle">添加收藏</strong>
       <div style="font-size:11px;color:var(--tx3);margin-top:5px">存的是你自己的一条外网收藏，只有你看得到。填完会自动配一句「这站是干嘛的」。</div>
     </div>
     <div style="padding:12px 16px 8px;display:grid;gap:8px;font-size:12px">
@@ -489,16 +536,16 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 <div class="ov" id="tokov" onclick="if(event.target===this)closeTok()">
   <div class="pal" style="width:min(560px,94vw)">
     <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
-      <strong style="font-weight:500">发布令牌</strong>
+      <strong style="font-weight:500;flex:none;white-space:nowrap">发布令牌</strong>
       <div style="font-size:11px;color:var(--tx3);margin-top:5px">
         只对 <code>POST /api/publish</code>（与「发布页面」）有效的窄权限钥匙；吊销即刻失效。
         它读不了简报、建不了容器、调不了 ask。
       </div>
     </div>
     <div style="padding:12px 16px 8px">
-      <div id="tokList" style="display:grid;gap:7px;font-size:12px"></div>
+      <div id="pubTokList" style="display:grid;gap:7px;font-size:12px"></div>
       <div style="display:flex;gap:8px;margin-top:10px">
-        <input id="tokLabel" placeholder="备注（比如：Claude 那边）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+        <input id="pubTokLabel" placeholder="备注（比如：Claude 那边）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
         <button class="btn ok" style="padding:6px 12px" onclick="newTok()">生成</button>
       </div>
       <div id="tokMsg" style="font-size:11.5px;color:var(--tx3);margin-top:8px;word-break:break-all"></div>
@@ -510,7 +557,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
 <div class="ov" id="pubov" onclick="if(event.target===this)closePub()">
   <div class="pal" style="width:min(680px,94vw)">
     <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
-      <strong style="font-weight:500">发布页面</strong>
+      <strong style="font-weight:500;flex:none;white-space:nowrap">发布页面</strong>
       <div style="font-size:11px;color:var(--tx3);margin-top:5px">
         贴一段单文件 HTML（样式/脚本内联）。发布后地址是 <code>/pub/&lt;地址名&gt;/</code>；
         默认登录可见，勾「公开」则任何人可看。页面跑在隔离源里，碰不到 deck 的数据。
@@ -540,7 +587,7 @@ html[data-theme="light"] body::before{background:radial-gradient(900px 500px at 
   <div class="pal" style="width:min(560px,94vw)">
     <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
       <div style="display:flex;align-items:center;gap:10px">
-        <strong style="font-weight:500">应用绑定</strong>
+        <strong style="font-weight:500;flex:none;white-space:nowrap">应用绑定</strong>
         <span style="font-size:11.5px;color:var(--tx3)">绑定后从卡片点进应用不再见登录框</span>
         <span id="bmWho" style="font-size:11.5px;color:var(--tx3);margin-left:auto"></span>
       </div>
@@ -584,12 +631,36 @@ const fmtDur = s => {
   return h ? `${h} 小时 ${m} 分` : `${m} 分钟`;
 };
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// 内联事件属性里的 JS 串参数专用：onclick="fn('${jsq(x)}')"。这个位置要过两道解析——
+// 浏览器先解属性里的 HTML 实体，再把解出来的东西当 JS 源码跑。esc 只管第一道，
+// 不转单引号；而单引号在第二道里就是串的边界（成员名 x');alert(1)// 能截断 delUser
+// 的串，然后 alert 真的会跑）。用 &#39; 也堵不上：它先被 HTML 解回 '，照样截断。
+// 所以先按 JS 的规矩转义（反斜杠、单引号、换行），最后再过一道 esc 收属性层
+// （值里的 " 会把双引号属性提前关掉，裸 & 会让浏览器把后面的字面量当实体解）。
+// 顺序不能反：先 esc 再 JS 转义的话，&quot; 里那个 & 会被反斜杠规则再动一次。
+const jsq = t => esc(String(t ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\r/g, "\\r").replace(/\n/g, "\\n"));
 
 function greet(){
   const h = new Date().getHours();
   const word = h<6?'凌晨好':h<11?'早安':h<14?'午安':h<18?'下午好':h<23?'晚上好':'夜深了';
   const name = ME ? ME.name : 'Seven';
   document.getElementById('greet').textContent = word + '，' + name;
+}
+
+/* 报头那行「期号」：真日期，让这一页读起来像一期而不是一个后台。
+   开局先按浏览器的今天填上，别等接口回来才空着。 */
+const PAPER = { light:'#f2f4f6', dark:'#0b0d11' };
+function paintIssue(){
+  const d = new Date();
+  const wd = ['周日','周一','周二','周三','周四','周五','周六'][d.getDay()];
+  const el = document.getElementById('issue');
+  if (el) el.textContent = `${d.getFullYear()} 年 ${d.getMonth()+1} 月 ${d.getDate()} 日 · ${wd}`;
+}
+/* 主题色要跟着切：手机加到主屏（decisions/0025）时状态栏与启动背景读的是这个。
+   写死浅色会让深色主题下状态栏是一片白，浅色主题下反过来是黑的。 */
+function paintThemeColor(){
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', PAPER[document.documentElement.dataset.theme] || PAPER.light);
 }
 
 async function whoami(){
@@ -640,7 +711,7 @@ function render(d){
   const groups = [...new Set(services.filter(s => s.group !== '外网').map(s => s.group))];
   document.getElementById('groups').innerHTML = groups.map(g => {
     const items = services.filter(s => s.group === g);
-    return `<div class="sh" style="margin:14px 0 8px"><h2 style="font-size:11px;letter-spacing:1.2px">${esc(g)}</h2></div>
+    return `<div class="sh gh"><h2>${esc(g)}</h2><span class="note">${items.length} 项</span></div>
       <div class="svcgrid">${items.map(card).join('')}</div>`;
   }).join('');
 
@@ -663,6 +734,23 @@ function render(d){
     '快照 ' + (d.brief.generated_at || '').replace('T',' ') + (d.meta.cached ? ' · 缓存' : ' · 实时');
 }
 
+/* 服务色来自配置（registry / .env），深浅不由我们说了算。字色按**相对亮度**挑：
+   暗色块配白字、亮色块配墨字，取的是两边对比度相等的那个交点（L≈0.20），
+   这样无论配置里填什么，2 个字母的标识都不会糊在底色上（WCAG 4.5:1）。
+   墨色必须写死成字面量：这里的底色是服务自带的品牌色，不随主题变，
+   用 var(--tx) 的话暗色主题会把近白字压在亮色块上，反而没有对比度。 */
+function inkOf(c){
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(c || '').trim());
+  if (!m) return '#fff';
+  const n = parseInt(m[1], 16);
+  const lin = i => {
+    const v = ((n >> (i * 8)) & 255) / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  const L = 0.2126 * lin(2) + 0.7152 * lin(1) + 0.0722 * lin(0);
+  return L > 0.2 ? '#101419' : '#fff';
+}
+
 function card(s){
   const cls = s.group === '外网' ? 'sc ext' : 'sc';
   const dot = (s.up === null || s.up === undefined)
@@ -670,8 +758,8 @@ function card(s){
   // 外网链接走启动页（decisions/0047）：倒数 5 秒自动打开，可停住
   const href = s.group === '外网' ? `/go?url=${encodeURIComponent(s.url)}&name=${encodeURIComponent(s.name || '')}` : s.url;
   return `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(s.url)}">
-    <div class="lg" style="background:${esc(s.color)}">${esc(s.mono)}</div>
-    <div style="min-width:0"><div class="nm">${esc(s.name)}</div><div class="ds">${esc(s.desc)}</div></div>
+    <div class="lg" style="background:${esc(s.color)};color:${inkOf(s.color)}">${esc(s.mono)}</div>
+    <div><div class="nm">${esc(s.name)}</div><div class="ds">${esc(s.desc)}</div></div>
     ${dot}</a>`;
 }
 
@@ -696,16 +784,16 @@ function renderBookmarks(list){
     <div class="sc ext" style="position:relative">
       <a href="/go?url=${encodeURIComponent(b.url)}&name=${encodeURIComponent(b.name || '')}" target="_blank" rel="noopener" title="${esc(b.url)}"
          style="display:flex;gap:10px;align-items:center;text-decoration:none;color:inherit;min-width:0;flex:1">
-        <div class="lg" style="background:${esc(b.color || '#64748b')}">${esc(b.mono || (b.name||'?').slice(0,2))}</div>
+        <div class="lg" style="background:${esc(b.color || '#64748b')};color:${inkOf(b.color || '#64748b')}">${esc(b.mono || (b.name||'?').slice(0,2))}</div>
         <div style="min-width:0;flex:1">
           <div class="nm">${esc(b.name)}</div>
           <div class="ds" id="sum-${esc(b.id)}">${esc(b.summary || b.desc || '…')}</div>
         </div>
       </a>
-      ${b.builtin ? '' : `<button class="iconbtn" style="position:absolute;top:6px;right:6px" title="编辑这条收藏" onclick="openBm('${esc(b.id)}')">
+      ${b.builtin ? '' : `<button class="iconbtn" style="position:absolute;top:6px;right:6px" title="编辑这条收藏" onclick="openBm('${jsq(b.id)}')">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>
       </button>
-      <button class="iconbtn" style="position:absolute;top:6px;right:34px" title="删掉这条收藏" onclick="delBm('${esc(b.id)}')">
+      <button class="iconbtn" style="position:absolute;top:6px;right:34px" title="删掉这条收藏" onclick="delBm('${jsq(b.id)}')">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
       </button>`}
     </div>`).join('');
@@ -784,6 +872,7 @@ function toggleTheme(){
   const h = document.documentElement;
   h.dataset.theme = h.dataset.theme === 'dark' ? 'light' : 'dark';
   try{ localStorage.setItem('deck-theme', h.dataset.theme); }catch(e){}
+  paintThemeColor();
 }
 function refresh(){ load(true); }
 
@@ -898,8 +987,8 @@ function renderPages(list){
   box.innerHTML = PAGE_LIST.map(p => `
     <a class="sc ext" href="/pub/${encodeURIComponent(p.slug)}/" target="_blank" rel="noopener"
        title="${esc('/pub/' + p.slug + '/')}">
-      <div class="lg" style="background:#334155">${esc((p.title || p.slug).slice(0, 2))}</div>
-      <div style="min-width:0"><div class="nm">${esc(p.title || p.slug)}</div>
+      <div class="lg" style="background:#334155;color:${inkOf('#334155')}">${esc((p.title || p.slug).slice(0, 2))}</div>
+      <div><div class="nm">${esc(p.title || p.slug)}</div>
         <div class="ds">${p.public ? '公开' : '仅登录可见'} · ${Math.max(1, Math.round((p.bytes || 0) / 1024))} KB</div></div>
     </a>`).join('') || '<div style="color:var(--tx3);font-size:13px">还没有发布过页面。</div>';
 }
@@ -948,7 +1037,7 @@ function fmtAgo(ts){
 }
 async function renderToks(){
   const rows = await loadToks();
-  const box = document.getElementById('tokList');
+  const box = document.getElementById('pubTokList');
   box.innerHTML = rows.map(t => `
     <div style="display:flex;gap:8px;align-items:center;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--panel)">
       <div style="min-width:0;flex:1">
@@ -966,11 +1055,11 @@ function openTok(){
 function closeTok(){ document.getElementById('tokov').classList.remove('on'); }
 async function newTok(){
   const msg = document.getElementById('tokMsg');
-  const label = document.getElementById('tokLabel').value.trim();
+  const label = document.getElementById('pubTokLabel').value.trim();
   const r = await fetch('/api/publish-tokens', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({label})});
   const d = await r.json().catch(() => ({}));
   if (!r.ok){ msg.textContent = '生成失败：' + (d.hint || d.error || '未知'); return; }
-  document.getElementById('tokLabel').value = '';
+  document.getElementById('pubTokLabel').value = '';
   msg.innerHTML = '只显示这一次，复制走：<br><code style="user-select:all;background:var(--bg2);padding:3px 5px;border-radius:6px;font-size:11px">' + esc(d.token) + '</code>';
   renderToks();
 }
@@ -1228,8 +1317,8 @@ function renderPal(){
   const q = document.getElementById('pq').value.toLowerCase();
   const r = PAL.filter(x => !q || x.n.toLowerCase().includes(q) || x.s.toLowerCase().includes(q)).slice(0,9);
   document.getElementById('plist').innerHTML = r.length ? r.map((x,i) => `
-    <div class="pi ${i===0?'sel':''}" onclick="palGo('${x.u}')">
-      <span class="lg" style="background:${x.c}">${esc(x.m)}</span>
+    <div class="pi ${i===0?'sel':''}" onclick="palGo('${jsq(x.u)}')">
+      <span class="lg" style="background:${esc(x.c)};color:${inkOf(x.c)}">${esc(x.m)}</span>
       <span>${esc(x.n)}</span><span class="sub">${esc(x.s)}</span>
     </div>`).join('') : '<div class="pi" style="color:var(--tx3)">没有匹配</div>';
 }
@@ -1301,10 +1390,15 @@ document.addEventListener('keydown', e => {
 (async function init(){
   try{
     const t = localStorage.getItem('deck-theme');
-    if(t) document.documentElement.dataset.theme = t;
+    // 只认这两个值：CSS 现在是「:root = 浅色 / [data-theme=dark] = 深色」，
+    // 存进 localStorage 的第三个值会让页面既没浅色规则也没深色规则。
+    if(t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
   }catch(e){}
-  await loadSSOApps();
-  if (await whoami()) load(false);
+  paintThemeColor();
+  paintIssue();
+  // /api/sso-apps 带登录门（decisions/0055）：这张应用清单是踩点材料，
+  // 登录前连请求都不发。openBind() 里还会再取一次，登录后不影响绑定面板。
+  if (await whoami()) { await loadSSOApps(); load(false); }
 })();
 
 /* ── 成员管理（管理员） ─────────────────────────────────────────── */
@@ -1327,7 +1421,7 @@ async function openSwitch(){
   let rows = [];
   try{ const r = await fetch('/api/sessions'); if(r.ok) rows = (await r.json()).sessions || []; }catch(e){}
   box.innerHTML = rows.length ? rows.map(u => `
-    <div class="pi ${u.active ? 'sel' : ''}" style="padding:10px 11px" onclick="${u.active ? '' : `switchUser('${esc(u.id)}')`}">
+    <div class="pi ${u.active ? 'sel' : ''}" style="padding:10px 11px" onclick="${u.active ? '' : `switchUser('${jsq(u.id)}')`}">
       <span class="lg" style="background:linear-gradient(135deg,var(--acc),#9a6bff)">${esc((u.name || '?').slice(0,1))}</span>
       <span style="flex:1">${esc(u.name)}${u.role === 'admin' ? ' <span style="color:var(--tx3);font-size:11px">管理员</span>' : ''}</span>
       ${u.active ? '<span style="font-size:11px;color:var(--ok)">当前</span>' : '<span style="font-size:11px;color:var(--tx3)">切换</span>'}
@@ -1356,26 +1450,26 @@ async function openAccount(){
 function closeAccount(){ document.getElementById('aov').classList.remove('on'); }
 
 async function loadTokens(){
-  const box = document.getElementById('tokList');
+  const box = document.getElementById('myTokList');
   let rows = [];
   try{ const r = await fetch('/api/tokens'); if(r.ok) rows = (await r.json()).tokens || []; }catch(e){}
   box.innerHTML = rows.length ? rows.map(t => `
     <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)">
       <span style="flex:1;min-width:0">${esc(t.label || '未命名')}
         <span style="color:var(--tx3);font-size:11px;font-family:ui-monospace,Menlo,monospace">…${esc(t.id)}</span></span>
-      <button class="btn" onclick="delToken('${esc(t.id)}')">撤销</button>
+      <button class="btn" onclick="delToken('${jsq(t.id)}')">撤销</button>
     </div>`).join('')
     : '<div style="color:var(--tx3);font-size:12px;padding:4px 0">还没有个人令牌</div>';
 }
 async function addToken(){
-  const label = document.getElementById('tokLabel').value.trim();
+  const label = document.getElementById('myTokLabel').value.trim();
   const r = await fetch('/api/tokens', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({label})});
   if(!r.ok){ document.getElementById('accMsg').textContent = '生成失败'; return; }
   const d = await r.json();
   const fresh = document.getElementById('tokFresh');
   fresh.style.display = 'block';
   fresh.textContent = '这枚令牌只显示一次，现在复制走：' + d.token;
-  document.getElementById('tokLabel').value = '';
+  document.getElementById('myTokLabel').value = '';
   await loadTokens();
 }
 async function delToken(id){
@@ -1414,10 +1508,10 @@ function renderBindRows(bind){
       <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
         <input id="bu-${esc(a.key)}" placeholder="${esc(a.label)} 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
         <input id="bp-${esc(a.key)}" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-        <button class="btn ok" style="padding:6px 11px" onclick="saveBind('${esc(a.key)}')">绑定</button>
+        <button class="btn ok" style="padding:6px 11px" onclick="saveBind('${jsq(a.key)}')">绑定</button>
       </div>
       <div style="margin-top:7px;display:flex;justify-content:flex-end">
-        <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('${esc(a.key)}')">取消绑定</button>
+        <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('${jsq(a.key)}')">取消绑定</button>
       </div>
     </div>`;
   }).join('');
@@ -1489,7 +1583,7 @@ async function renderUsers(){
       <div style="display:flex;align-items:center;gap:9px">
         <strong style="font-weight:500">${esc(u.name)}</strong>
         ${u.role === 'admin' ? '<span style="font-size:10.5px;color:var(--acc2);border:1px solid var(--line2);border-radius:5px;padding:0 6px">管理员</span>' : ''}
-        <button class="btn no" style="margin-left:auto;padding:3px 10px" onclick="delUser('${esc(u.id)}','${esc(u.name)}')">删除</button>
+        <button class="btn no" style="margin-left:auto;padding:3px 10px" onclick="delUser('${jsq(u.id)}','${jsq(u.name)}')">删除</button>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:9px;font-size:12px">
         <div>
@@ -1507,7 +1601,7 @@ async function renderUsers(){
           <div style="display:flex;gap:6px">
             <input id="p-${esc(u.id)}" type="password" placeholder="新密码" autocomplete="new-password"
               style="flex:1;min-width:0;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
-            <button class="btn" style="padding:5px 9px" onclick="saveUser('${esc(u.id)}')">保存</button>
+            <button class="btn" style="padding:5px 9px" onclick="saveUser('${jsq(u.id)}')">保存</button>
           </div>
         </div>
       </div>

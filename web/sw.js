@@ -2,7 +2,9 @@
 // 只干一件事：给图标和 manifest 兜底，让「加到主屏」成为真 PWA。
 // **页面和 API 永远走网络**——HTML 不缓存是本仓库的硬规则（no-cache 中间件），
 // SW 不许把它破了：这里绝不动 /、/api/*、/login。
-const CACHE = 'deck-static-v1';
+// 版本号要动才有效果：manifest 里的 theme_color / background_color 换了缺省主题
+//（浅色），旧缓存会把深色那份 manifest 一直喂给已安装的主屏入口。
+const CACHE = 'deck-static-v2';
 const ASSETS = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',

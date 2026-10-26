@@ -30,7 +30,10 @@ def test_manifest_route_and_content():
     assert m["display"] == "standalone"
     assert m["start_url"] == "/"
     assert m["scope"] == "/"
-    assert m["theme_color"] == "#08090c"
+    # 缺省主题改版了（浅色杂志感）：manifest 的颜色要跟着页面的缺省底色走，
+    # 否则「加到主屏」的启动图是深色、打开后跳到浅色，闪一下。
+    assert m["theme_color"] == "#f2f4f6"
+    assert m["background_color"] == "#f2f4f6"
     sizes = {icon["sizes"] for icon in m["icons"]}
     assert {"192x192", "512x512"} <= sizes
     purposes = {icon.get("purpose") for icon in m["icons"]}

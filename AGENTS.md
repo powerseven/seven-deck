@@ -110,6 +110,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 单文件前端的 DOM 不变量（id 不许重复、令牌面板各用各的） | `spec/decisions/0054-*.md` |
 | 安全响应头与出口转义（CSP/HSTS、`/api/sso-apps` 登录门、cookie `Secure`；HTML 位用 `esc`、内联事件属性里的 JS 串用 `jsq`） | `spec/decisions/0055-*.md` |
 | 公网请求怎么算「走了 TLS」（认公网 Host，别只信 `X-Forwarded-Proto`） | `spec/decisions/0056-*.md` |
+| 前端版式与色板（浅色杂志感、变量名不许改、服务色块的墨色写死） | `spec/decisions/0057-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
