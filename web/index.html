@@ -347,7 +347,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
       </div>
     </div>
     <div class="mast-r">
-      <div class="health" id="health"><span class="dot"></span>连接中…</div>
+      <div class="health" id="health"><span class="dot" style="background:var(--tx3)"></span>连接中…</div>
       <button class="iconbtn" id="btnBell" onclick="openNotif()" title="通知">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
         <span class="badge" id="bellBadge" hidden>0</span></button>
@@ -720,7 +720,12 @@ function render(d){
 
   const up = services.filter(s => s.up !== null && s.up !== undefined);
   const alive = up.filter(s => s.up).length;
-  document.getElementById('health').innerHTML = `<span class="dot"></span>${up.length ? alive + ' / ' + up.length + ' 在线' : '未探测'}`;
+  // 圆点只说真话：没有探测结果就别用绿色假装健康（后端目前不填 services[].up，
+  // 见 decisions/0057；等巡检把结果落进来，这里自动变绿/黄/红）
+  const tone = !up.length ? 'tx3' : alive === up.length ? 'ok' : alive ? 'warn' : 'bad';
+  const health = document.getElementById('health');
+  health.innerHTML = `<span class="dot" style="background:var(--${tone})"></span>${up.length ? alive + ' / ' + up.length + ' 在线' : '未探测'}`;
+  health.title = up.length ? `探过 ${up.length} 个服务，${alive} 个在线` : '还没有探测过各服务的状态';
   document.getElementById('snote').textContent = `${services.filter(s=>s.group!=='外网').length} 项 · 点击直达`;
 
   document.getElementById('sources').innerHTML = (d.meta.sources || []).map(s => `
