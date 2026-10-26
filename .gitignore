@@ -4,3 +4,5 @@ __pycache__/
 .env
 .data/
 .DS_Store
+# 容器内 uv 的下载缓存（compose 把 UV_CACHE_DIR 指到这里，见 0004）
+.uv-cache/

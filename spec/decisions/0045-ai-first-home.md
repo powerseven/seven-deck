@@ -60,3 +60,11 @@ AI 时代的单位是**往返**：问一句 → 得到结果 → 递下一步 �
   只指向已认识的规则词面，不造新意图。
 - 前端实现在 `web/index.html`（`.nowtabs` + `NOW_ITEMS/NOW_TAB` 滤镜），
   数据格式与 `/api/now` 不变，无后端改动。
+
+## 后续（2026-10-25）
+
+三份账里的第三份（qBittorrent 在下的任务）从上线起就没出现过：
+`downloading()` 的导入写成 `from .config`（在 `adapters/` 包里指不到），
+每次调用都抛 `ModuleNotFoundError`，又被 `now_items()` 的
+`except Exception: pass` 吃干净。已在 [0052](0052-inprogress-download-cards.md)
+修掉，并把「降级可以，静默不行」立成规矩：except 保留，但必须留 warning。

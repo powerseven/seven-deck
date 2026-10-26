@@ -13,11 +13,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from .adapters import qbittorrent
 from .snapshot import get_snapshot
 from . import resumes
+
+log = logging.getLogger(__name__)
 
 _KIND_TAG = {"video": "影视", "audio": "有声书", "book": "电子书"}
 
@@ -81,8 +84,8 @@ async def now_items(binding: dict[str, str] | None = None, limit: int = 6) -> li
                 "deep_link": r.get("deep_link") or "", "image_url": r.get("image_url") or "",
                 "tag": _KIND_TAG.get(r.get("kind") or "", "内容"),
             })
-    except Exception:  # noqa: BLE001 - 快照挂了还有页内那条
-        pass
+    except Exception as exc:  # noqa: BLE001 - 快照挂了还有页内那条
+        log.warning("正在进行的：续播快账读不出来（这一块空着）：%s", exc)
 
     # 2.5) 页内能播的排前面有底气：拆走，user 看「正在进行的」第一位应该是「接着听」
     page = [c for c in out if c.get("deep_link") is None and c.get("kind") == "audio"]
@@ -99,7 +102,7 @@ async def now_items(binding: dict[str, str] | None = None, limit: int = 6) -> li
                 "pos": float(t["progress"]), "progress": t["progress"],
                 "tag": "下载",
             })
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        log.warning("正在进行的：qBittorrent 在下的任务拿不到（这一块空着）：%s", exc)
 
     return out[:max(1, limit)]

@@ -4,7 +4,7 @@ import asyncio
 import time
 
 from ..models import AdapterResult, ResumeItem, SearchHit, Signal
-from .base import Adapter, SearchError, get_retry, make_client
+from .base import Adapter, AuthError, SearchError, WriteError, get_retry, make_client
 
 
 def pick_chapter(chapters: list[dict], current: float) -> str | None:

@@ -96,3 +96,36 @@ tar 读到半截数据却因 `2>/dev/null` 没有任何报错，于是「推了�
 
 可靠做法是 `cat file | ssh 'cat > /tmp/x.tar.gz'`，**比对两端 md5**后再解包。
 本项目后续推送一律走这条路径。
+
+## 第 3 个坑（2026-10-26）：uv 的下载缓存跟着容器一起没了
+
+`--force-recreate` 之后容器连着重启两次，日志是同一个形状：
+
+```
+Failed to build `seven-deck @ file:///app`
+├─▶ Failed to install requirements from `build-system.requires`
+├─▶ Failed to download `packaging==26.3`
+╰─▶ ... network timeout. Try increasing UV_HTTP_TIMEOUT (current value: 30s).
+```
+
+原因不是网络坏了（同宿主机 `curl pypi.org` 0.3 秒、同 bridge 里同镜像的容器
+拉包也 0.4 秒），而是**每次重建都要重新下构建依赖**：`--reinstall-package`
+会走一遍构建，构建环境要 hatchling + packaging，而 uv 的缓存默认在
+`/root/.cache/uv`——容器一重建就没了，9MB 的缓存白白重下，30 秒超时一抖就挂。
+第三次重试才起来。
+
+修法（compose 里两条环境变量）：
+
+```yaml
+environment:
+  UV_CACHE_DIR: /app/.uv-cache   # /app 是挂进来的栈目录，缓存跟着活下来
+  UV_HTTP_TIMEOUT: "120"
+```
+
+`.uv-cache/` 已进 `.gitignore`。以后重建应该一遍过；**如果还是一遍不过，
+先看是不是走到了代理/DNS，而不是继续加超时。**
+
+顺带记两条打包纪律：tar 必须在**仓库目录**里打（在根工作区打会把
+`.worktrees`、封面物料一起卷进去，第一次就是这么打出 64MB 的），
+排除项至少要有 `.venv .env .data .uv-cache .git .pytest_cache __pycache__ .DS_Store`；
+推送仍然只走 `cat file | ssh 'cat > /tmp/x.tar.gz'` + 两端 md5 比对。

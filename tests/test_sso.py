@@ -443,3 +443,108 @@ def test_abs_proxy_down_serves_502_not_crash(bound_client, monkeypatch):
     monkeypatch.setattr(proxy, "shared_client", boom_factory)
     r = bound_client.get("/audiobookshelf/api/libraries")
     assert r.status_code == 502  # 一个服务挂了不能拖垮整页（AGENTS 硬规则 3）
+
+
+# ── 真的 abs.authenticate（decisions/0053）────────────────────────────────
+#
+# 上面那些 ensure_token 测试都把 `abs_mod.authenticate` 换成了替身，所以真函数
+# 一次也没跑过——而它从头就是坏的：`abs.py` 忘了导入 `WriteError` / `AuthError`，
+# 五条错误路径全部抛 `NameError: name 'WriteError' is not defined`。
+# 这一节用 MockTransport 跑真函数，钉住「错误分类还在、话是人话」。
+
+
+def _abs_st(url="https://abs.test"):
+    return SimpleNamespace(abs_url=url, abs_key="", verify_tls=False)
+
+
+def _patch_abs(monkeypatch, handler):
+    monkeypatch.setattr(
+        abs_mod, "make_client",
+        lambda st, **kw: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+
+
+def test_abs_authenticate_unconfigured_says_human_thing(monkeypatch):
+    from seven_deck.adapters.base import WriteError
+
+    with pytest.raises(WriteError) as ei:
+        asyncio.run(abs_mod.authenticate(_abs_st(url=""), "u", "p"))
+    assert "未配置 ABS_URL" in str(ei.value)
+    # 用户看到的必须是这句，不是「name 'WriteError' is not defined」
+    assert "not defined" not in str(ei.value)
+
+
+def test_abs_authenticate_bad_password_is_autherror(monkeypatch):
+    """密码不对要说「密码不对」——它是 AuthError，不是 WriteError。
+
+    vault.ensure_token 靠这个分类决定是叫人重新绑定还是当网络抖动放过；
+    抛成 NameError 就等于把分类抹平，页面只会说「应用那边暂时联系不上」。
+    """
+    from seven_deck.adapters.base import AuthError
+
+    _patch_abs(monkeypatch, lambda req: httpx.Response(401, text="Unauthorized"))
+    with pytest.raises(AuthError) as ei:
+        asyncio.run(abs_mod.authenticate(_abs_st(), "u", "wrong"))
+    assert "用户名或密码不对" in str(ei.value)
+
+
+def test_abs_authenticate_connect_failure_is_writeerror(monkeypatch):
+    from seven_deck.adapters.base import WriteError
+
+    def boom(req):
+        raise httpx.ConnectError("no route")
+
+    _patch_abs(monkeypatch, boom)
+    with pytest.raises(WriteError) as ei:
+        asyncio.run(abs_mod.authenticate(_abs_st(), "u", "p"))
+    assert "连不上 Audiobookshelf" in str(ei.value)
+
+
+def test_abs_authenticate_http_500_is_writeerror(monkeypatch):
+    from seven_deck.adapters.base import WriteError
+
+    _patch_abs(monkeypatch, lambda req: httpx.Response(500, text="boom"))
+    with pytest.raises(WriteError) as ei:
+        asyncio.run(abs_mod.authenticate(_abs_st(), "u", "p"))
+    assert "HTTP 500" in str(ei.value)
+
+
+def test_abs_authenticate_non_json_is_writeerror(monkeypatch):
+    from seven_deck.adapters.base import WriteError
+
+    _patch_abs(monkeypatch, lambda req: httpx.Response(200, text="<html>not json</html>"))
+    with pytest.raises(WriteError) as ei:
+        asyncio.run(abs_mod.authenticate(_abs_st(), "u", "p"))
+    assert "不是 JSON" in str(ei.value)
+
+
+def test_abs_authenticate_missing_token_is_writeerror(monkeypatch):
+    from seven_deck.adapters.base import WriteError
+
+    _patch_abs(monkeypatch, lambda req: httpx.Response(200, json={"user": {"id": "a1"}}))
+    with pytest.raises(WriteError) as ei:
+        asyncio.run(abs_mod.authenticate(_abs_st(), "u", "p"))
+    assert "没有令牌" in str(ei.value)
+
+
+def test_abs_authenticate_success_and_legacy_fallback(monkeypatch):
+    """老版根路径 404 时退到 /auth/login；成功就给 token 与 user_id。"""
+    seen = []
+
+    def handler(req):
+        seen.append(req.url.path)
+        if req.url.path == "/login":
+            return httpx.Response(404, text="")
+        return httpx.Response(200, json={"token": "jwt-1", "user": {"id": "a1"}})
+
+    _patch_abs(monkeypatch, handler)
+    out = asyncio.run(abs_mod.authenticate(_abs_st(), "u", "p"))
+    assert out == {"token": "jwt-1", "user_id": "a1", "server_id": ""}
+    assert seen == ["/login", "/auth/login"]
+
+
+def test_abs_authenticate_new_path_directly(monkeypatch):
+    _patch_abs(monkeypatch, lambda req: httpx.Response(
+        200, json={"accessToken": "jwt-2", "user": {"id": "a2"}}))
+    out = asyncio.run(abs_mod.authenticate(_abs_st(), "u", "p"))
+    assert out["token"] == "jwt-2" and out["user_id"] == "a2"

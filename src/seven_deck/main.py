@@ -11,7 +11,7 @@ from html import escape as html_escape
 
 import uvicorn
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp
@@ -39,6 +39,93 @@ from .snapshot import get_snapshot
 from .users import COOKIE_NAME, SESSION_TTL, binding_of
 
 log = logging.getLogger(__name__)
+
+#: 全站内容安全策略（decisions/0055）。
+#:
+#: `'unsafe-inline'` 是**让步，不是疏忽**：前端是一整页手写内联 JS + 内联 style
+#: 属性（硬规则 1：无构建链），要上 nonce 就得给每个响应改写 HTML。代价说清楚——
+#: 这条 CSP **挡不住** 0051 那类属性注入（内联事件处理器照样跑），挡得住的是
+#: 「从外部域拉脚本/样式」和「把 deck 套进 iframe」。注入的防线是转义（0051），
+#: 别指望这里。
+#:
+#: 各条都是按页面**实际**用到的东西定的，不是抄模板：
+#: - `img-src … https:`：封面走 `*_PUBLIC_URL`（Emby/ABS/Calibre 各自的公网域）；
+#: - `media-src 'self' blob:`：音频一律 `/api/player/...`（0039/0050，同源代理）；
+#: - `connect-src 'self' ws: wss:`：页面里所有 fetch 都是相对路径（实测 0 处绝对 URL），
+#:   `ws:`/`wss:` 是给经 `/audiobookshelf/socket.io/` 转发的 ABS 会话留的；
+#: - `frame-ancestors 'none'`：deck 没有需要被别人嵌的场景。
+_CSP = (
+    "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+    "form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self' data:; "
+    "connect-src 'self' ws: wss:"
+)
+
+#: HSTS。**30 天，不是一年**，理由写在 0055 里：公网证书是 Let's Encrypt、
+#: 2026-11-24 到期，续期由 Lucky 的 ACME 跑，而我没法在这次改动里证明它一定会续上。
+#: 证书真死了又有 HSTS，浏览器会拒绝加载且不给「继续访问」按钮。
+#: 确认续期在跑之后可以提到 31536000。不加 `preload`——那个是撤不回来的。
+_HSTS = "max-age=2592000; includeSubDomains"
+
+#: 这些路径**不戴 deck 的安全头**：`/audiobookshelf/...` 是 ABS 自己的页面，
+#: deck 只做同域转发（0012）。替第三方应用定 CSP，只会把它弄坏——
+#: 它的资源形状不由我们说了算。
+_NO_SEC_HEADERS = ("/audiobookshelf",)
+
+
+def _public_hosts() -> set[str]:
+    """配置里写明的公网域名（小写、去端口）。这些域名只能从 Lucky 的 TLS 进。
+
+    每次调用现算，不缓存：测试会改 `settings.*_public`，缓存会让改完不生效。
+    """
+    urls = (
+        settings.deck_public,
+        settings.emby_public,
+        settings.abs_public,
+        settings.mp_public,
+        settings.calibre_public,
+    )
+    hosts = set()
+    for url in urls:
+        if not url.startswith("https://"):
+            continue
+        hosts.add(url[len("https://"):].split("/")[0].split(":")[0].lower())
+    return hosts
+
+
+def _is_https(scope_or_headers) -> bool:
+    """这次请求走没走 TLS。
+
+    判错的代价不对称：LAN 上还有 `http://<nas-ip>:9100` 的用法，给明文请求发
+    `secure` cookie 等于**当场把人登不出去**，所以宁可漏判成明文。
+
+    两个来源，**按这个顺序**（decisions/0056，2026-10-26 部署后实测改的）：
+
+    1. ASGI 的 `scheme` 是 https —— 直连场景，最硬；
+    2. 请求的 `Host` 是配置里写明的公网域名 —— 那些域名只能从 Lucky 的 7777
+       用 TLS 进来，所以「Host 对了」就说明穿过了 TLS。
+
+    `X-Forwarded-Proto` 只作最后一条参考，**不再当真凭据**：实测 Lucky 终结
+    TLS 后根本不往上游传这个头；而 deck 在应用域名下还要过一层 nginx，
+    那一层会按自己收到的 http 老老实实写成 `http`。只认它的话，HSTS 和
+    `Secure` 在公网上永远不出现（首日部署就是这么漏的）。
+    """
+    if isinstance(scope_or_headers, dict):
+        if scope_or_headers.get("scheme") == "https":
+            return True
+        pairs = scope_or_headers.get("headers") or []
+    else:
+        pairs = scope_or_headers
+    host = ""
+    forwarded = ""
+    for key, value in pairs:
+        if key == b"host" and not host:
+            host = value.decode("latin-1").strip().lower().split(":")[0]
+        elif key == b"x-forwarded-proto" and not forwarded:
+            forwarded = value.decode("latin-1").split(",")[0].strip().lower()
+    if host and host in _public_hosts():
+        return True
+    return forwarded == "https"
 
 
 def create_app(mcp_token: str | None = None) -> FastAPI:
@@ -246,7 +333,7 @@ button.st:hover{{background:rgba(255,255,255,.06)}}
   <p class="sub">{html_escape(url[:120])}</p>
   <div class="cnt" id="n">{secs}</div>
   <div class="hint">秒后自动打开 · 扫码 / 验证码时点「停住」，慢慢来</div>
-  <div class="row"><a class="g" href="{url}">立即打开</a>
+  <div class="row"><a class="g" href="{html_escape(url)}">立即打开</a>
     <button class="st" onclick="stop()">停住</button></div>
 </div>
 <script>
@@ -363,7 +450,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         )
         if not out.get("ok"):
             return JSONResponse(out, status_code=400)
-        base = (os.getenv("DECK_PUBLIC_URL", "").strip() or str(request.base_url)).rstrip("/")
+        base = (settings.deck_public or str(request.base_url)).rstrip("/")
         out["abs_url"] = base + out["url"]
         out["hint"] = "把 abs_url 给用户，或让他在首页「我的页面」里点开；要改就同 slug 再发一次。"
         return JSONResponse(out)
@@ -448,11 +535,16 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         saved = [v for v in saved if users.session_uid(v) != user["id"]] + [session]
 
         resp = JSONResponse({"ok": True, "user": user})
+        # `secure` 跟着这次请求的协议走，不写死（decisions/0055）：
+        # 公网是 https（Lucky 终结 TLS，靠 X-Forwarded-Proto 认），
+        # LAN 上还有 http://<nas-ip>:9100——写死 True 会把那条路当场登不出去。
+        secure = _is_https(request.scope)
         resp.set_cookie(
             COOKIE_NAME,
             session,
             max_age=SESSION_TTL,
             httponly=True,
+            secure=secure,
             samesite="lax",
             path="/",
         )
@@ -462,6 +554,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             ",".join(saved),
             max_age=SESSION_TTL,
             httponly=True,
+            secure=secure,
             samesite="lax",
             path="/",
         )
@@ -478,7 +571,8 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         if saved:
             resp.set_cookie(
                 users.SAVED_COOKIE, ",".join(saved),
-                max_age=SESSION_TTL, httponly=True, samesite="lax", path="/",
+                max_age=SESSION_TTL, httponly=True, secure=_is_https(request.scope),
+                samesite="lax", path="/",
             )
         else:
             resp.delete_cookie(users.SAVED_COOKIE, path="/")
@@ -530,7 +624,8 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             resp = JSONResponse({"ok": True, "user": users.public_view(user)})
             resp.set_cookie(
                 COOKIE_NAME, value,
-                max_age=SESSION_TTL, httponly=True, samesite="lax", path="/",
+                max_age=SESSION_TTL, httponly=True, secure=_is_https(request.scope),
+                samesite="lax", path="/",
             )
             return resp
         return JSONResponse(
@@ -898,13 +993,20 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         return out
 
     @app.get("/api/sso-apps")
-    async def api_sso_apps() -> JSONResponse:
+    async def api_sso_apps(request: Request) -> JSONResponse:
         """支持免登录的应用清单：页面据此渲染绑定行、识别卡片。
 
         加一个新应用 = 在 `sso.py` 的表里加一条 + 写个适配器，页面不用改。
+
+        **有登录门**（decisions/0055）：这张表把家里有哪些应用、各自的主机名
+        前缀与落点全列出来了，未登录的人不该拿到——那是免费的踩点清单。
+        页面侧 `loadSSOApps()` 本来就带 try/catch 兜成空表，登录前拿 401
+        不会影响任何渲染。
         """
         from . import sso
 
+        if _current_user(request) is None:
+            return _denied_user()
         apps = []
         for a in sso.APPS:
             apps.append({
@@ -1318,6 +1420,39 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                 await self.app(scope, receive, send)
 
     app.add_middleware(_NoCacheHtml)
+
+    # 安全头（decisions/0055）。放在最外层：静态文件、/go、/deck-go、/api/* 都要戴。
+    # 两条纪律：**不覆盖路由自己设过的头**（/pub 的 sandbox CSP 是 0048 定的，
+    # _go_page 的 no-referrer 是 0012 定的），**不给反代出去的第三方应用戴**
+    # （/audiobookshelf 是 ABS 自己的页面）。
+    class _SecurityHeaders:
+        def __init__(self, app: ASGIApp) -> None:
+            self.app = app
+
+        async def __call__(self, scope, receive, send) -> None:
+            path = scope.get("path", "")
+            if scope.get("type") != "http" or path.startswith(_NO_SEC_HEADERS):
+                await self.app(scope, receive, send)
+                return
+            https = _is_https(scope)
+
+            async def _send(message) -> None:
+                if message.get("type") == "http.response.start":
+                    h = MutableHeaders(scope=message)
+                    h.setdefault("Content-Security-Policy", _CSP)
+                    h.setdefault("X-Content-Type-Options", "nosniff")
+                    h.setdefault("X-Frame-Options", "DENY")
+                    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+                    h.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+                    # HSTS 只在真的 TLS 上发：LAN 里还有 http://<nas-ip>:9100 的用法，
+                    # 明文响应上的 HSTS 浏览器本来就忽略，发了只是误导排查。
+                    if https:
+                        h.setdefault("Strict-Transport-Security", _HSTS)
+                await send(message)
+
+            await self.app(scope, receive, _send)
+
+    app.add_middleware(_SecurityHeaders)
 
     web_dir = ROOT / "web"
     if web_dir.exists():

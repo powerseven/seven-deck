@@ -272,7 +272,7 @@ async def downloading(limit: int = 3) -> list[dict[str, Any]]:
     独立小函数而不是复用 run()/facts()：那里为巡检服务（做整包状态），
     这里只要几行清单。服务没配/挂了就空列表——少了这样的卡，页面不能倒。
     """
-    from .config import settings as _cfg
+    from ..config import settings as _cfg
 
     st = _cfg
     if not (st.qb_url and st.qb_user and st.qb_pass):

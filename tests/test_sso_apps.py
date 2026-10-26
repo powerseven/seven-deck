@@ -24,6 +24,16 @@ def client():
     return TestClient(create_app())
 
 
+def _login_cookie():
+    """/api/sso-apps 带登录门（decisions/0055），要读的测试先拿一枚会话 cookie。"""
+    from seven_deck import users
+
+    if not users.list_users():
+        users.add_user("seven", "x" * 12, role="admin")
+    u = users.list_users()[0]
+    return {"deck_session": users.make_session(str(u["id"]), users.session_epoch(u))}
+
+
 # ── Dockge：socket.io 轮询协议 ─────────────────────────────────────────
 
 class _SioServer:
@@ -238,8 +248,21 @@ def test_hermes_login_shape(monkeypatch):
 # ── 绑定换成 mobile：绑定面板能看到 14 个 ──────────────────────────────
 
 def test_sso_apps_lists_new_apps(client):
-    r = client.get("/api/sso-apps")
+    r = client.get("/api/sso-apps", cookies=_login_cookie())
     keys = [a["key"] for a in r.json()["apps"]]
     for k in ("dockge", "octop", "weknora", "hermes"):
         assert k in keys
     assert len(keys) == 14
+
+
+def test_sso_apps_needs_login(client):
+    """未登录不给这张表（decisions/0055）。
+
+    表里是家里有哪些应用、各自的主机名前缀与落点——对没登录的人来说
+    就是一份免费的踩点清单。它不含凭据，但也没理由公开。
+    """
+    r = client.get("/api/sso-apps")
+    assert r.status_code == 401
+    body = r.json()
+    assert "apps" not in body
+    assert body.get("error") == "unauthorized"

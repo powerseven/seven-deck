@@ -116,3 +116,27 @@ def test_admin_assigns_binding_then_deck_uses_it():
         member_client.post("/api/login", json={"name": "kiwi", "password": "pass1234"})
         data = member_client.get("/api/deck").json()
         assert data["user"]["bindings"] == {"emby": "e111"}
+
+
+def test_member_name_keeps_single_quote_verbatim():
+    """成员名里的单引号**原样存、原样出**——所以转义是前端的活（decisions/0055）。
+
+    这条不是"允许注入"的宣言，是把可达性钉住：`add_user` 只校验 1-20 个字，
+    `'` 过得去，`/api/users` 也原样返回。页面里 `delUser('${esc(u.id)}',
+    '${esc(u.name)}')` 那处内联事件属性于是拿到一个能截断 JS 串的名字
+    （`esc` 不转单引号）。护栏在 `tests/test_web_dom.py`，用 `jsq`。
+
+    服务端**不**做"删掉危险字符"的净化：名字是给人看的，`O'Brien` 是合法姓名，
+    砍掉撇号是把转义的责任推给数据、并且悄悄改用户输入。出口转义才对。
+    """
+    evil = "x');alert(1)//"  # 14 个字，在上限 20 之内
+    assert len(evil) <= 20
+    created = users.add_user(evil, "pass1234")
+    assert created["name"] == evil, "存进去就被改了？那前端护栏的前提就不成立"
+    assert users.find_user(evil)["name"] == evil
+    assert [u["name"] for u in users.list_users()] == [evil]
+
+    client = TestClient(create_app(mcp_token=""))
+    with client:
+        client.post("/api/login", json={"name": evil, "password": "pass1234"})
+        assert client.get("/api/users").json()["users"][0]["name"] == evil

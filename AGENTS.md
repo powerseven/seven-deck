@@ -103,6 +103,13 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 | 外链启动页 /go（倒数自动打开，外网收藏全走它） | `spec/decisions/0047-*.md` |
 | 发布页 /pub（外部 AI 传 HTML、/api/publish、sandbox 隔离） | `spec/decisions/0048-*.md` |
 | 发布专用令牌（pub_，只认上传接口） | `spec/decisions/0049-*.md` |
+| 播放器解析接口的出门形状（上游令牌与内网地址不出门） | `spec/decisions/0050-*.md` |
+| /go 启动页的 HTML 转义（0055 上了 CSP，但 `script-src` 留 `'unsafe-inline'`，转义仍是唯一防线） | `spec/decisions/0051-*.md` |
+| 「正在进行的」下载卡（导入写错 + 异常静默，降级要出声） | `spec/decisions/0052-*.md` |
+| ABS 代登录的错误分类（漏导入 → NameError；替身盖住真函数） | `spec/decisions/0053-*.md` |
+| 单文件前端的 DOM 不变量（id 不许重复、令牌面板各用各的） | `spec/decisions/0054-*.md` |
+| 安全响应头与出口转义（CSP/HSTS、`/api/sso-apps` 登录门、cookie `Secure`；HTML 位用 `esc`、内联事件属性里的 JS 串用 `jsq`） | `spec/decisions/0055-*.md` |
+| 公网请求怎么算「走了 TLS」（认公网 Host，别只信 `X-Forwarded-Proto`） | `spec/decisions/0056-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |

@@ -46,6 +46,10 @@ class Settings:
         self.port = int(os.getenv("DECK_PORT", "9100"))
         self.cache_ttl = int(os.getenv("DECK_CACHE_TTL", "600"))
         self.insecure = _flag("DECK_INSECURE", True)
+        # 本页自己的公网地址。除了拼绝对链接，还用来判断「这条请求是不是
+        # 穿过 Lucky 的 TLS 进来的」（decisions/0056）——Lucky 不往上传达
+        # 不到这一点的任何头。
+        self.deck_public = _url("DECK_PUBLIC_URL")
 
         self.emby_url = _url("EMBY_URL")
         self.emby_public = _url("EMBY_PUBLIC_URL") or self.emby_url

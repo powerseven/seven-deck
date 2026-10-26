@@ -114,3 +114,27 @@ localStorage 里，deck 在别的域上无法注入。
   「book.tinyseven.cc」，按子串判会把 ABS 的服务卡认成 Calibre-Web，点进去跑到
   book 域去了。现在统一按 `hostname` 判断，并且**落点要跟 token 所在的那个域一致**
   （ABS 的 token 在 deck 域 → ABS 落在 deck 域的 `/audiobookshelf/`）。
+
+## 后续（2026-10-25）
+
+本条写下的 `adapters/abs.py:authenticate()` 从落地那天起就漏了导入
+（`WriteError` / `AuthError` 都没引），六条错误路径全部抛 `NameError`，
+免登录页因此把「密码填错」说成「应用那边暂时联系不上」。已在
+[0053](0053-abs-auth-error-taxonomy.md) 修掉，并把「测试里被替身换掉的函数
+等于没测」立成规矩——这个 bug 能活这么久，是因为唯一碰到它的测试
+把真函数 monkeypatch 成了假的。
+
+## 后续（2026-10-26）
+
+本条定下的两样东西现在旁边多了一层全站安全头中间件
+（[0055](0055-security-headers.md)），两处都特意留了口子：
+
+- 两个帮手页（`_go_page` / `/deck-go`）的 `Referrer-Policy: no-referrer`
+  **不被中间件放宽**成全站那条 `strict-origin-when-cross-origin`。
+  理由还是本条的：一次性票据在 URL 里，不许漏给第三方。
+  中间件用 `setdefault`，路由自己设过的头一律不动；
+  `tests/test_security_headers.py::test_deck_go_failure_keeps_no_referrer` 守着。
+- `/audiobookshelf/...` 整条前缀**跳过**中间件（`_NO_SEC_HEADERS`）。
+  那是 ABS 自己的页面，deck 只做同域转发；替第三方应用定 CSP 只会把它弄坏，
+  它的资源形状不由我们说了算。
+  `tests/test_security_headers.py::test_abs_proxy_path_is_skipped` 守着。

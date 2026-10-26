@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 
 import pytest
@@ -220,14 +221,75 @@ def _fail(*a, **kw):
     raise AssertionError("校验挡住了就不该往上走")
 
 
-def test_resolve_passthrough_payload(monkeypatch):
+def test_resolve_strips_upstream_auth_and_url(monkeypatch):
+    """0050：适配器给的 `auth`/`url` 是后端取流用的，一个字都不出门。
+
+    回归的是一次真实泄漏：resolve 曾把 ABS 管理员的 Bearer 令牌原样发给
+    任意登录用户（`/api/player/abs/<id>` 的响应体里就是 `ABS_API_KEY`）。
+    """
     async def fake(ref, episode_id=""):
-        return {"tracks": [{"index": 1, "dur": 100.0, "arr": 0.0, "url": "u"}],
-                "total": 100.0, "current_sec": 3.0, "can_sync": True}
+        return {
+            "tracks": [{"index": 1, "dur": 100.0, "arr": 0.0,
+                        "url": "http://192.168.31.231:13378/api/items/i-abc/file/9"}],
+            "auth": {"Authorization": "Bearer admin-key"},
+            "total": 100.0, "current_sec": 3.0, "can_sync": True,
+        }
 
     monkeypatch.setattr(player.abs_audio, "audio_item", fake)
     out = asyncio.run(player.resolve("abs", "i-abc", ""))
+    # 页面要的还是都在
     assert out["ok"] is True and out["can_sync"] is True
+    assert out["total"] == 100.0 and out["current_sec"] == 3.0
+    assert out["tracks"] == [{"index": 1, "dur": 100.0, "arr": 0.0}]
+    # 不该出门的一个都不剩
+    assert "auth" not in out
+    blob = json.dumps(out)
+    assert "admin-key" not in blob and "192.168.31.231" not in blob
+
+
+def test_resolve_strips_emby_api_key(monkeypatch):
+    """Emby 那条更糟：key 是拼在 url 的 query 里的，而且 url 是内网地址。"""
+    async def fake(ref):
+        return {
+            "tracks": [{"index": 1, "dur": 200.0, "arr": 0.0,
+                        "url": "http://emby.test/Items/111554/Download?api_key=emby-admin-key"}],
+            "total": 200.0, "current_sec": None, "can_sync": False, "auth": {},
+        }
+
+    monkeypatch.setattr(player.emby_audio, "audio_item", fake)
+    out = asyncio.run(player.resolve("emby", "111554", ""))
+    assert out["tracks"] == [{"index": 1, "dur": 200.0, "arr": 0.0}]
+    blob = json.dumps(out)
+    assert "api_key" not in blob and "emby-admin-key" not in blob
+
+
+def test_player_route_body_carries_no_upstream_key(monkeypatch):
+    """走真路由再验一遍：登录用户拿到的 HTTP 响应体里没有上游密钥。
+
+    上面两条验的是 `resolve()` 的返回值，这条验的是浏览器实际收到的字节
+    ——泄漏就是在这一层发生的。
+    """
+    from fastapi.testclient import TestClient
+
+    from seven_deck import users
+    from seven_deck.main import create_app
+
+    async def fake(ref, episode_id=""):
+        return {
+            "tracks": [{"index": 1, "dur": 100.0, "arr": 0.0, "url": "http://abs.test/f"}],
+            "auth": {"Authorization": "Bearer SUPER-SECRET-ABS-KEY"},
+            "total": 100.0, "current_sec": 0.0, "can_sync": False,
+        }
+
+    monkeypatch.setattr(player.abs_audio, "audio_item", fake)
+    users.add_user("七七", "pass1234", role="admin")
+    c = TestClient(create_app(mcp_token=""))
+    assert c.post("/api/login", json={"name": "七七", "password": "pass1234"}).status_code == 200
+
+    r = c.get("/api/player/abs/i-abc")
+    assert r.status_code == 200
+    assert "SUPER-SECRET-ABS-KEY" not in r.text
+    assert r.json()["tracks"][0] == {"index": 1, "dur": 100.0, "arr": 0.0}
 
 
 class Upstream:

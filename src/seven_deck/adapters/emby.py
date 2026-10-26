@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from ..models import AdapterResult, ResumeItem, SearchHit, Signal
 from .base import Adapter, AuthError, SearchError, WriteError, get_retry, make_client

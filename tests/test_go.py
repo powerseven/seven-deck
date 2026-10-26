@@ -1,5 +1,8 @@
 """0047：外链启动页 /go——倒数自动打开、只放行外部 http(s)。"""
 
+import html as html_mod
+import re
+
 from fastapi.testclient import TestClient
 
 from seven_deck.main import create_app
@@ -13,8 +16,44 @@ def test_go_renders_countdown():
     c = client()
     r = c.get("/go", params={"url": "https://chat.deepseek.com/", "name": "DeepSeek"})
     assert r.status_code == 200
-    assert "10" in r.text and "chat.deepseek.com" in r.text
+    # 钉住那个数字元素本身：只搜 "10" 会被 CSS 里的 padding:10px 蒙混过去
+    assert '<div class="cnt" id="n">5</div>' in r.text
+    assert "chat.deepseek.com" in r.text
     assert "立即打开" in r.text and "停住" in r.text
+
+
+def test_go_url_in_href_is_escaped():
+    """引号能打断 href 属性就是反射型 XSS（0051）。
+
+    `/go` 没有登录门，deck 源上也没有 CSP 兜底，这一处转义是唯一的防线。
+    """
+    c = client()
+    evil = 'https://evil.example/" onmouseover="alert(document.domain)'
+    r = c.get("/go", params={"url": evil, "name": "x"})
+    assert r.status_code == 200
+    assert 'onmouseover="alert' not in r.text        # 属性没被打断成事件处理器
+    # 而且链接本身没被改坏：把实体解回来，就是原来那个 url
+    m = re.search(r'<a class="g" href="([^"]*)"', r.text)
+    assert m is not None
+    assert html_mod.unescape(m.group(1)) == evil
+
+
+def test_go_url_cannot_break_out_into_a_tag():
+    c = client()
+    r = c.get("/go", params={"url": 'https://a.example/"><script>alert(1)</script>'})
+    assert r.status_code == 200
+    assert "<script>alert(1)</script>" not in r.text
+
+
+def test_go_normal_url_with_query_survives_escaping():
+    """转义不能把正常网址弄坏：& 在属性里本来就该写成 &amp;。"""
+    c = client()
+    url = "https://sou-yun.cn/search.aspx?type=poem&q=%E4%B8%89%E4%BD%93&a=1&b=2"
+    r = c.get("/go", params={"url": url})
+    assert r.status_code == 200
+    m = re.search(r'<a class="g" href="([^"]*)"', r.text)
+    assert m is not None
+    assert html_mod.unescape(m.group(1)) == url
 
 
 def test_go_rejects_private_and_bad_scheme():

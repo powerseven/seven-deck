@@ -14,6 +14,11 @@ services:
     environment:
       # 容器默认 UTC，会让「生成于 06:35」显示成早上而不是下午
       TZ: Asia/Shanghai
+      # 缓存落在已经挂进来的栈目录里，`--force-recreate` 不会再把它带走。
+      # 不带这条时每次重建都要重新下载 hatchling/packaging，网络一抖就
+      # 起不来（2026-10-26 首日部署连挂两次，见 decisions/0004 第 3 个坑）。
+      UV_CACHE_DIR: /app/.uv-cache
+      UV_HTTP_TIMEOUT: "120"
     volumes:
       - /volume5/docker/dockge/stacks/seven-deck:/app
       # Dockge 栈目录（decisions/0046）：list_stacks 扫它、add_stack 只落新目录。

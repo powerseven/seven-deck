@@ -58,3 +58,12 @@
 - 首页出现「我的页面」区，点击即看；公开页可以发给不会登录 deck 的人；
 - 只有新建/覆盖：写错名字发了两份没法在接口里删，要清就 ssh 删目录（这是 v1 边界）；
 - 测试基线 264（新增 8）。
+
+## 后续（2026-10-26）
+
+本条给 `/pub/{slug}` 定的 `Content-Security-Policy: sandbox …` 现在旁边多了一层
+全站安全头中间件（[0055](0055-security-headers.md)）。中间件用
+`MutableHeaders.setdefault` 而不是直接赋值，就是为了**不碰这一条**：
+发布页的 `sandbox` 是隔离机制本身（没有 `allow-same-origin`，发布页跑在独立源里），
+被换成全站 CSP 等于取消隔离。`tests/test_security_headers.py::test_pub_page_keeps_its_sandbox_csp`
+守着这件事，中间件以后怎么改都红得出来。发布页的 CSP 内容一字未动。
