@@ -49,8 +49,22 @@ def test_mobile_player_and_modal_rules_stay():
     assert "margin-right:auto" in _rule(mobile, ".rbar .rb-ctl")
     assert "calc(148px" in _rule(mobile, ".rb-q,.rb-lyr")
     assert "calc(200px" in _rule(mobile, "body.rb-on .wrap")
-    assert "grid-template-columns:1fr" in _rule(mobile, ".u-grid")
+    assert "grid-template-columns:minmax(0,1fr)" in _rule(mobile, ".u-grid")
     assert "flex-wrap:wrap" in _rule(mobile, ".pal-h")
+
+
+def test_single_column_grids_allow_the_track_to_shrink():
+    """`1fr` 的下限是 min-content：真站的长标题把「正在进行的」轨道顶到 500px
+    （比 390 的手机还宽）。单列网格一律写 `minmax(0,1fr)`，轨道才跟着容器缩。
+    """
+    css = _page()
+    mobile = _mobile_block()
+    assert "minmax(0,1fr)" in _rule(css, ".svcgrid.stack")
+    for sel in (".svcgrid", ".nowbar", ".u-grid"):
+        assert "minmax(0,1fr)" in _rule(mobile, sel), sel
+    wide = css.split("@media(max-width:980px)", 1)[1].split("@media(max-width:680px)", 1)[0]
+    for sel in (".split", ".front"):
+        assert "minmax(0,1fr)" in _rule(wide, sel), sel
 
 
 def test_player_bar_toggles_the_body_class_it_is_styled_by():

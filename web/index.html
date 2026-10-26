@@ -220,7 +220,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 /* ── 服务目录 / 收藏 / 我的页面：一行一条，靠细线分组 ──────────────── */
 .split{display:grid;grid-template-columns:minmax(0,1fr) 312px;gap:44px;align-items:start}
 .svcgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 34px}
-.svcgrid.stack{grid-template-columns:1fr;gap:0}
+.svcgrid.stack{grid-template-columns:minmax(0,1fr);gap:0}
 .sc{display:flex;gap:11px;align-items:center;position:relative;padding:10px 0;
   border-bottom:1px solid var(--line);text-decoration:none;color:inherit;transition:.15s}
 .sc .lg{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;flex:none;
@@ -318,8 +318,10 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 
 /* ── 断点 ─────────────────────────────────────────────────────────── */
 @media(max-width:980px){
-  .split{grid-template-columns:1fr;gap:8px}
-  .front{grid-template-columns:1fr;gap:26px}
+  /* 1fr = minmax(auto,1fr)：轨道的下限是内容的 min-content。长标题/长路径
+     会把单列撑得比容器宽（真站上量到过 500px），所以一律写 minmax(0,1fr) */
+  .split{grid-template-columns:minmax(0,1fr);gap:8px}
+  .front{grid-template-columns:minmax(0,1fr);gap:26px}
   .brief{border-left:none;padding-left:0;border-top:1px solid var(--line);padding-top:18px}
 }
 @media(max-width:680px){
@@ -327,8 +329,8 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   /* 播放条一开就压住页脚：手机上它有两行（139px），底部的留白要跟着加，
      否则最后一屏内容永远被盖住。条子收起后恢复 */
   body.rb-on .wrap{padding-bottom:calc(200px + env(safe-area-inset-bottom))}
-  .svcgrid{grid-template-columns:1fr}
-  .nowbar{grid-template-columns:1fr}
+  .svcgrid{grid-template-columns:minmax(0,1fr)}
+  .nowbar{grid-template-columns:minmax(0,1fr)}
   .lead{font-size:23px}
   .np-name{font-size:18px}
   .chat{padding-left:44px}
@@ -349,7 +351,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   .pal-h{flex-wrap:wrap;row-gap:2px}
   .pal-h .sub{flex:1 1 100%}
   /* 成员卡的三列（Emby / 有声书 / 重置密码）在手机上挤成一团，改成竖排 */
-  .u-grid{grid-template-columns:1fr}
+  .u-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
