@@ -183,7 +183,12 @@ weknora 8408、hermes 8409）。
 
 ```bash
 # 推送到 NAS（必须比对 md5；不要用 base64 管道，会静默截断）
-tar --no-xattrs --no-mac-metadata -czf /tmp/sd.tar.gz --exclude=.venv --exclude=.env .
+# 打包与推送（必须比对 md5；不要用 base64 管道，会静默截断）
+# 排除 .data：NAS 上那份是真数据，本地的是测试留下的
+# 排除 __pycache__：容器 import 出来的 .pyc 属 root，解包时会被 Permission denied 打断
+tar --no-xattrs --no-mac-metadata -czf /tmp/sd.tar.gz \
+  --exclude=.venv --exclude=.env --exclude=.data --exclude=.pytest_cache \
+  --exclude=__pycache__ --exclude='*.pyc' --exclude=.DS_Store .
 md5 -q /tmp/sd.tar.gz
 cat /tmp/sd.tar.gz | ssh nas 'cat > /tmp/sd.tar.gz && md5sum /tmp/sd.tar.gz'
 ssh nas 'cd /volume5/docker/dockge/stacks/seven-deck && tar xzf /tmp/sd.tar.gz && rm /tmp/sd.tar.gz'
