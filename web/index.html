@@ -120,8 +120,8 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .intent{margin:26px 0 4px}
 .ibox{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:12px 13px 10px}
 .ibox:focus-within{border-color:var(--acc)}
-.irow{display:flex;align-items:center;gap:10px}
-.irow input{flex:1;background:none;border:none;outline:none;color:var(--tx);font-size:15px;
+.irow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:8px}
+.irow input{flex:1;min-width:0;background:none;border:none;outline:none;color:var(--tx);font-size:15px;
   font-family:var(--serif);padding:6px 0}
 .irow input::placeholder{color:var(--tx3);font-family:var(--sans);font-size:14px}
 .target{flex:none;max-width:118px;background:var(--bg2);border:1px solid var(--line2);
@@ -265,6 +265,8 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .pi .sub{color:var(--tx3);font-size:11px;font-family:var(--mono);margin-left:auto}
 .pal-foot{padding:9px 14px;border-top:1px solid var(--line);font-size:10.5px;font-family:var(--mono);
   color:var(--tx3);display:flex;gap:14px}
+/* 成员卡：Emby 账号 / 有声书账号 / 重置密码 三栏（手机断点里改成竖排） */
+.u-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:9px;font-size:12px}
 
 /* hidden 属性必须赢：浮层类写了 display:block，没有这条它们永远关不掉 */
 [hidden]{display:none !important}
@@ -321,7 +323,10 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   .brief{border-left:none;padding-left:0;border-top:1px solid var(--line);padding-top:18px}
 }
 @media(max-width:680px){
-  .wrap{padding:0 16px 58px}
+  .wrap{padding:0 16px calc(58px + env(safe-area-inset-bottom))}
+  /* 播放条一开就压住页脚：手机上它有两行（139px），底部的留白要跟着加，
+     否则最后一屏内容永远被盖住。条子收起后恢复 */
+  body.rb-on .wrap{padding-bottom:calc(200px + env(safe-area-inset-bottom))}
   .svcgrid{grid-template-columns:1fr}
   .nowbar{grid-template-columns:1fr}
   .lead{font-size:23px}
@@ -329,6 +334,22 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   .chat{padding-left:44px}
   .msg::before{left:-44px;width:38px}
   .mast{padding-top:16px}
+  /* 问句框：一行放不下「输入 + 问谁 + 清空 + 发送」。输入框独占第一行，
+     下面那行左边是「问谁」、右边两个按钮；否则整页会被撑宽、手机上要左右拉 */
+  .irow input{flex:1 1 60%}
+  #askClear{margin-left:auto}
+  /* 播放条同理：三键 + 标题 + 滑杆 + 四个按钮一行放不下。标题与滑杆占满
+     第一行（滑杆更好按），第二行左边播放键、右边功能键，中间留白 */
+  .rbar{gap:8px 10px}
+  .rbar .rb-mid{order:-1;flex:1 1 100%;min-width:0}
+  .rbar .rb-ctl{margin-right:auto}
+  .rbar input[type=range]{margin:7px 0 3px}
+  .rb-q,.rb-lyr{bottom:calc(148px + env(safe-area-inset-bottom))}
+  /* 弹层标题：说明文字在手机上不再挤在标题右边，另起一行 */
+  .pal-h{flex-wrap:wrap;row-gap:2px}
+  .pal-h .sub{flex:1 1 100%}
+  /* 成员卡的三列（Emby / 有声书 / 重置密码）在手机上挤成一团，改成竖排 */
+  .u-grid{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
@@ -459,9 +480,9 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 
 <div class="ov" id="uov" onclick="if(event.target===this)closeUsers()">
   <div class="pal" style="width:min(660px,94vw)">
-    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
+    <div class="pal-h" style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
       <strong style="font-weight:500;flex:none;white-space:nowrap">成员管理</strong>
-      <span style="font-size:11.5px;color:var(--tx3)">给家里人开账号、分配他们在应用里的身份（读进度用）；免登录的「应用绑定」每人在自己的钥匙图标里做，应用密码不经过别人</span>
+      <span class="sub" style="font-size:11.5px;color:var(--tx3)">给家里人开账号、分配他们在应用里的身份（读进度用）；免登录的「应用绑定」每人在自己的钥匙图标里做，应用密码不经过别人</span>
     </div>
     <div class="pal-list" id="ulist" style="max-height:56vh;padding:10px 14px"></div>
     <div class="pal-foot" style="align-items:center;gap:8px">
@@ -474,9 +495,9 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 
 <div class="ov" id="sov" onclick="if(event.target===this)closeSwitch()">
   <div class="pal" style="width:min(420px,92vw)">
-    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
+    <div class="pal-h" style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
       <strong style="font-weight:500;flex:none;white-space:nowrap">谁在用</strong>
-      <span style="font-size:11.5px;color:var(--tx3)">这台设备上登录过的人，点一下直接切</span>
+      <span class="sub" style="font-size:11.5px;color:var(--tx3)">这台设备上登录过的人，点一下直接切</span>
     </div>
     <div class="pal-list" id="slist" style="max-height:50vh;padding:8px 10px"></div>
     <div class="pal-foot" style="align-items:center;gap:8px">
@@ -490,9 +511,9 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 
 <div class="ov" id="aov" onclick="if(event.target===this)closeAccount()">
   <div class="pal" style="width:min(560px,94vw)">
-    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
+    <div class="pal-h" style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
       <strong style="font-weight:500;flex:none;white-space:nowrap">我的账号</strong>
-      <span style="font-size:11.5px;color:var(--tx3)">个人令牌给手机快捷指令/脚本用；撤销只影响自己这一枚</span>
+      <span class="sub" style="font-size:11.5px;color:var(--tx3)">个人令牌给手机快捷指令/脚本用；撤销只影响自己这一枚</span>
     </div>
     <div class="pal-list" style="max-height:58vh;padding:12px 14px">
       <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">个人令牌</div>
@@ -1590,7 +1611,7 @@ async function renderUsers(){
         ${u.role === 'admin' ? '<span style="font-size:10.5px;color:var(--acc2);border:1px solid var(--line2);border-radius:5px;padding:0 6px">管理员</span>' : ''}
         <button class="btn no" style="margin-left:auto;padding:3px 10px" onclick="delUser('${jsq(u.id)}','${jsq(u.name)}')">删除</button>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:9px;font-size:12px">
+      <div class="u-grid">
         <div>
           <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">Emby 账号</div>
           <select id="b-emby-${esc(u.id)}" style="width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
@@ -1849,11 +1870,13 @@ function rbOpen(title, sub){
   PB.sub = sub || '';
   document.getElementById('rbs').textContent = PB.sub;
   document.getElementById('rbar').classList.add('on');
+  document.body.classList.add('rb-on');
 }
 function rbClose(){
   AUD.pause(); AUD.removeAttribute('src'); AUD.load();
   PB.tracks = []; PB.sync = false;
   document.getElementById('rbar').classList.remove('on');
+  document.body.classList.remove('rb-on');
   document.getElementById('rbQ').hidden = true;
   document.getElementById('rbLyr').hidden = true;
   document.getElementById('rbHist').hidden = true;
