@@ -114,12 +114,6 @@ class Settings:
         self.calibre_user = os.getenv("CALIBRE_USER", "")
         self.calibre_pass = os.getenv("CALIBRE_PASSWORD", "")
 
-        # Kavita 网页读书（decisions/0063）：免登录用内网地址
-        self.kavita_url = _url("KAVITA_URL")
-        # 可选：有这两个就用它们给管理员播种（否则管理员自己绑一次）
-        self.kavita_user = os.getenv("KAVITA_USER", "")
-        self.kavita_pass = os.getenv("KAVITA_PASSWORD", "")
-
         # 空 = 不启用 MCP HTTP。绝不提供「未配置即公开」的默认值（decisions/0006）。
         self.mcp_token = os.getenv("MCP_TOKEN", "")
 

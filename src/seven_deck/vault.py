@@ -259,11 +259,6 @@ async def seed_moviepilot() -> list[str]:
     return await _seed_with_password("moviepilot", settings.mp_user, settings.mp_pass)
 
 
-async def seed_kavita() -> list[str]:
-    """Kavita 同样要现登一次（0063）。"""
-    return await _seed_with_password("kavita", settings.kavita_user, settings.kavita_pass)
-
-
 async def _seed_with_password(svc: str, username: str, password: str) -> list[str]:
     """用 `.env` 里的账号密码给**管理员**播一次这个应用的绑定。
 

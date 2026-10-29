@@ -44,11 +44,11 @@ def test_vault_roundtrip_and_status():
         "username": "kiwi_emby", "password": "pw-secret-123", "token": "tok3-secret-456",
         "refresh": "", "extra": "", "token_user_id": "e111", "server_id": "srv1",
     }
-    # extra（decisions/0063，Kavita 的整包用户信息）能加密往返
-    vault.set_credential(uid, "kavita", "kiwi_kv", "pw", "tok", extra='{"id":1,"preferences":{"theme":"dark"}}')
-    got_kv = vault.get_credential(uid, "kavita")
-    assert json.loads(got_kv["extra"])["preferences"]["theme"] == "dark"
-    vault.clear(uid, "kavita")
+    # extra（decisions/0063 引入的通用字段）能加密往返
+    vault.set_credential(uid, "calibre", "kiwi_cw", "pw", "tok", extra='{"id":1,"theme":"dark"}')
+    got_cw = vault.get_credential(uid, "calibre")
+    assert json.loads(got_cw["extra"])["theme"] == "dark"
+    vault.clear(uid, "calibre")
     assert vault.status(uid)["emby"] == {"username": "kiwi_emby"}
     assert vault.has(uid, "emby") is True
     assert vault.username_of(uid, "emby") == "kiwi_emby"

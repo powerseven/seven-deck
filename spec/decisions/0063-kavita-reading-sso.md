@@ -99,3 +99,12 @@ Kavita 的 EPUB 阅读器要整本下载才能翻页。
   `max-age=2592000`。
 - 未做：SignalR 的 WebSocket 是否穿 Lucky 未最终证实（hub 路径没探到，
   前端在懒加载 chunk 里）；长轮询兜底在跑，日志未见异常风暴。
+
+## 结局（2026-10-29 当日）：Kavita 下线
+
+用户实测后反馈三个痛点：中文排版不舒服、操作别扭、整体不值——
+本条部署的 Kavita 与它的免登录接入**当日全部撤下**（容器 down、
+read 域规则删除、卡片/SSO/播种摘除；数据目录原样保留在
+`stacks/kavita/`，随时可 re-up）。上位方案见 [0064](0064-readest-web-reader.md)。
+本条作为历史记录保留：extra 字段机制（vault/main/sso 的通用拼图）
+保留在代码里，测试改挂到既有应用上。

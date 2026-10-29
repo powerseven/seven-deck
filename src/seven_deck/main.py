@@ -144,7 +144,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         # 这两个没有长期令牌，只能现登一次播种（decisions/0014、0016）
-        for seed, label in ((vault.seed_calibre, "Calibre-Web"), (vault.seed_moviepilot, "MoviePilot"), (vault.seed_kavita, "Kavita")):
+        for seed, label in ((vault.seed_calibre, "Calibre-Web"), (vault.seed_moviepilot, "MoviePilot")):
             try:
                 seeded = await seed()
                 if seeded:

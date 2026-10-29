@@ -117,6 +117,7 @@
 | 手机上的服务两列（只压服务目录） | `spec/decisions/0061-*.md` |
 | 手机上的服务与外网收藏一行三个（竖排小格） | `spec/decisions/0062-*.md` |
 | Kavita 读书入表（卡片+免登录+extra 用户包+8410 前置） | `spec/decisions/0063-*.md` |
+| Readest 自建上位（无登录直达、/fonts 字体透传、Kavita 当日下线） | `spec/decisions/0064-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |
@@ -174,7 +175,7 @@ uv run pytest -q
 （Lucky 只能按域名分流，同域按路径得自己分，见 `spec/decisions/0013`、`0014`、`0016`）。
 Lucky 里对应的规则分别指这些端口（emby 8397、book 8398、mp 8399、qb 8401、
 pdf 8402、file 8403、docker 8404、photo 8405、drive 8406、octop 8407、
-weknora 8408、hermes 8409）。
+weknora 8408、hermes 8409、readest 8411）。
 
 **加一个应用的免登录，只写两处**（`spec/decisions/0017`）：
 

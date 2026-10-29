@@ -187,23 +187,6 @@ def _hermes_inject() -> str:
     return "try{localStorage.setItem('hermes_api_key',{token})}catch(e){}"
 
 
-def _kavita_inject() -> str:
-    """Kavita：前端把**整个 User 对象**存 localStorage["kavita-user"]。
-
-    {extra} 是登录响应剥掉 token/refreshToken/authKeys 后的那包（id、roles、
-    preferences …，来自 adapters/kavita.py）；token/refreshToken 用占位符现写，
-    保证重登/换令牌后注入的永远是最新的一对，不会和 extra 里的旧值打架。
-    kavita-lastlogin 是它的「上次登录名」（前端登录页预填用）。
-    """
-    return (
-        "try{var u={};try{u=JSON.parse({extra})}catch(e){}"
-        "u.id=u.id||{user_id};u.username={username};"
-        "u.token={token};u.refreshToken={refresh};u.roles=u.roles||['Login'];"
-        "localStorage.setItem('kavita-user',JSON.stringify(u));"
-        "localStorage.setItem('kavita-lastlogin',{username})}catch(e){}"
-    )
-
-
 #: 所有支持免登录的应用。顺序 = 绑定面板里的顺序。
 APPS: tuple[AppSpec, ...] = (
     AppSpec(
@@ -292,12 +275,6 @@ APPS: tuple[AppSpec, ...] = (
         public_url="https://hermes.tinyseven.cc:7777", internal_url="http://192.168.31.231:6060",
         kind="localstorage", then_prefix="/hermes/", default_then="/hermes/chat",
         inject=_hermes_inject(), auth="hermes:authenticate", check="hermes:check_token",
-    ),
-    AppSpec(
-        key="kavita", label="Kavita", host="read.",
-        public_url="https://read.tinyseven.cc:7777", internal_url="http://192.168.31.231:5100",
-        kind="localstorage", then_prefix="/", default_then="/",
-        inject=_kavita_inject(), auth="kavita:authenticate", check="kavita:check_token",
     ),
 )
 

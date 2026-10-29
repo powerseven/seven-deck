@@ -38,15 +38,15 @@
   mono: Ca
   color: "#e11d48"
 
-- id: kavita
-  internal: http://192.168.31.231:5100
-  name: Kavita
-  desc: 网页读书 203
-  url: https://read.tinyseven.cc:7777
+- id: readest
+  internal: http://192.168.31.231:3300
+  name: Readest
+  desc: 网页阅读 224
+  url: https://readest.tinyseven.cc:7777
   group: 媒体
-  mono: Kv
-  color: "#7c3aed"
-  health: http://192.168.31.231:5100/api/health
+  mono: Re
+  color: "#0d9488"
+  health: http://192.168.31.231:3300/
 
 - id: plex
   name: Plex

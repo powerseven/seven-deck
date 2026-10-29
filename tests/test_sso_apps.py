@@ -245,101 +245,15 @@ def test_hermes_login_shape(monkeypatch):
         asyncio.run(mod.authenticate(SimpleNamespace(lucky_url="http://l", dockge_url="http://d", octop_url="http://o", weknora_url="http://w", hermes_url="http://h"), "hm", "WRONG"))
 
 
-# ── Kavita（decisions/0063）──────────────────────────────────────────
-
-def test_kavita_login_shape(monkeypatch):
-    """Kavita：POST /api/Account/login {username,password} → 整包 User。
-
-    前端把整包存 localStorage["kavita-user"]，所以 extra 要带
-    preferences/roles 等非令牌字段；token/refreshToken 剥出来走占位符。
-    """
-    from seven_deck.adapters import kavita as mod
-    from seven_deck.adapters.base import AuthError
-
-    bodies = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        p = request.url.path
-        if request.method == "POST" and p == "/api/Account/login":
-            bodies.append(json.loads(request.read().decode()))
-            ok = bodies[-1].get("username") == "kv" and bodies[-1].get("password") == "pw"
-            return httpx.Response(200, json={
-                "id": 1, "username": "kv", "email": "kv@x",
-                "token": "kv-tok", "refreshToken": "kv-rf",
-                "roles": ["Admin", "Login"],
-                "preferences": {"theme": "dark", "globalPageSize": 15},
-                "authKeys": [{"apiKey": "secret"}],
-            }) if ok else httpx.Response(401, json={})
-        if request.method == "GET" and p == "/api/Library":
-            assert request.headers.get("Authorization") == "Bearer kv-tok"
-            return httpx.Response(204)
-        return httpx.Response(404, text="no")
-
-    monkeypatch.setattr(mod, "make_client", lambda st, **kw: httpx.AsyncClient(transport=httpx.MockTransport(handler)))
-    st = SimpleNamespace(kavita_url="http://k")
-    cred = asyncio.run(mod.authenticate(st, "kv", "pw"))
-    assert cred["token"] == "kv-tok"
-    assert cred["refresh"] == "kv-rf"
-    assert cred["user_id"] == "1"
-    assert bodies[0] == {"username": "kv", "password": "pw"}
-    extra = json.loads(cred["extra"])
-    assert extra["preferences"]["theme"] == "dark"
-    assert "token" not in extra and "authKeys" not in extra
-    assert asyncio.run(mod.check_token(st, "kv-tok")) is True
-    with pytest.raises(AuthError):
-        asyncio.run(mod.authenticate(st, "kv", "WRONG"))
-
-
-def test_kavita_inject_writes_user_bundle():
-    """帮手页要把整包用户写进 kavita-user（不是只写裸 token）。"""
-    from seven_deck import sso
-
-    js = sso.get("kavita").inject
-    assert "kavita-user" in js and "JSON.stringify" in js
-    assert "kavita-lastlogin" in js and "refreshToken" in js
-
-
-def test_deck_go_renders_kavita_helper(client, monkeypatch):
-    """端到端：票据 → deck-go 帮手页里出现 kavita-user 注入与最新令牌。"""
-    from seven_deck import handoff, users, vault
-    from seven_deck.adapters import kavita as kv
-    from seven_deck.config import settings
-
-    # 验票走 /api/Library：回放 204（有效），不打真网
-    monkeypatch.setattr(
-        kv, "make_client",
-        lambda st, **kw: httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(204))),
-    )
-    monkeypatch.setattr(settings, "kavita_url", "http://kavita")
-
-    if not users.list_users():
-        users.add_user("seven", "x" * 12, role="admin")
-    u = users.list_users()[0]
-    vault.set_credential(
-        u["id"], "kavita", "tinyseven", "pw",
-        token="kv-tok-live", refresh="kv-rf-live",
-        extra='{"id":1,"preferences":{"theme":"dark"}}',
-    )
-    try:
-        ticket = handoff.issue("kavita", str(u["id"]), "/", host="read.tinyseven.cc")
-        r = client.get("/deck-go?ticket=" + ticket, headers={"host": "read.tinyseven.cc"})
-        assert r.status_code == 200
-        assert "kavita-user" in r.text          # 注入脚本在
-        assert "kv-tok-live" in r.text          # 令牌是凭据库里的最新值
-        assert "kv-rf-live" in r.text           # refreshToken 一起注入
-        assert "preferences" in r.text          # extra 整包也进去了
-    finally:
-        vault.clear(u["id"], "kavita")
-
-
-# ── 绑定换成 mobile：绑定面板能看到 15 个 ──────────────────────────────
+# ── 绑定面板能看到 14 个 ──────────────────────────────────────────────
 
 def test_sso_apps_lists_new_apps(client):
     r = client.get("/api/sso-apps", cookies=_login_cookie())
     keys = [a["key"] for a in r.json()["apps"]]
-    for k in ("dockge", "octop", "weknora", "hermes", "kavita"):
+    for k in ("dockge", "octop", "weknora", "hermes"):
         assert k in keys
-    assert len(keys) == 15
+    assert len(keys) == 14
+    assert "kavita" not in keys  # 0064：Kavita 当天下线，Readest 无登录不入表
 
 
 def test_sso_apps_needs_login(client):
