@@ -116,6 +116,7 @@
 | 首页不再显示数据源面板 | `spec/decisions/0060-*.md` |
 | 手机上的服务两列（只压服务目录） | `spec/decisions/0061-*.md` |
 | 手机上的服务与外网收藏一行三个（竖排小格） | `spec/decisions/0062-*.md` |
+| Kavita 读书入表（卡片+免登录+extra 用户包+8410 前置） | `spec/decisions/0063-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |

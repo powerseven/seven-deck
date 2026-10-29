@@ -91,18 +91,23 @@ def set_credential(
     token_user_id: str = "",
     server_id: str = "",
     refresh: str = "",
+    extra: str = "",
 ) -> None:
     """存某个成员在某个应用的登录凭据（加密）。重复执行 = 覆盖为最新。
 
     `password` 可为空串：管理员的密钥类 token（EMBY_API_KEY / ABS_API_KEY）
     本来就是长期有效的本人令牌（实用事实：这枚 key 在自家 Emby 上就是
     tinyseven 身份），播进来直接能用，没有密码也不需要重登。
+
+    `extra` 是可选的一包 JSON 文本（Kavita 这类要把整包用户对象写进浏览器
+    的应用用；见 decisions/0063）。里面**不许含 token**——令牌永远走
+    token/refresh 字段现取现写，避免两处不同步。
     """
     if svc not in SERVICES:
         raise ValueError(f"不认识的应用：{svc}")
     blob = _fernet().encrypt(
         json.dumps(
-            {"password": password, "token": token, "refresh": refresh},
+            {"password": password, "token": token, "refresh": refresh, "extra": extra},
             ensure_ascii=False,
         ).encode("utf-8")
     ).decode("ascii")
@@ -132,6 +137,7 @@ def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
         "password": secret.get("password") or "",
         "token": secret.get("token") or "",
         "refresh": secret.get("refresh") or "",
+        "extra": secret.get("extra") or "",
         "token_user_id": row.get("token_user_id") or "",
         "server_id": row.get("server_id") or "",
     }
@@ -253,19 +259,24 @@ async def seed_moviepilot() -> list[str]:
     return await _seed_with_password("moviepilot", settings.mp_user, settings.mp_pass)
 
 
+async def seed_kavita() -> list[str]:
+    """Kavita 同样要现登一次（0063）。"""
+    return await _seed_with_password("kavita", settings.kavita_user, settings.kavita_pass)
+
+
 async def _seed_with_password(svc: str, username: str, password: str) -> list[str]:
     """用 `.env` 里的账号密码给**管理员**播一次这个应用的绑定。
 
     没配就不播——本人绑一次也一样，只是多点一下。
     """
+    from importlib import import_module
+
     from . import users as users_mod
 
     if not (username and password):
         return []
-    if svc == "moviepilot":
-        from .adapters.moviepilot import authenticate as svc_auth
-    else:
-        from .adapters.calibre import authenticate as svc_auth
+    mod = import_module(f".adapters.{svc}", package=__package__)
+    svc_auth = mod.authenticate
 
     seeded: list[str] = []
     for user in users_mod._load()["users"]:
@@ -288,6 +299,8 @@ async def _seed_with_password(svc: str, username: str, password: str) -> list[st
             password=password,
             token=info["token"],
             token_user_id=info.get("user_id", ""),
+            refresh=info.get("refresh", ""),
+            extra=info.get("extra", ""),
         )
         seeded.append(svc)
     return seeded

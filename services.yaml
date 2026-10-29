@@ -38,6 +38,16 @@
   mono: Ca
   color: "#e11d48"
 
+- id: kavita
+  internal: http://192.168.31.231:5100
+  name: Kavita
+  desc: 网页读书 203
+  url: https://read.tinyseven.cc:7777
+  group: 媒体
+  mono: Kv
+  color: "#7c3aed"
+  health: http://192.168.31.231:5100/api/health
+
 - id: plex
   name: Plex
   desc: 影视备份

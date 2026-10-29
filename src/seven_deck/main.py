@@ -144,7 +144,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         # 这两个没有长期令牌，只能现登一次播种（decisions/0014、0016）
-        for seed, label in ((vault.seed_calibre, "Calibre-Web"), (vault.seed_moviepilot, "MoviePilot")):
+        for seed, label in ((vault.seed_calibre, "Calibre-Web"), (vault.seed_moviepilot, "MoviePilot"), (vault.seed_kavita, "Kavita")):
             try:
                 seeded = await seed()
                 if seeded:
@@ -832,6 +832,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                 "super_user": js(bool(cred.get("super_user"))),
                 "permissions": js(cred.get("permissions") or {}),
                 "refresh": js(cred.get("refresh") or ""),
+                "extra": js(cred.get("extra") or "{}"),
             }
             body_js = sso.render(spec.inject, values)
             nav = "try{location.replace(then)}catch(e){location.replace('/')}"
@@ -951,6 +952,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             token_user_id=info.get("user_id", ""),
             server_id=info.get("server_id", ""),
             refresh=info.get("refresh", ""),
+            extra=info.get("extra", ""),
         )
         if svc == "emby" and not info.get("server_id"):
             try:
