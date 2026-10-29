@@ -170,7 +170,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             await abs_proxy.close_client()
 
     app = FastAPI(
-        title="Seven's Deck",
+        title="七小站",
         version="0.3.0",
         docs_url=None,
         redoc_url=None,

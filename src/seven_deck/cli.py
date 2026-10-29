@@ -56,7 +56,7 @@ def _bind(app: str, user: dict, username: str, password: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="seven_deck", description="Seven's Deck 的命令行小工具")
+    parser = argparse.ArgumentParser(prog="seven_deck", description="七小站 的命令行小工具")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     b = sub.add_parser("bind", help="绑定应用账号（密码交互输入，不回显）")

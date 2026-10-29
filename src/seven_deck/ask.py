@@ -722,7 +722,7 @@ async def _ask_via_agent(text: str, user_name: str) -> dict[str, Any]:
     source = octop_chat if agent.startswith("octop:") else hermes_agents
     prompt = text
     if agent.startswith("octop:"):
-        prompt = f"背景：这是家庭 NAS 首页 Seven's Deck。用户问：{text}"
+        prompt = f"背景：这是家庭 NAS 首页 七小站。用户问：{text}"
     parts: list[str] = []
     async for piece in source.chat_stream(agent, prompt, key):
         parts.append(piece)
@@ -1139,7 +1139,7 @@ def _chain_failure(done: list[tuple[int, str, dict[str, Any]]], failed_at: int, 
 # ── LLM 那一路 ──────────────────────────────────────────────────────────
 
 LLM_SYSTEM = """\
-你是 NAS 驾驶舱 Seven's Deck 的助手。用户用中文问这台 NAS 的事。
+你是 NAS 驾驶舱 七小站 的助手。用户用中文问这台 NAS 的事。
 
 规则：
 - 事实只能来自工具。工具没说的，别编；不确定就说不确定。

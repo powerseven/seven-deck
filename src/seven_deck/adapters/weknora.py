@@ -142,7 +142,7 @@ async def ensure_deck_kb(st: object) -> dict[str, str]:
         resp = await client.post(
             f"{_base(st)}/api/v1/knowledge-bases",
             headers=_api_headers(st),
-            json={"name": DECK_KB_NAME, "description": "Seven's Deck 的三库条目索引（emby/abs/calibre）",
+            json={"name": DECK_KB_NAME, "description": "七小站 的三库条目索引（emby/abs/calibre）",
                   "embedding_model_id": model_id},
         )
     if resp.status_code not in (200, 201):

@@ -1,4 +1,4 @@
-// Seven's Deck service worker（decisions/0025）
+// 七小站 service worker（decisions/0025）
 // 只干一件事：给图标和 manifest 兜底，让「加到主屏」成为真 PWA。
 // **页面和 API 永远走网络**——HTML 不缓存是本仓库的硬规则（no-cache 中间件），
 // SW 不许把它破了：这里绝不动 /、/api/*、/login。

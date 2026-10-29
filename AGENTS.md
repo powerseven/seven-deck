@@ -4,7 +4,7 @@
 
 ## 这个仓库是什么
 
-Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改造成一个**会自己写首页、卡片直达上次进度**的驾驶舱。
+七小站：NAS 的 AI 原生首页。把「导航页」从静态书签墙改造成一个**会自己写首页、卡片直达上次进度**的驾驶舱。
 
 当前处于 **Phase 2（只读 MCP 工具层）**。简报与继续卡已上线；MCP 写工具、意图条任务流、跨库按意思搜**尚未实现**，见 `spec/requirements.md` 的非目标清单。
 
@@ -128,7 +128,7 @@ Seven's Deck：NAS 的 AI 原生首页。把「导航页」从静态书签墙改
 1. `docker ps` → `Up (healthy)`
 2. 宿主内网 200：`curl http://127.0.0.1:9100/api/health`
 3. Lucky 反代存在且启用（`GET /api/webservice/rules` 里搜到 `Remark`）
-4. **公网 200 且内容正确**：`curl -sk https://deck.tinyseven.cc:7777/` 里能搜到 `Seven's Deck`
+4. **公网 200 且内容正确**：`curl -sk https://deck.tinyseven.cc:7777/` 里能搜到 `七小站`
 
 第 4 步是唯一能证明「用户在外面能用」的证据。只做到第 2 步等于把活丢回给用户。
 

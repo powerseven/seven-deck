@@ -51,7 +51,7 @@ WRITE = ToolAnnotations(
 )
 
 INSTRUCTIONS = """\
-Seven's Deck 是 NAS 的驾驶舱。读工具不会改动任何服务；写工具会改。
+七小站 是 NAS 的驾驶舱。读工具不会改动任何服务；写工具会改。
 
 数据来自四个适配器（Emby / Audiobookshelf / Calibre-Web / qBittorrent），
 任一服务不可用时对应部分会降级，并在 degraded / sources 里说明原因，不会让整次调用失败。
@@ -470,7 +470,7 @@ def build_mcp_server() -> MCPServer:
     """构造 MCP 服务。实现都在上面的 tool_* 函数里，这里只负责注册。"""
     server: MCPServer = MCPServer(
         name="seven-deck",
-        title="Seven's Deck",
+        title="七小站",
         version="0.3.0",
         instructions=INSTRUCTIONS,
     )

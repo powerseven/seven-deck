@@ -17,7 +17,7 @@ def test_health_ok():
 def test_index_served():
     resp = client.get("/")
     assert resp.status_code == 200
-    assert "Seven's Deck" in resp.text
+    assert "七小站" in resp.text
 
 
 def test_brief_degrades_without_500():

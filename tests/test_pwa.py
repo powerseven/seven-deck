@@ -26,7 +26,7 @@ def test_manifest_route_and_content():
     assert r.headers["cache-control"] == "no-cache"
 
     m = json.loads(r.text)
-    assert m["name"] == "Seven's Deck"
+    assert m["name"] == "七小站"
     assert m["display"] == "standalone"
     assert m["start_url"] == "/"
     assert m["scope"] == "/"

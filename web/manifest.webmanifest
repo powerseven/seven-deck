@@ -1,6 +1,6 @@
 {
-  "name": "Seven's Deck",
-  "short_name": "Deck",
+  "name": "七小站",
+  "short_name": "七小站",
   "description": "NAS 驾驶舱：简报、继续卡、跨库搜索、提问与 agent 对话",
   "start_url": "/",
   "scope": "/",
