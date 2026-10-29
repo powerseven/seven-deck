@@ -81,3 +81,21 @@ Kavita 当天上线（见工作区 `REFERENCE-kavita.md`）：自建网页读书
   出处都写在 `adapters/kavita.py` 注释里）。
 - `read.tinyseven.cc` 的流量从此经过 web-front 哑管道（与 emby/book/mp
   同模式）；出问题时可临时把 Lucky 规则改回直指 5100 回滚。
+
+## 后续（2026-10-29 晚）：慢的诊断与前置优化
+
+用户反馈「很慢很慢」。诊断（证据在工作区日志）：服务端不慢（API 2-8ms、
+CPU 0.58%）；瓶颈在传输层——① 前置与 Kavita 都不压缩，838KB 的 main.js
+裸传；② Kavita 的 Cache-Control 是坏值 `max-age=1.00:00:00`（C# TimeSpan
+漏出），浏览器按无效处理 → 冷启动重拉全部 JS；③ 封面接口无缓存头 → 每次
+刷书架重下全部封面；④ 书库里有 542MB/459MB 图册与多本 100MB+ 教材，
+Kavita 的 EPUB 阅读器要整本下载才能翻页。
+
+处置（只动 web-front 前置，Kavita 本体没动）：
+- 全局 `gzip`（文本类，视频图片不碰）：main.js 838KB → 280KB。
+- Kavita 块新增两个 location：指纹静态资源盖 30 天缓存、`/api/Image/`
+  盖 7 天缓存（都先 `proxy_hide_header Cache-Control` 盖掉坏头）。
+- 热重载生效（`nginx -s reload`），公网实测 `content-encoding: gzip` +
+  `max-age=2592000`。
+- 未做：SignalR 的 WebSocket 是否穿 Lucky 未最终证实（hub 路径没探到，
+  前端在懒加载 chunk 里）；长轮询兜底在跑，日志未见异常风暴。
