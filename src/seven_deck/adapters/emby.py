@@ -64,9 +64,14 @@ def normalize(item: dict, base: str) -> ResumeItem:
         image += f"&tag={tag}"
 
     server_id = item.get("ServerId") or ""
-    deep = f"{base}/web/index.html?appstart=item-{item.get('Id')}"
+    # 2026-11-05: 原来是 ?appstart=item-<id>_<serverId>（PWA 启动协议），
+    # 实测点进去只到 Emby 首页、还得自己翻片子。改用 web 客户端的条路由深链。
+    # 2026-11-05 最终取舍：落**详情页**，不自动开播。
+    # 「直接开播」技术可行（?appstart=play-<id>_<sid> → playbackManager.play），
+    # 但产品上不采用：用户要先看简介/进度，再决定播不播。见 decisions/0074 末节。
+    deep = f"{base}/web/index.html#!/item?id={item.get('Id')}"
     if server_id:
-        deep += f"_{server_id}"
+        deep += f"&serverId={server_id}"
 
     return ResumeItem(
         source="emby",
@@ -112,9 +117,11 @@ def search_hit(item: dict, base: str) -> SearchHit | None:
         subtitle = TYPE_LABEL.get(typ, typ)
         kind = "video"
 
-    deep = f"{base}/web/index.html?appstart=item-{item.get('Id')}"
+    # 同上：直达条目而不是首页
+    # 同上：详情页，不自动开播。
+    deep = f"{base}/web/index.html#!/item?id={item.get('Id')}"
     if item.get("ServerId"):
-        deep += f"_{item['ServerId']}"
+        deep += f"&serverId={item['ServerId']}"
 
     year = item.get("ProductionYear")
     return SearchHit(
@@ -540,7 +547,7 @@ async def audio_item(item_id: str) -> dict | None:
 
 # ── 一句话点歌（decisions/0041）────────────────────────────────────
 
-async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
+async def music_search(query: str, limit: int = 12, user_id: str = "") -> list[dict[str, Any]]:
     """在 Emby 歌库里搜一条话：先按歌名/演唱者/专辑全文搜，空了再按歌手搜。
 
     返回内部统一格式（字段名不出适配器）：`ref` 是条目 id（配合
@@ -550,7 +557,8 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
     if not q or limit <= 0:
         return []
     st = _settings()
-    if not (st.emby_url and st.emby_key and st.emby_user):
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
         return []
     headers = {"X-Emby-Token": st.emby_key}
 
@@ -599,7 +607,7 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
             f"{st.emby_url}/Items",
             headers=headers,
             params={
-                "UserId": st.emby_user,
+                "UserId": uid,
                 "Recursive": "true",
                 "IncludeItemTypes": "Audio",
                 "searchTerm": q,
@@ -630,7 +638,7 @@ async def music_search(query: str, limit: int = 12) -> list[dict[str, Any]]:
                         f"{st.emby_url}/Items",
                         headers=headers,
                         params={
-                            "UserId": st.emby_user,
+                            "UserId": uid,
                             "Recursive": "true",
                             "IncludeItemTypes": "Audio",
                             "ArtistIds": aid,
@@ -701,3 +709,335 @@ async def music_lyrics(item_id: str) -> dict[str, Any] | None:
         if not text:
             return None
         return {"lrc": text}
+
+
+# ── 音乐库浏览（decisions/0072）──────────────────────────────────────
+#
+# 与 music_search 同一层：只回内部统一字段（ref/title/sub/image/year），
+# 上游字段名与地址不出适配器；封面走 `emby_public`（0005：输出用公网地址）。
+
+def _music_image(item: dict, base: str, size: int = 400) -> str:
+    tag = (item.get("ImageTags") or {}).get("Primary")
+    url = f"{base}/Items/{item.get('Id')}/Images/Primary?maxHeight={size}"
+    if tag:
+        url += f"&tag={tag}"
+    return url
+
+
+def _album_row(item: dict, base: str) -> dict[str, Any]:
+    artists = item.get("AlbumArtists") or []
+    name = str(item.get("Name") or "未命名专辑")
+    artist = ""
+    if artists:
+        artist = str(artists[0].get("Name") or "")
+    elif item.get("AlbumArtist"):
+        artist = str(item.get("AlbumArtist") or "")
+    year = item.get("ProductionYear")
+    bits = [x for x in [artist, str(year) if year else ""] if x]
+    return {
+        "ref": str(item.get("Id") or ""),
+        "title": name,
+        "sub": " · ".join(bits) or "未知艺人",
+        "year": year,
+        "image": _music_image(item, base),
+        "count": item.get("ChildCount"),
+    }
+
+
+async def music_albums(limit: int = 120, start: int = 0, sort: str = "SortName", user_id: str = "") -> list[dict[str, Any]]:
+    """专辑列表。排序：SortName（专辑名）/ DateCreated（最近添加）/ ProductionYear。"""
+    st = _settings()
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
+        return []
+    headers = {"X-Emby-Token": st.emby_key}
+    async with make_client(st) as client:
+        r = await get_retry(
+            client,
+            f"{st.emby_url}/Items",
+            headers=headers,
+            params={
+                "UserId": uid,
+                "Recursive": "true",
+                "IncludeItemTypes": "MusicAlbum",
+                "SortBy": sort,
+                "SortOrder": "Descending" if sort == "DateCreated" else "Ascending",
+                "StartIndex": max(0, start),
+                "Limit": max(1, min(limit, 300)),
+                "Fields": "ProductionYear,AlbumArtist,AlbumArtists,ChildCount,ImageTags",
+            },
+        )
+        if r.status_code != 200:
+            return []
+        return [_album_row(it, st.emby_public) for it in (r.json() or {}).get("Items") or []]
+
+
+async def music_artists(limit: int = 120, user_id: str = "") -> list[dict[str, Any]]:
+    st = _settings()
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
+        return []
+    headers = {"X-Emby-Token": st.emby_key}
+    async with make_client(st) as client:
+        r = await get_retry(
+            client,
+            f"{st.emby_url}/Artists",
+            headers=headers,
+            params={
+                "UserId": uid,
+                "Recursive": "true",
+                "SortBy": "SortName",
+                "Limit": max(1, min(limit, 300)),
+                "Fields": "ImageTags",
+            },
+        )
+        if r.status_code != 200:
+            return []
+        rows = []
+        for it in (r.json() or {}).get("Items") or []:
+            rows.append({
+                "ref": str(it.get("Id") or ""),
+                "title": str(it.get("Name") or "未知艺人"),
+                "sub": "艺人",
+                "image": _music_image(it, st.emby_public),
+            })
+        return rows
+
+
+async def music_album(album_id: str, user_id: str = "") -> dict[str, Any] | None:
+    """一张专辑的曲目表（按碟号+轨号排序）。"""
+    st = _settings()
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
+        return None
+    headers = {"X-Emby-Token": st.emby_key}
+    async with make_client(st) as client:
+        meta_r = await get_retry(
+            client,
+            f"{st.emby_url}/Items",
+            headers=headers,
+            params={
+                "Ids": str(album_id),
+                "Fields": "ProductionYear,AlbumArtist,AlbumArtists,ImageTags",
+            },
+        )
+        if meta_r.status_code != 200:
+            return None
+        items = (meta_r.json() or {}).get("Items") or []
+        if not items:
+            return None
+        album = _album_row(items[0], st.emby_public)
+
+        r = await get_retry(
+            client,
+            f"{st.emby_url}/Items",
+            headers=headers,
+            params={
+                "UserId": uid,
+                "ParentId": str(album_id),
+                "Recursive": "true",
+                "IncludeItemTypes": "Audio",
+                "SortBy": "ParentIndexNumber,IndexNumber,SortName",
+                "Fields": "RunTimeTicks,Artists,IndexNumber,ParentIndexNumber,ImageTags",
+            },
+        )
+        if r.status_code != 200:
+            return None
+        tracks = []
+        for it in (r.json() or {}).get("Items") or []:
+            artists = it.get("Artists") or []
+            dur = (it.get("RunTimeTicks") or 0) / TICKS
+            tracks.append({
+                "ref": str(it.get("Id") or ""),
+                "title": str(it.get("Name") or "未命名"),
+                "artist": str(artists[0]) if artists else album["sub"],
+                "dur": round(dur, 1) if dur else None,
+                "no": it.get("IndexNumber"),
+                "disc": it.get("ParentIndexNumber"),
+                "image": _music_image(it, st.emby_public, 120),
+            })
+        album["tracks"] = tracks
+        album["count"] = len(tracks)
+        return album
+
+
+async def music_artist_albums(artist_id: str, limit: int = 120, user_id: str = "") -> list[dict[str, Any]]:
+    """某个艺人的专辑（按发行年倒序不好用，这里按专辑名）。"""
+    st = _settings()
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
+        return []
+    headers = {"X-Emby-Token": st.emby_key}
+    async with make_client(st) as client:
+        r = await get_retry(
+            client,
+            f"{st.emby_url}/Items",
+            headers=headers,
+            params={
+                "UserId": uid,
+                "Recursive": "true",
+                "IncludeItemTypes": "MusicAlbum",
+                "AlbumArtistIds": str(artist_id),
+                "SortBy": "ProductionYear,SortName",
+                "SortOrder": "Descending",
+                "Limit": max(1, min(limit, 300)),
+                "Fields": "ProductionYear,AlbumArtist,AlbumArtists,ChildCount,ImageTags",
+            },
+        )
+        if r.status_code != 200:
+            return []
+        return [_album_row(it, st.emby_public) for it in (r.json() or {}).get("Items") or []]
+
+
+# ── 歌单文件 → Emby 条目（decisions/0073）──────────────────────────
+#
+# 歌单是磁盘上的 .m3u8，里面是相对路径；播放要的是 Emby 条目 id。
+# 这里建一份「路径 → 条目」的索引并缓存（默认 15 分钟）：Emby 的 Path 与
+# deck 容器的挂载点前缀不同，所以匹配用「末两段（专辑/文件名）」兜底。
+
+_PATH_INDEX: dict[str, Any] = {"at": 0.0, "full": {}, "tail": {}, "name": {}}
+
+
+def _np(p: Any) -> str:
+    return str(p or "").replace("\\", "/").casefold()
+
+
+async def music_path_index(ttl: int = 900) -> dict[str, Any]:
+    import time as _time
+
+    now = _time.time()
+    if _PATH_INDEX["at"] and now - _PATH_INDEX["at"] < ttl:
+        return _PATH_INDEX
+    st = _settings()
+    if not (st.emby_url and st.emby_key and st.emby_user):
+        return _PATH_INDEX
+    headers = {"X-Emby-Token": st.emby_key}
+    full: dict[str, Any] = {}
+    tail: dict[str, Any] = {}
+    name: dict[str, Any] = {}
+    async with make_client(st) as client:
+        start = 0
+        while True:
+            r = await get_retry(
+                client,
+                f"{st.emby_url}/Items",
+                headers=headers,
+                params={
+                    "UserId": st.emby_user,
+                    "Recursive": "true",
+                    "IncludeItemTypes": "Audio",
+                    "StartIndex": start,
+                    "Limit": 2000,
+                    "Fields": "Path,RunTimeTicks,Artists,Album,ImageTags",
+                },
+            )
+            if r.status_code != 200:
+                break
+            rows = (r.json() or {}).get("Items") or []
+            if not rows:
+                break
+            for it in rows:
+                artists = it.get("Artists") or []
+                dur = (it.get("RunTimeTicks") or 0) / TICKS
+                row = {
+                    "ref": str(it.get("Id") or ""),
+                    "title": str(it.get("Name") or "未命名"),
+                    "sub": " · ".join(
+                        x for x in [it.get("Album") or "", artists[0] if artists else ""] if x
+                    ),
+                    "dur": round(dur, 1) if dur else None,
+                    "image": _music_image(it, st.emby_public, 120),
+                }
+                p = _np(it.get("Path"))
+                if not p or not row["ref"]:
+                    continue
+                full.setdefault(p, row)
+                parts = p.split("/")
+                if len(parts) >= 2:
+                    tail.setdefault("/".join(parts[-2:]), row)
+                name.setdefault(parts[-1], row)
+            start += len(rows)
+            if len(rows) < 2000:
+                break
+    _PATH_INDEX.update({"at": now, "full": full, "tail": tail, "name": name})
+    return _PATH_INDEX
+
+
+async def music_resolve_files(paths: list[str]) -> list[dict[str, Any]]:
+    """把歌单里的文件路径换算成可播条目；对不上的直接跳过（不猜）。"""
+    idx = await music_path_index()
+    out: list[dict[str, Any]] = []
+    for raw in paths:
+        p = _np(raw)
+        row = idx["full"].get(p)
+        if row is None:
+            parts = p.split("/")
+            if len(parts) >= 2:
+                row = idx["tail"].get("/".join(parts[-2:]))
+        if row is None:
+            row = idx["name"].get(p.split("/")[-1])
+        if row is not None:
+            out.append(dict(row))
+    return out
+
+
+async def music_user(user_id: str = "") -> dict[str, Any] | None:
+    """取某个 Emby 账号的公开信息（名字/头像），给音乐页显示「现在是谁的库」。"""
+    st = _settings()
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
+        return None
+    headers = {"X-Emby-Token": st.emby_key}
+    async with make_client(st) as client:
+        r = await get_retry(client, f"{st.emby_url}/Users/{uid}", headers=headers)
+        if r.status_code != 200:
+            return None
+        it = r.json() or {}
+        tag = (it.get("ImageTags") or {}).get("Primary")
+        image = f"{st.emby_public}/Users/{uid}/Images/Primary?maxHeight=120"
+        if tag:
+            image += f"&tag={tag}"
+        return {"id": str(it.get("Id") or uid), "name": str(it.get("Name") or ""), "image": image}
+
+
+async def music_recent(user_id: str = "", limit: int = 50) -> list[dict[str, Any]]:
+    """这个人最近在 Emby 里听过的歌（跨设备，来自 Emby 的 UserData）。
+
+    与 deck 本地 `plays.log`（0043）不是一回事：本地账只记「这个浏览器放过什么」，
+    这里记的是「这个 Emby 账号在手机/电视/网页上听过什么」。
+    """
+    st = _settings()
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
+        return []
+    headers = {"X-Emby-Token": st.emby_key}
+    async with make_client(st) as client:
+        r = await get_retry(
+            client,
+            f"{st.emby_url}/Items",
+            headers=headers,
+            params={
+                "UserId": uid,
+                "Recursive": "true",
+                "IncludeItemTypes": "Audio",
+                "Filters": "IsPlayed",
+                "SortBy": "DatePlayed",
+                "SortOrder": "Descending",
+                "Limit": max(1, min(limit, 200)),
+                "Fields": "RunTimeTicks,Artists,Album,ImageTags",
+            },
+        )
+        if r.status_code != 200:
+            return []
+        out = []
+        for it in (r.json() or {}).get("Items") or []:
+            artists = it.get("Artists") or []
+            dur = (it.get("RunTimeTicks") or 0) / TICKS
+            out.append({
+                "ref": str(it.get("Id") or ""),
+                "title": str(it.get("Name") or "未命名"),
+                "sub": " · ".join(x for x in [it.get("Album") or "", artists[0] if artists else ""] if x),
+                "dur": round(dur, 1) if dur else None,
+                "image": _music_image(it, st.emby_public, 120),
+            })
+        return out

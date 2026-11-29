@@ -374,6 +374,62 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;
     transition-duration:.01ms !important;scroll-behavior:auto !important}
 }
+
+/* ── 我的阅读（deck 首页门面，数据来自 seven-reader /reader/api/home）──── */
+.rdcard{border:1px solid var(--line);border-radius:12px;background:var(--panel);
+  padding:14px 16px;margin:10px 0 4px}
+.rd-top{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.rd-num{display:flex;align-items:baseline;gap:5px;line-height:1}
+.rd-num b{font-family:var(--mono);font-size:23px;font-weight:600;color:var(--tx)}
+.rd-num span{font-size:12px;color:var(--tx3)}
+.rd-go{margin-left:auto}
+.rd-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.rd-item{display:flex;gap:9px;align-items:center;padding:7px;border:1px solid var(--line);
+  border-radius:9px;text-decoration:none;color:inherit;min-width:0}
+.rd-item:hover{border-color:var(--line2);background:var(--panel2)}
+.rd-item img{width:34px;height:48px;object-fit:cover;border-radius:4px;background:var(--panel2);flex:none}
+.rd-i{min-width:0;flex:1}
+.rd-t{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rd-bar{height:4px;border-radius:3px;background:var(--panel2);margin:6px 0 3px;overflow:hidden}
+.rd-bar i{display:block;height:100%;background:var(--acc)}
+.rd-m{font-size:11px;color:var(--tx3);font-family:var(--mono)}
+.rd-fav{margin-top:12px;font-size:12px;color:var(--tx2)}
+.rd-fav a{color:var(--acc);text-decoration:none}
+.rd-empty{font-size:13px;color:var(--tx3);padding:6px 0}
+.rd-empty a{color:var(--acc);text-decoration:none}
+.rd-sk{display:flex;gap:10px}
+.rd-sk span{flex:1;height:64px;border-radius:9px;background:var(--panel2);
+  animation:rdp 1.2s ease-in-out infinite}
+@keyframes rdp{0%,100%{opacity:.55}50%{opacity:1}}
+@media (max-width:560px){
+  .rd-list{grid-template-columns:1fr 1fr;gap:8px}
+  .rd-item img{width:28px;height:40px}
+  .rd-num b{font-size:19px}
+  .rd-go{margin-left:0;width:100%;text-align:center}
+}
+
+/* 2026-11-05：「服务」是页头唯一高频入口，手机上必须一眼可见——
+   改成带文字的胶囊（[▦ 服务]）。桌面仍保持纯图标风格。 */
+@media (max-width:759px){
+  /* 2026-11-05：页头图标一律不许被 flex 压缩（「服夯」就是被压窄裁出来的） */
+  .mast-r .iconbtn{flex:0 0 auto;min-width:32px}
+
+  /* 低频图标在手机上收起来：刷新 / 主题 / 成员。桌面照旧。 */
+  .mast-r #btnUsers,
+  .mast-r button[title="重新抓取"],
+  .mast-r button[title="主题"]{display:none}
+}
+/* ── 服务抽屉（2026-11-03）：首页不放服务卡，页头「服务」按钮滑出 ────── */
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,94vw);z-index:60;
+  background:var(--bg);border-left:1px solid var(--line2);box-shadow:var(--shadow);
+  transform:translateX(102%);transition:transform .24s ease;display:flex;flex-direction:column}
+.drawer.open{transform:none}
+.drawer .dw-h{display:flex;align-items:center;gap:10px;padding:14px 18px;
+  border-bottom:1px solid var(--line);background:var(--bg2)}
+.drawer .dw-h h2{font-family:var(--serif);font-size:16px;font-weight:600}
+.drawer .dw-h .note{font-size:12px;color:var(--tx3);flex:1}
+.drawer .dw-b{overflow:auto;padding:4px 18px 40px;-webkit-overflow-scrolling:touch}
+@media(max-width:759px){.drawer{width:100vw}}
 </style>
 </head>
 <body>
@@ -388,29 +444,16 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
     </div>
     <div class="mast-r">
       <div class="health" id="health"><span class="dot" style="background:var(--tx3)"></span>连接中…</div>
-      <button class="iconbtn" id="btnBell" onclick="openNotif()" title="通知">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
-        <span class="badge" id="bellBadge" hidden>0</span></button>
-      <button class="iconbtn" onclick="openPal()" title="命令面板">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4.2-4.2"/></svg></button>
-      <button class="iconbtn" onclick="refresh()" title="重新抓取">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></button>
-      <button class="iconbtn" onclick="toggleTheme()" title="主题">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-      <button class="iconbtn" id="btnBind" onclick="openBind()" title="应用绑定（免登录用）" hidden>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="14" r="4"/><path d="M11 11l9-9"/><path d="M16 6l3 3"/><path d="M13.5 8.5l2.5 2.5"/></svg></button>
-      <button class="iconbtn" id="btnAccount" onclick="openAccount()" title="我的账号（个人令牌 / 改密码）">
+      <button class="iconbtn" id="btnSvc" onclick="window.svcAnchor ? svcAnchor() : openSvcDrawer()" title="跳到服务与工具">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+      
+      <button class="iconbtn" id="btnAccount" onclick="openAccount()" title="我的账号（用户管理 / 设置 / 注销）">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6"/></svg></button>
-      <button class="iconbtn" id="btnUsers" onclick="openUsers()" title="成员管理" hidden>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5"/><circle cx="16.5" cy="9" r="2.6"/><path d="M15.5 13.6c2.9.2 5.5 2 5.5 5"/></svg></button>
-      <div class="health" id="me" onclick="openSwitch()" title="谁在用（切换成员）" style="cursor:pointer">
-        <span class="dot"></span><span id="meName">…</span></div>
     </div>
   </header>
 
   <div class="greet" id="greet">你好</div>
-
-  <div class="intent">
+  <div class="intent" id="mod-ask">
     <div class="ibox">
       <div class="irow">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="var(--acc)" style="flex:none"><path d="M12 2l2.2 6.1L20.5 10l-5.1 3.5 1.9 6.3L12 16.2 6.7 19.8l1.9-6.3L3.5 10l6.3-1.9z"/></svg>
@@ -425,59 +468,73 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h13"/><path d="M12 5l7 7-7 7"/></svg>
         </button>
       </div>
-      <div class="chips" id="chips">
-        <span class="chip on" data-q="现在什么状态？">现在什么状态</span>
-        <span class="chip on" data-q="继续上次的">继续上次</span>
-        <span class="chip on" data-q="听点周杰伦">听首歌</span>
-        <span class="chip on" data-q="搜一下 三体">搜内容</span>
-        <span class="chip on" data-q="把 黑客帝国 标记为已看">标记已看</span>
-        <span class="chip on" data-q="刚才改过什么？">改过什么</span>
-      </div>
+      <!-- 2026-11-05 用户澄清：不是去掉，是只要一行。
+           前 3 个常驻，其余收进末尾「更多 ›」，点开才铺成多行。 -->
+      <div class="chips" id="chips" style="flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none"></div>
       <div class="chat" id="chat" hidden></div>    </div>
   </div>
 
+
+
+
+  <div id="mod-now">
   <div class="sh"><h2>正在进行的</h2><span class="note" id="now-note">接着手头的事</span></div>
   <div class="nowtabs" id="nowtabs">
     <span class="tab on" data-t="">全部</span>
-    <span class="tab" data-t="video">电影</span>
+    <span class="tab" data-t="book">看书</span>
+    <span class="tab" data-t="course">听课</span>
+    <span class="tab" data-t="podcast">播客</span>
+    <span class="tab" data-t="video">视频</span>
     <span class="tab" data-t="music">音乐</span>
-    <span class="tab" data-t="book">书</span>
   </div>
   <div class="nowbar" id="nowbar"></div>
-
-  <div class="split">
-    <div>
-      <div class="sh"><h2>服务</h2><span class="note" id="snote"></span></div>
-      <div id="groups"></div>
-    </div>
-    <div class="rail">
-      <div class="sh">
-        <h2>外网收藏</h2>
-        <span class="note" id="extnote">一句「这站是干嘛的」</span>
-        <button class="btn ok" onclick="openBm()">+ 添加</button>
-      </div>
-      <div class="svcgrid stack extg" id="ext"></div>
-
-      <div class="sh">
-        <h2>我的页面</h2>
-        <span class="note" id="pagenote">AI 生成的 HTML 挂在这里就能分享</span>
-        <span class="acts">
-          <button class="btn ok" onclick="openPub()">+ 发布页面</button>
-          <button class="btn no" onclick="openTok()">令牌</button>
-        </span>
-      </div>
-      <div class="svcgrid stack" id="pages"></div>
-    </div>
   </div>
 
+  <!-- 服务与工具（2026-11-05）：用户要求从页头抽屉搬回首页常驻。
+       位置在「正在进行」之后，次级视觉层级（比内容卡小一号）。
+       数据来自 /api/services（服务端已按 role 过滤），首屏后再拉，不拖慢首屏。 -->
+  <!-- 2026-11-13：团队动态（仅 admin）。数据来自 /api/team-feed（读 team/ 下的 decisions.md + current.md） -->
+  <div id="feedblock" style="margin-top:26px" hidden>
+    <div class="sh"><h2>团队动态</h2><span class="note" id="feed-note"></span></div>
+    <div id="feedbody"></div>
+  </div>
+
+  <div id="svcblock" style="margin-top:26px">
+    <div class="sh"><h2>服务与工具</h2><span class="note" id="svc-note">加载中…</span></div>
+    <div id="svcbody"></div>
+
+  <!-- 2026-11-05：外网收藏独立成组（按 visibility.ext 过滤；null=全显示） -->
+  <div id="extblock" style="margin-top:18px" hidden>
+    <div class="sh"><h2>外网</h2><span class="note" id="ext-note"></span></div>
+    <div id="extbody" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px"></div>
+  </div>
+
+  <!-- 2026-11-11：已发布页面入口（admin only，前端按 role 判断） -->
+  <div id="pubblock" style="margin-top:18px" hidden>
+    <div class="sh"><h2>我的页面</h2><span class="note" id="pub-note"></span></div>
+    <div id="pubbody" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px"></div>
+  </div>
+  </div>
+
+  <!-- 服务抽屉（2026-11-03）：首页不放服务卡，点页头「服务」才滑出来 -->
+  <div class="drawer" id="musicview" aria-hidden="true">
+  <div class="dw-head">
+    <strong>音乐</strong>
+    <div id="mv-tabs" style="display:flex;gap:6px;margin-left:14px"></div>
+    <button class="btn" id="mv-close" style="margin-left:auto">关闭</button>
+  </div>
+  <div class="dw-body" id="mv-body" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px"></div>
+</div>
+<!-- 2026-11-13：服务抽屉整块移除（入口早已改成滚动锚点 svcAnchor，抽屉永不可达） -->
+
   <!-- 今日简报收在页尾：先看到问句框和正在进行的，简报留作收束 -->
-  <section class="front">
+  <section class="front" id="mod-brief">
     <div>
       <h1 class="lead" id="lead">正在读取 NAS 状态…</h1>
       <div class="byline"><span class="kicker">今日简报</span><span id="bmeta">加载中</span></div>
     </div>
     <aside class="brief">
-      <div class="brief-h">需要留意的事</div>
+      <div class="brief-h">需要留意的事<span style="font:400 11.5px/1.5 var(--sans);color:var(--tx3);margin-left:8px">库里整体情况 · 不是你的进度</span></div>
       <ul class="brief-list" id="blist"></ul>
     </aside>
   </section>
@@ -528,27 +585,9 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 </div>
 
 <div class="ov" id="aov" onclick="if(event.target===this)closeAccount()">
-  <div class="pal" style="width:min(560px,94vw)">
-    <div class="pal-h" style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
-      <strong style="font-weight:500;flex:none;white-space:nowrap">我的账号</strong>
-      <span class="sub" style="font-size:11.5px;color:var(--tx3)">个人令牌给手机快捷指令/脚本用；撤销只影响自己这一枚</span>
-    </div>
-    <div class="pal-list" style="max-height:58vh;padding:12px 14px">
-      <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">个人令牌</div>
-      <div id="myTokList" style="font-size:12.5px"></div>
-      <div style="display:flex;gap:8px;margin:8px 0 10px">
-        <input id="myTokLabel" placeholder="用途（如 手机快捷指令）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
-        <button class="btn ok" onclick="addToken()">生成</button>
-      </div>
-      <div id="tokFresh" style="display:none;font-size:11.5px;color:var(--warn);word-break:break-all;margin-bottom:14px"></div>
-      <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">改密码</div>
-      <div style="display:flex;gap:8px">
-        <input id="pwOld" type="password" placeholder="旧密码" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
-        <input id="pwNew" type="password" placeholder="新密码（至少 8 位）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
-        <button class="btn" onclick="savePassword()">保存</button>
-      </div>
-      <div id="accMsg" style="font-size:11.5px;color:var(--tx3);margin-top:8px"></div>
-    </div>
+    <div id="accMenu" style="display:grid;gap:6px;margin-bottom:12px"></div>
+  <div class="pal" style="width:min(420px,92vw);padding:14px">
+    <!-- 2026-11-05：弹窗只留菜单（当前账号 / 入口 / 注销），不放任何说明或控件。 -->
   </div>
 </div>
 
@@ -621,20 +660,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   </div>
 </div>
 
-<div class="ov" id="bov" onclick="if(event.target===this)closeBind()">
 
-  <div class="pal" style="width:min(560px,94vw)">
-    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
-      <div style="display:flex;align-items:center;gap:10px">
-        <strong style="font-weight:500;flex:none;white-space:nowrap">应用绑定</strong>
-        <span style="font-size:11.5px;color:var(--tx3)">绑定后从卡片点进应用不再见登录框</span>
-        <span id="bmWho" style="font-size:11.5px;color:var(--tx3);margin-left:auto"></span>
-      </div>
-      <div style="font-size:11px;color:var(--tx3);margin-top:6px">填的是你在这个应用里的账号。密码会加密存放在 NAS 上，只用于替你保持登录。同一套账号密码的两个应用就填一样的。</div>
-    </div>
-    <div style="padding:12px 16px 6px;max-height:calc(100vh - 250px);overflow-y:auto" id="bindList"></div>
-    <div class="pal-foot"><span>密码不发给除本应用外的任何人</span><span>esc 关闭</span></div>
-  </div>
 </div>
 
 <div class="rbar" id="rbar">
@@ -682,8 +708,9 @@ const jsq = t => esc(String(t ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'")
 function greet(){
   const h = new Date().getHours();
   const word = h<6?'凌晨好':h<11?'早安':h<14?'午安':h<18?'下午好':h<23?'晚上好':'夜深了';
-  const name = ME ? ME.name : 'Seven';
-  document.getElementById('greet').textContent = word + '，' + name;
+  // 2026-11-05：用户名不再出现在页头（用户要求，且会错位）。
+  // 只在「点头像 → 菜单顶部」显示一次。
+  document.getElementById('greet').textContent = word;
 }
 
 /* 报头那行「期号」：真日期，让这一页读起来像一期而不是一个后台。
@@ -713,10 +740,22 @@ async function whoami(){
   if (r.status === 401){ location.href = '/login'; return false; }
   const d = await r.json();
   ME = d.user || null;
+  // 2026-11-05：页头精简后 #meName 已去掉，用户名改挂到账号按钮的 title 上
   const pill = document.getElementById('meName');
-  if (ME){ pill.textContent = ME.name + (ME.role === 'admin' ? ' · 管理员' : ''); greet(); }
-  if (ME && ME.role === 'admin') document.getElementById('btnUsers').hidden = false;
-  if (ME) document.getElementById('btnBind').hidden = false;
+  const accBtn = document.getElementById('btnAccount');
+  if (ME){
+    if (pill) pill.textContent = ME.name + (ME.role === 'admin' ? ' · 管理员' : '');
+    if (accBtn) accBtn.title = (ME.name || '我') + (ME.role === 'admin' ? ' · 管理员' : '') + '（点开：用户管理 / 设置 / 注销）';
+    greet();
+  } else {
+    if (pill) pill.textContent = '未登录';
+    if (accBtn) accBtn.title = '未登录（点开去登录）';
+  }
+  try { syncLoginButton(!!ME); } catch(e) {}
+  if (ME && ME.role === 'admin'){
+    const bu = document.getElementById('btnUsers'); if (bu) bu.hidden = false;
+    const ba = document.getElementById('btnAdmin'); if (ba) ba.hidden = false;   // 用户管理入口（2026-11-05）
+  }
   return true;
 }
 
@@ -733,7 +772,10 @@ async function load(force){
 
 function render(d){
   syncAgents(d.agents);
-  const b = d.brief;
+  // 「正在进行」优先用 /api/deck 下发的同一份：两个接口各采一次会出现
+  // 「简报 3 个 / 列表 2 条」的矛盾（2026-11-03）。没有 now 字段才退回自己拉。
+  if (Array.isArray(d.now)) { NOW_ITEMS = d.now; NOW_FROM_DECK = true; nowTick(); }
+  const b = d.brief || {};   // 2026-11-11: brief 停用，防 undefined 崩
   document.getElementById('lead').textContent = b.lead;
   document.getElementById('bmeta').textContent = '生成于 ' + (b.generated_at || '').slice(11,16) + ' · ' + b.headline;
 
@@ -754,9 +796,13 @@ function render(d){
       <div class="svcgrid">${items.map(card).join('')}</div>`;
   }).join('');
 
-  loadBookmarks().then(renderBookmarks);   // 外网收藏单独渲染（自带摘要）
+  loadBookmarks().then(renderBookmarks);
+  paintExtBlock();   // 首页外网分组
+  paintFeed();       // 团队动态（admin）
+  paintPubBlock();   // 首页页面入口（admin）   // 外网收藏单独渲染（自带摘要）
   loadPages().then(renderPages);           // 我的页面（0048）
 
+  paintHealth(services);
   const up = services.filter(s => s.up !== null && s.up !== undefined);
   const alive = up.filter(s => s.up).length;
   // 圆点只说真话：没有探测结果就别用绿色假装健康（后端目前不填 services[].up，
@@ -768,7 +814,7 @@ function render(d){
   document.getElementById('snote').textContent = `${services.filter(s=>s.group!=='外网').length} 项 · 点击直达`;
 
   document.getElementById('footmeta').textContent =
-    '快照 ' + (d.brief.generated_at || '').replace('T',' ') + (d.meta.cached ? ' · 缓存' : ' · 实时');
+    '快照 ' + ((d.brief && d.brief.generated_at) ? String(d.brief.generated_at).replace('T',' ') : '—') + (d.meta.cached ? ' · 缓存' : ' · 实时');
 }
 
 /* 服务色来自配置（registry / .env），深浅不由我们说了算。字色按**相对亮度**挑：
@@ -811,7 +857,12 @@ async function loadBookmarks(){
 }
 
 function renderBookmarks(list){
-  BM_LIST = list || [];
+  // 2026-11-05：按 visibility.ext 过滤（null=全显示；数组=只显示数组内 id）。
+  // bookmarks 的 id 形如 `builtin:ext-kimi`，visibility.ext 里是 `ext-kimi`，要去前缀。
+  const allow = (window.VIS && window.VIS.ext !== undefined) ? window.VIS.ext : null;
+  const bare = x => String((x && x.id) || '').replace(/^builtin:/, '');
+  list = (allow == null) ? (list || []) : (list || []).filter(x => allow.includes(bare(x)));
+  BM_LIST = list;
   const box = document.getElementById('ext');
   if (!BM_LIST.length){
     box.innerHTML = '<div style="color:var(--tx3);font-size:13px">还没有收藏，点右上角「+ 添加」加一个。</div>';
@@ -1337,6 +1388,37 @@ document.getElementById('askClear').onclick = () => {
 document.getElementById('ask').addEventListener('keydown', e => {
   if(e.key === 'Enter' && !e.isComposing){ doAsk(e.target.value); }
 });
+// 2026-11-05：预置问句保留在代码里（用户要求 chips 默认收起，别占版面）
+const COMMON_ASKS = [
+  { q: '现在什么状态？', t: '现在什么状态' },
+  { q: '继续上次的', t: '继续上次' },
+  { q: '听点周杰伦', t: '听首歌' },
+  { q: '搜一下 三体', t: '搜内容' },
+  { q: '把 黑客帝国 标记为已看', t: '标记已看' },
+  { q: '刚才改过什么？', t: '改过什么' },
+];
+let COMMON_OPEN = false;   // false = 只显示前 3 个 + 「更多」
+function renderChips(){
+  const box = document.getElementById('chips');
+  if (!box) return;
+  const shown = COMMON_OPEN ? COMMON_ASKS : COMMON_ASKS.slice(0, 3);
+  let html = shown.map(a =>
+    `<span class="chip on" data-q="${a.q.replace(/"/g,'&quot;')}">${a.t}</span>`).join('');
+  if (COMMON_ASKS.length > 3){
+    html += `<span class="chip" id="chipMore" data-more="1"
+      style="flex:0 0 auto;color:var(--tx3)">${COMMON_OPEN ? '收起 ‹' : '更多 ›'}</span>`;
+  }
+  box.innerHTML = html;
+}
+function toggleCommonAsks(){ COMMON_OPEN = !COMMON_OPEN; renderChips(); }
+
+// 「更多」自己不是问句，点它只切换展开；其余 chip 照旧填输入框
+document.addEventListener('click', e => {
+  const m = e.target.closest ? e.target.closest('#chipMore') : null;
+  if (m){ e.preventDefault(); toggleCommonAsks(); return; }
+}, true);
+
+renderChips();
 document.getElementById('chips').addEventListener('click', e => {
   const c = e.target.closest('.chip');
   if(c && c.dataset.q) doAsk(c.dataset.q);
@@ -1366,6 +1448,11 @@ function appOf(url){
   try{ u = new URL(url); }catch(e){ return null; }
   const host = u.hostname || '';
   const path = u.pathname + (u.search || '');
+  // 2026-11-05：ting / pod 挂在 audiobook 域的子路径下（/ting/、/pod/）。
+  // 它们虽然和 ABS 同域，但**不是 ABS 的应用入口**——必须在这里就返回 null，
+  // 否则会命中下面 host="audiobook" → 被当成 abs → landingOf('abs') 返回 '/'
+  // → handoff 把深链换成根路径，用户点「正在进行」只落到门户首页。
+  if (path.indexOf('/ting/') === 0 || path.indexOf('/pod/') === 0) return null;
   // 先按表里的主机名片段认（sso-apps 给的）；认不出再按路径特征
   for (const a of SSO_APPS){
     if (a.host && host.indexOf(a.host) !== -1) return a.key;
@@ -1377,14 +1464,90 @@ function appOf(url){
 }
 
 /* 落点：每家都落在「token 所在的那个域」的对应路径 */
+
+/* 顶部健康点：/api/deck 里不带 services[].up，得单独问 /api/health/services。
+   不修的话这里永远显示「未探测」（2026-11-01）。 */
+// 2026-11-05：无论探测卡多久，3 秒后必须给结果，绝不永久停在「连接中…」
+function armHealthFallback(){
+  if (window.__healthArmed) return;
+  window.__healthArmed = 1;
+  setTimeout(function(){
+    var el = document.getElementById('health');
+    if (!el) return;
+    if (/连接中/.test(el.textContent || '')){
+      el.innerHTML = '<span class="dot" style="background:var(--tx3)"></span>—';
+      el.title = '探测超时（3s），点一下可重试';
+      el.style.cursor = 'pointer';
+      el.onclick = function(){ window.__healthArmed = 0; paintHealth([]); armHealthFallback(); };
+    }
+  }, 3000);
+}
+
+async function paintHealth(services){
+  const el = document.getElementById('health');
+  if (!el) return;
+  let up = {};
+  try{
+    const r = await fetch('/api/health/services', {cache:'no-store'});
+    const d = await r.json();
+    up = (d && d.up) || {};
+  }catch(e){ up = {}; }
+  const names = Object.keys(up);
+  if (!names.length){
+    el.innerHTML = '<span class="dot" style="background:var(--tx3)"></span>未探测';
+    el.title = '探测接口没有返回结果';
+    return;
+  }
+  const alive = names.filter(n => up[n]).length;
+  const tone = alive === names.length ? 'ok' : (alive ? 'warn' : 'bad');
+  el.innerHTML = `<span class="dot" style="background:var(--${tone})"></span>${alive} / ${names.length} 在线`;
+  const down = names.filter(n => !up[n]).join('、');
+  el.title = down ? ('离线：' + down) : `探过 ${names.length} 个服务，全部在线`;
+  // 服务卡片上的小圆点也顺手同步（有就画，没有就算了）
+  (services || []).forEach(s => {
+    const key = s.key || s.id;
+    if (!key || !(key in up)) return;
+    const card = document.querySelector(`[data-svc="${key}"] .dot, #groups .svc[data-key="${key}"] .dot`);
+    if (card) card.style.background = up[key] ? 'var(--ok)' : 'var(--bad)';
+  });
+}
+
+/* 顶栏登录按钮：**只在确认没有身份时**才由 JS 插入（首屏 HTML 里不输出，
+   避免手机上 JS 晚一步时和「用户名 · 角色」同时出现，2026-11-01）。 */
+function syncLoginButton(known){
+  // ME_KNOWN_GUARD：只要 /api/me 已经拿到人，就永不显示「登录」
+  // （卡片接口 /api/reading 的瞬时 authenticated:false 曾把按钮插回来 → 与用户名并存）
+  if (typeof ME !== 'undefined' && ME) known = true;
+  const old = document.getElementById('btnLogin');
+  if (known){ if (old && old.parentNode) old.parentNode.removeChild(old); return; }
+  if (old) return;
+  const me = document.getElementById('me');
+  if (!me || !me.parentNode) return;
+  const a = document.createElement('a');
+  a.id = 'btnLogin';
+  a.className = 'iconbtn';
+  a.textContent = '登录';
+  a.href = 'https://book.tinyseven.cc:7777/reader/login?next=' + encodeURIComponent(location.href);
+  a.title = '登录（用 Calibre-Web 账号，登一次全站通行）';
+  a.style.cssText = 'text-decoration:none;padding:0 10px;width:auto;font-size:12.5px';
+  me.parentNode.insertBefore(a, me);
+}
+window.syncLoginButton = syncLoginButton;
 function landingOf(svc, u){
   const path = u.pathname + (u.search || '');
   const spec = (SSO_APPS || []).find(a => a.key === svc);
   const prefix = spec ? spec.prefix : '';
   if (prefix && path.indexOf(prefix) === 0) return path;
-  if (svc === 'abs') return '/audiobookshelf/';
+  if (svc === 'abs') return '/';   // 独立域 + 根路径（2026-11-03）
   if (svc === 'emby') return '/web/index.html' + (u.search || '');
-  if (svc === 'calibre') return '/';
+  if (svc === 'calibre'){
+    // ⚠️ book 域上住着两个应用：Calibre-Web（家庭书库，根路径）和
+    // seven-reader（个人书架，/reader/）。改道逻辑以前对 calibre 一律返回 '/'，
+    // 于是点「看书」和「正在进行」里的书，全被扔进 CW 根（2026-11-04 用户实测）。
+    // /reader 开头的路径是 reader 自己的地盘，原样放行。
+    if (path.indexOf('/reader') === 0) return path;
+    return '/';
+  }
   if (svc === 'moviepilot'){
     // MoviePilot 是 hash 路由：/#/dashboard、/#/subscribe…
     const h = u.hash || '';
@@ -1477,41 +1640,73 @@ async function logoutAll(){
 }
 
 /* ── 我的账号（decisions/0030）────────────────────────────────── */
+// 2026-11-05：账号弹窗顶部三项入口。admin 才有「用户管理」。
+function paintAccMenu(){
+  const box = document.getElementById('accMenu');
+  if (!box) return;
+  const isAdmin = ME && ME.role === 'admin';
+  const item = (href, label, hint) =>
+    '<a href="' + href + '" style="display:flex;align-items:center;gap:8px;padding:9px 11px;'
+    + 'border:1px solid var(--line);border-radius:8px;background:var(--panel);'
+    + 'text-decoration:none;color:var(--tx);font-size:13px">'
+    + '<span style="flex:1">' + label + '</span>'
+    + '<span style="color:var(--tx3);font-size:11px">' + hint + '</span></a>';
+  let h = '';
+  // 2026-11-05：用户名只在这里显示一次（页头已去掉）
+  if (ME && ME.name) {
+    h += '<div style="display:flex;align-items:center;gap:8px;padding:2px 2px 9px;'
+       + 'font-size:12.5px;color:var(--tx3);border-bottom:1px solid var(--line);margin-bottom:4px">当前账号'
+       + '<b style="color:var(--tx);font-weight:600">' + (ME.name || '')
+       + (ME.role === 'admin' ? ' · 管理员' : '') + '</b></div>';
+  }
+  // 2026-11-05 整合：同一页，不再出现两个入口。
+  // admin 看到「用户管理」（含自己那段），member 看到「个人设置」（只有自己）。
+  if (isAdmin) {
+    h += item('/admin/users', '用户管理', '成员 / 我自己 / 绑定 / 显示');
+  } else {
+    h += item('/admin/users', '个人设置', '账号 / 绑定 / 显示');
+  }
+  h += '<button onclick="logout()" style="width:100%;text-align:left;'
+     + 'padding:9px 11px;border:1px solid var(--line);border-radius:8px;'
+     + 'background:var(--panel);color:#e0574a;font-size:13px;cursor:pointer">注销</button>';
+  box.innerHTML = h;
+}
+
 async function openAccount(){
   document.getElementById('aov').classList.add('on');
-  document.getElementById('tokFresh').style.display = 'none';
+  // 2026-11-05：页头精简后，「设置 / 用户管理 / 注销」都收进这个弹窗
+  try{ paintAccMenu(); }catch(e){}
   document.getElementById('accMsg').textContent = '';
-  await loadTokens();
+  // 2026-11-05：应用绑定已统一到「用户管理」，弹窗里不再加载
 }
 function closeAccount(){ document.getElementById('aov').classList.remove('on'); }
 
-async function loadTokens(){
-  const box = document.getElementById('myTokList');
-  let rows = [];
-  try{ const r = await fetch('/api/tokens'); if(r.ok) rows = (await r.json()).tokens || []; }catch(e){}
-  box.innerHTML = rows.length ? rows.map(t => `
-    <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)">
-      <span style="flex:1;min-width:0">${esc(t.label || '未命名')}
-        <span style="color:var(--tx3);font-size:11px;font-family:ui-monospace,Menlo,monospace">…${esc(t.id)}</span></span>
-      <button class="btn" onclick="delToken('${jsq(t.id)}')">撤销</button>
-    </div>`).join('')
-    : '<div style="color:var(--tx3);font-size:12px;padding:4px 0">还没有个人令牌</div>';
+// ── 我的账号 → 应用绑定（2026-11-05）────────────────────────────
+let ACC_BINDS_OPEN = false;
+let ACC_BINDS = [];
+async function loadAccBinds(check){ return; }   // 2026-11-05：已并入用户管理
+function toggleAccBinds(){ return; }   // 2026-11-05：已并入用户管理
+function paintAccBinds(){ return; }   // 2026-11-05：已并入用户管理
+async function runBindCheck(){ return; }   // 2026-11-05：已并入用户管理
+
+async function accBind(svc, label){
+  const u = prompt(label + ' 的账号');
+  if (!u) return;
+  const p = prompt(label + ' 的密码');
+  if (!p) return;
+  const r = await fetch('/api/me/bindings/' + encodeURIComponent(svc), {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({username:u, password:p})
+  });
+  if (r.ok){ loadAccBinds(false); }
+  else { const m = document.getElementById('accMsg'); if (m) m.textContent = '绑定失败'; }
 }
-async function addToken(){
-  const label = document.getElementById('myTokLabel').value.trim();
-  const r = await fetch('/api/tokens', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({label})});
-  if(!r.ok){ document.getElementById('accMsg').textContent = '生成失败'; return; }
-  const d = await r.json();
-  const fresh = document.getElementById('tokFresh');
-  fresh.style.display = 'block';
-  fresh.textContent = '这枚令牌只显示一次，现在复制走：' + d.token;
-  document.getElementById('myTokLabel').value = '';
-  await loadTokens();
+async function accUnbind(svc){
+  if (!confirm('解除这个绑定？')) return;
+  const r = await fetch('/api/me/bindings/' + encodeURIComponent(svc), {method:'DELETE'});
+  if (r.ok){ loadAccBinds(false); }
 }
-async function delToken(id){
-  await fetch('/api/tokens/' + encodeURIComponent(id), {method:'DELETE'});
-  await loadTokens();
-}
+
 async function savePassword(){
   const r = await fetch('/api/me/password', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({old: document.getElementById('pwOld').value, new: document.getElementById('pwNew').value})});
@@ -1541,6 +1736,7 @@ function renderBindRows(bind){
         <strong style="font-weight:500">${esc(a.label)}</strong>
         <span id="bv-${esc(a.key)}" style="font-size:11px;color:var(--tx3);margin-left:auto">${u && u.username ? ('已绑定：' + esc(u.username)) : '未绑定'}</span>
       </div>
+      ${a.key === 'calibre' ? '<div style="font-size:11px;color:var(--tx3);margin-top:6px;line-height:1.5">绑定 Calibre-Web 后，deck 与书库互通登录：在书库登一次，deck 与阅读器都不再要密码；从 deck 点「书库」也会自动用这里的账号登录。</div>' : ''}
       <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
         <input id="bu-${esc(a.key)}" placeholder="${esc(a.label)} 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
         <input id="bp-${esc(a.key)}" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
@@ -1597,9 +1793,33 @@ async function clearBind(svc){
      · Emby 住在 emby 域的 /web/ → 落 emby 域
      · Calibre 住在 book 域 → 落 book 域                                          */
 document.addEventListener('click', async (e) => {
+  // 音乐列表的行（.mrow）不是 <a>，必须放在 `if (!a) return` 之前，否则永远走不到。
+  const mrow = e.target.closest ? e.target.closest('.mrow[data-ref]') : null;
+  if (mrow){
+    e.preventDefault();
+    const t = mrow.querySelector('span span');
+    playMusicItem(mrow.getAttribute('data-ref'), t ? t.textContent.trim() : '音乐', '');
+    setTimeout(function(){ try{ nowTick(); }catch(e){} }, 400);
+    return;
+  }
   const a = e.target.closest ? e.target.closest('a[href]') : null;
   if (!a) return;
+  // 「正在进行」里的音乐条目：页内播，不跳 Emby（2026-11-05）
+  if (a.dataset && a.dataset.musicId){
+    e.preventDefault();
+    playMusicItem(a.dataset.musicId, (a.querySelector('.t')||{}).textContent || '音乐', (a.querySelector('.s')||{}).textContent || '');
+    return;
+  }
+  // data-noapp：这条链接要落到**具体页面**（例如 /reader/read/484），
+  // 不能被"应用免登录改道"换成应用首页（landingOf(calibre) 一律回 '/'）。
+  if (a.hasAttribute('data-noapp')) return;
   const href = a.href || a.getAttribute('href') || '';
+  // 音乐卡：在 deck 内开播放视图，不跳 Emby（2026-11-05）
+  if (href === '/music' || href === location.origin + '/music'){
+    e.preventDefault();
+    openMusic('recent');
+    return;
+  }
   const svc = appOf(href);
   if (!svc) return;
   const V = (ME && ME.vault) || {};
@@ -1609,6 +1829,20 @@ document.addEventListener('click', async (e) => {
   openApp(href, target);
 });
 
+document.addEventListener("click", function(ev){
+  const t = ev.target.closest ? ev.target.closest("#mv-tabs .tab") : null;
+  if (t){ MUSIC_TAB = t.dataset.m; paintMusic(); return; }
+  const c = ev.target.closest ? ev.target.closest("#musicview a.nc[data-mid]") : null;
+  if (c){
+    ev.preventDefault();
+    const mid = c.getAttribute("data-mid");
+    const tt = (c.querySelector(".t")||{}).textContent || "音乐";
+    const ss = (c.querySelector(".s")||{}).textContent || "";
+    playMusicItem(mid, tt, ss);
+    return;
+  }
+  if (ev.target && ev.target.id === "mv-close") closeMusic();
+});
 async function renderUsers(){
   let us = [];
   try{ us = (await (await fetch('/api/users')).json()).users || []; }catch(e){ return; }
@@ -1628,7 +1862,7 @@ async function renderUsers(){
             <option value="">管理员缺省（自己看）</option>${opt(SU.emby || [], (u.bindings||{}).emby)}</select>
         </div>
         <div>
-          <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">有声书账号</div>
+          <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">ABS 账号</div>
           <select id="b-abs-${esc(u.id)}" style="width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
             <option value="">管理员缺省（自己看）</option>${opt(SU.abs || [], (u.bindings||{}).abs)}</select>
         </div>
@@ -1692,8 +1926,30 @@ async function logout(){
 }
 
 // 注册 SW：只给图标/manifest 兜底，页面永远走网络（decisions/0025）
-if ('serviceWorker' in navigator){
-  addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+// 2026-11-05：不再注册 service worker。
+// 历史上注册过的旧 SW 由 /sw.js 的「自毁版」负责卸载 + 清 cache。
+// 本页 HTML 和 API 都走网络，SW 只会让用户卡在旧页面。
+// 2026-11-05：主动注销所有历史 service worker 并清空 cache。
+// HTML 是 no-cache，所以用户一拿到新页面就会执行到这里 —— 从此永久摆脱旧 SW，
+// 不再需要手动清站点数据。
+if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+  var KEY = 'sw_purged_v3';
+  navigator.serviceWorker.getRegistrations().then(function (rs) {
+    if (!rs.length) return;
+    Promise.all(rs.map(function (r) { return r.unregister().catch(function(){}); }))
+      .then(function () {
+        return ('caches' in window) ? caches.keys().then(function (ks) {
+          return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+        }) : null;
+      })
+      .then(function () {
+        if (!sessionStorage.getItem(KEY)) {
+          sessionStorage.setItem(KEY, '1');
+          location.reload();       // 清干净后重载一次，拿到全新页面
+        }
+      })
+      .catch(function(){});
+  }).catch(function(){});
 }
 
 // ── 通知中心（decisions/0026）：页面开着才轮询，打开面板即已读 ──
@@ -1759,29 +2015,459 @@ loadNotifs();
 /* ── 「正在进行的」（decisions/0045）──────────────────────────── */
 const fmtSpd = (b) => b >= 1e6 ? `${(b/1e6).toFixed(1)} MB/s` : `${Math.round(b/1e3)} KB/s`;
 /* 镜头过滤（0045 勘误）：一行货不变，tab 只是滤镜。下载只归「全部」 */
-let NOW_ITEMS = [], NOW_TAB = '';
+let NOW_ITEMS = [], NOW_TAB = '', NOW_FROM_DECK = false;
+/* 泳道以后端 /api/now 的 lens 为准（2026-11-03）；
+   老数据没有 lens 时按来源兜底，别把条目弄丢 */
 const lensOf = x => (x.kind === 'download') ? '' :
-  (x.src === 'abs' ? 'book' : (x.kind === 'audio' ? 'music' : 'video'));
+  (x.lens || (x.src === 'abs' ? 'course' : (x.kind === 'audio' ? 'music' : 'video')));
+/* ── 音乐视图（2026-11-05）：点「音乐」卡在 deck 内打开，不跳 Emby。
+   数据来自 /api/music（本人 Emby token 取库），播放复用全局 AUD 单例，
+   所以切到别的视图声音不断。 ────────────────────────────────── */
+let MUSIC_TAB = "recent";
+let MUSIC_LIST_LOADING = false;
+async function loadMusicList(){
+  if (MUSIC_LIST_LOADING) return;
+  MUSIC_LIST_LOADING = true;
+  try{
+    const d = await (await fetch('/api/music?filter=recent', {cache:'no-store'})).json();
+    MUSIC_CACHE.recent = d;
+  }catch(e){}
+  MUSIC_LIST_LOADING = false;
+  nowTick();
+}
+let MUSIC_CACHE = { recent: null, albums: null };
+async function openMusic(tab){
+  MUSIC_TAB = tab || "recent";
+  const box = document.getElementById("musicview");
+  if (!box){ return; }
+  box.classList.add("on");
+  document.body.style.overflow = "hidden";
+  await paintMusic();
+}
+function closeMusic(){
+  const box = document.getElementById("musicview");
+  if (box) box.classList.remove("on");
+  document.body.style.overflow = "";
+}
+async function paintMusic(){
+  const body = document.getElementById("mv-body");
+  const head = document.getElementById("mv-tabs");
+  if (!body) return;
+  if (head){
+    head.innerHTML = ["recent","albums"].map(function(k){
+      return '<button class="tab' + (MUSIC_TAB===k?" on":"") + '" data-m="' + k + '">' +
+        (k==="recent" ? "最近播放" : "专辑") + '</button>';
+    }).join("");
+  }
+  let d = MUSIC_CACHE[MUSIC_TAB];
+  if (!d){
+    body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">加载中…</div>';
+    try{
+      const r = await fetch("/api/music?filter=" + MUSIC_TAB, {cache:"no-store"});
+      d = await r.json();
+      MUSIC_CACHE[MUSIC_TAB] = d;
+    }catch(e){ body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">取不到音乐库</div>'; return; }
+  }
+  const items = d.items || [];
+  if (!items.length){
+    body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">' + (d.error || "这一格是空的") + '</div>';
+    return;
+  }
+  body.innerHTML = items.map(function(it){
+    const img = it.image_url
+      ? '<img src="' + esc(it.image_url) + '" loading="lazy" onerror="this.style.display=\'none\';this.parentNode.querySelector(\'.fb\').style.display=\'block\'"><span class="fb" style="display:none">' + esc((it.title||"?")[0]||"?") + '</span>'
+      : '<span class="fb">' + esc((it.title||"?")[0]||"?") + '</span>';
+    const dur = it.dur ? fmtBarTime(it.dur) : "";
+    if (it.is_album){
+      return '<div class="nc" title="' + esc(it.title) + '"><div class="nc-a">' + img + '</div>' +
+        '<div class="nc-b"><div class="t">' + esc(it.title) + '</div>' +
+        '<div class="s">' + esc(it.sub||"") + (dur?(" · "+dur):"") + '</div></div></div>';
+    }
+    return '<a class="nc" href="javascript:void(0)" data-mid="' + esc(it.id) + '" title="' + esc(it.title) + '">' +
+      '<div class="nc-a">' + img + '<button class="rplay" title="播放">▶</button></div>' +
+      '<div class="nc-b"><div class="t">' + esc(it.title) + '</div>' +
+      '<div class="s">' + esc(it.sub||"") + (dur?(" · "+dur):"") + '</div></div></a>';
+  }).join("");
+}
+async function playMusicItem(mid, title, sub){
+  const it = { src: "emby", ref: mid, ep: "", title: title || "音乐", sub: sub || "" };
+  rbOpen(it.title, it.sub);
+  document.getElementById("rbs").textContent = "取播放信息…";
+  PB.tracks = [{ index: 1, dur: null, arr: 0, url: "" }];
+  PB.total = 0;
+  AUD.src = "/api/player/emby/" + encodeURIComponent(mid) + "/1";
+  PB.pend = 0;
+  AUD.load();
+  AUD.play().catch(function(){});
+  rbPaint();
+  try{ await loadItem(it, 0); }catch(e){}
+  // 2026-11-05：loadItem 成功后必须把曲名写回播放条，
+  // 否则 rbs 会一直停在「取播放信息…」（或空），用户以为没播。
+  const rb = document.getElementById("rbs");
+  if (rb) rb.textContent = it.sub ? (it.title + " · " + it.sub) : it.title;
+}
+function openSvcDrawer(){ return; }   // 2026-11-13 抽屉已移除
+function closeSvcDrawer(){ return; }   // 2026-11-13 抽屉已移除
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSvcDrawer(); });
+// ── 服务与工具区块（2026-11-05）────────────────────────────
+// 2026-11-05：首页「外网」独立分组。数据来自 /api/bookmarks（10 条默认 + 私有），
+// 按 visibility.ext 过滤：null=全显示；数组=只显示数组内 id（bookmarks 的 id 带 builtin: 前缀）。
+// 2026-11-11：已发布页面（/pub/<slug>/）的首页入口。
+// 只给管理员看——这些是个人内容，别让成员在首页点到。
+// 2026-11-13：团队动态（仅 admin）。读 /api/team-feed。
+async function paintFeed(){
+  const wrap = document.getElementById('feedblock');
+  const box  = document.getElementById('feedbody');
+  const note = document.getElementById('feed-note');
+  if (!wrap || !box) return;
+  if (!ME || ME.role !== 'admin'){ wrap.hidden = true; return; }
+  let d = null;
+  try{
+    const r = await fetch('/api/team-feed', {cache:'no-store'});
+    if (!r.ok){ wrap.hidden = true; return; }
+    d = await r.json();
+  }catch(e){ wrap.hidden = true; return; }
+  const dec = (d && d.decisions) || [];
+  const cur = (d && d.current) || {};
+  const todos = cur.todo || [];
+  if (!dec.length && !cur.doing && !cur.blocked && !todos.length){ wrap.hidden = true; return; }
+  wrap.hidden = false;
+  if (note) note.textContent = dec.length + ' 条决策 · 来自 team/';
+
+  const row = (left, body, dim) =>
+    '<div style="display:flex;gap:10px;padding:7px 11px;border-bottom:1px solid var(--line);font-size:12.5px;line-height:1.55">'
+    + '<span style="flex:none;color:var(--tx3);font-size:11.5px;min-width:56px">' + esc(left) + '</span>'
+    + '<span style="flex:1;min-width:0;color:' + (dim ? 'var(--tx3)' : 'var(--tx)') + '">' + body + '</span></div>';
+
+  let h = '<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel)">';
+  if (cur.doing) h += row('在做', esc(cur.doing), false);
+  if (cur.blocked) h += row('阻塞', '<span style="color:var(--warn)">' + esc(cur.blocked) + '</span>', false);
+  dec.forEach(x => {
+    const who = x.who ? '<span style="color:var(--tx3);font-size:11px;margin-left:6px">' + esc(x.who) + '</span>' : '';
+    h += row(x.date || '', esc(x.title || '') + who, false);
+  });
+  h += '</div>';
+
+  h += '<div style="margin-top:8px;display:flex;gap:10px;align-items:center;font-size:11.5px;color:var(--tx3)">'
+     + '<span>来源：decisions.md（最近 5 条）+ current.md</span>'
+     + '</div>';
+
+  box.innerHTML = h;
+}
+
+async function paintPubBlock(){
+  const wrap = document.getElementById('pubblock');
+  const box  = document.getElementById('pubbody');
+  const note = document.getElementById('pub-note');
+  if (!wrap || !box) return;
+  if (!ME || ME.role !== 'admin'){ wrap.hidden = true; return; }
+  let list = [], trash = [];
+  try{
+    const [r1, r2] = await Promise.all([
+      fetch('/api/pages', {cache:'no-store'}),
+      fetch('/api/pages-trash', {cache:'no-store'}).catch(()=>null),
+    ]);
+    if (r1.ok){ const d = await r1.json(); list = d.pages || []; }
+    if (r2 && r2.ok){ const d = await r2.json(); trash = d.items || []; }
+  }catch(e){ wrap.hidden = true; return; }
+  if (!list.length && !trash.length){ wrap.hidden = true; return; }
+  wrap.hidden = false;
+  if (note) note.textContent = list.length + ' 个 · 点开新标签';
+
+  // ── 卡片（右上角带删除按钮）──
+  let h = list.map(pg => {
+    const slug = pg.slug || '';
+    const title = pg.title || slug;
+    const mono = (title || '?').slice(0, 1);
+    const isHealth = slug.indexOf('health') === 0;
+    const col = isHealth ? '#2f7d5d' : '#64748b';
+    return `<div style="position:relative">`
+      + `<a href="/pub/${esc(slug)}/" target="_blank" rel="noopener"`
+      + ` style="display:flex;align-items:center;gap:8px;padding:6px 26px 6px 9px;border:1px solid var(--line);`
+      + `border-radius:7px;background:var(--panel);text-decoration:none;overflow:hidden;min-height:46px">`
+      + `<span style="flex:none;width:26px;height:26px;border-radius:6px;background:${esc(col)};`
+      + `color:#fff;display:grid;place-items:center;font-size:12px;font-weight:600">${esc(mono)}</span>`
+      + `<span style="flex:1;min-width:0">`
+      + `<span style="display:block;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title)}</span>`
+      + `<span style="display:block;font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">/pub/${esc(slug)}/</span>`
+      + `</span></a>`
+      + `<button onclick="delPage('${esc(slug)}','${esc(title).replace(/'/g,"&#39;")}')" title="删除这一页"`
+      + ` style="position:absolute;top:50%;right:2px;transform:translateY(-50%);width:24px;height:24px;`
+      + `border:none;background:transparent;color:var(--tx3);font-size:16px;line-height:1;cursor:pointer;`
+      + `border-radius:6px;display:grid;place-items:center;padding:0">×</button></div>`;
+  }).join('');
+
+  // ── 回收站入口（有东西才显示）──
+  if (trash.length){
+    h += `<button onclick="showTrash()" style="display:flex;align-items:center;gap:8px;padding:6px 9px;`
+      + `border:1px dashed var(--line2);border-radius:7px;background:transparent;color:var(--tx3);`
+      + `font:inherit;font-size:12px;cursor:pointer;min-height:40px;text-align:left">`
+      + `<span style="flex:1">回收站（${trash.length}）</span><span style="font-size:15px">↩</span></button>`;
+  }
+  box.innerHTML = h;
+}
+
+// 2026-11-12：删除一个页面（二次确认 → DELETE → 重绘）
+async function delPage(slug, title){
+  if (!confirm('删除「' + title + '」？\n\n/pub/' + slug + '/\n\n删除后不可恢复（会进回收站，可找回）。')) return;
+  try{
+    const r = await fetch('/api/pages/' + encodeURIComponent(slug), {method:'DELETE'});
+    const d = await r.json().catch(()=>({}));
+    if (r.ok && d.ok){
+      alert('已删除「' + title + '」\n可在回收站恢复');
+      paintPubBlock();
+    } else {
+      alert('删除失败：' + (d.error || r.status));
+    }
+  }catch(e){ alert('删除出错：' + e.message); }
+}
+
+// 2026-11-12：回收站列表 + 恢复
+async function showTrash(){
+  let items = [];
+  try{
+    const r = await fetch('/api/pages-trash', {cache:'no-store'});
+    const d = await r.json();
+    items = d.items || [];
+  }catch(e){ alert('读取回收站失败'); return; }
+  if (!items.length){ alert('回收站是空的'); return; }
+  const lines = items.map((x, i) => (i+1) + '. ' + (x.title || x.trashed) + '\n   ' + x.trashed).join('\n');
+  const pick = prompt('回收站（' + items.length + ' 项）\n\n' + lines + '\n\n输入要恢复的序号：');
+  if (!pick) return;
+  const idx = parseInt(pick, 10);
+  if (!idx || idx < 1 || idx > items.length){ alert('序号不对'); return; }
+  const target = items[idx-1];
+  try{
+    const r = await fetch('/api/pages-trash/' + encodeURIComponent(target.trashed) + '/restore', {method:'POST'});
+    const d = await r.json().catch(()=>({}));
+    if (r.ok && d.ok){ alert('已恢复 /pub/' + d.slug + '/'); paintPubBlock(); }
+    else alert('恢复失败：' + (d.error || r.status));
+  }catch(e){ alert('恢复出错：' + e.message); }
+}
+
+async function paintExtBlock(){
+  const box = document.getElementById('extbody');
+  const wrap = document.getElementById('extblock');
+  const note = document.getElementById('ext-note');
+  if (!box || !wrap) return;
+  let list = [];
+  try{ list = await loadBookmarks(); }catch(e){ list = []; }
+  const allow = (window.VIS && window.VIS.ext !== undefined) ? window.VIS.ext : null;
+  const bare = x => String((x && x.id) || '').replace(/^builtin:/, '');
+  const shown = (allow == null) ? list : list.filter(x => allow.includes(bare(x)));
+  if (!shown.length){ wrap.hidden = true; return; }
+  wrap.hidden = false;
+  if (note) note.textContent = shown.length + ' 项 · 点开新标签';
+  box.innerHTML = shown.map(b => {
+    const mono = (b.mono || (b.name || '?').slice(0, 2)).slice(0, 2);
+    const col = b.color || '#64748b';
+    const host = String(b.url || '').replace(/^https?:\/\//, '').split('/')[0];
+    return `<a href="${esc(b.url)}" target="_blank" rel="noopener"
+      style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);text-decoration:none;overflow:hidden;min-height:46px">
+      <span style="flex:none;width:26px;height:26px;border-radius:6px;background:${esc(col)};color:#fff;display:grid;place-items:center;font-size:11px;font-weight:600">${esc(mono)}</span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.name || '')}</span>
+        <span style="display:block;font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(host)}</span>
+      </span></a>`;
+  }).join('');
+}
+
+async function loadSvcBlock(){
+  const body = document.getElementById("svcbody");
+  const note = document.getElementById("svc-note");
+  if (!body) return;
+  try{
+    const d = await (await fetch("/api/services", {cache:"no-store"})).json();
+    // 2026-11-05：外网经 #extblock 单独渲染，服务区这里必须排除，否则同一组出现两遍
+    // 2026-11-05：外网走独立 #extblock；「媒体」组和上面「正在进行」的 5 个 tab
+    // 是同一批内容入口（看书/听课/播客/视频/音乐），重复 —— 服务区不再渲染媒体组。
+    // 想直接进 Emby/书库：tab 的空态里有「去书架/去听课/去播客/去 Emby/去听歌」。
+    const all = (d.services || []).filter(x => {
+      const g = x.group || "";
+      return g !== "外网" && g !== "媒体";
+    });
+    const ORDER = ["下载","AI","工具","系统"];
+    const byG = {};
+    all.forEach(x => { const g = x.group || "其他"; (byG[g] = byG[g] || []).push(x); });
+    const gs = Object.keys(byG).sort((a,b) => {
+      const ia = ORDER.indexOf(a), ib = ORDER.indexOf(b);
+      return (ia<0?99:ia) - (ib<0?99:ib);
+    });
+    let html = "";
+    for (const g of gs){
+      const items = byG[g];
+      if (!items.length) continue;
+      html += `<div style="margin:14px 0 6px;font-size:11px;letter-spacing:.08em;color:var(--tx3);text-transform:uppercase">${esc(g)} · ${items.length}</div>`;
+      html += `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">`;
+      for (const x of items){
+        const u = x.url || "#";
+        // 2026-11-05 用户要求：恢复带图标的样子——左侧 mono 单字方块 + color 底色，
+        // 右侧名称 + 一行 desc。没有 mono/color 的用名称首字 + 中性色兜底。
+        const mono = (x.mono || String(x.name||x.id||"?").slice(0,1)).slice(0,2);
+        const col  = x.color || "var(--tx3)";
+        html += `<a href="${esc(u)}" target="_blank" rel="noopener"
+          style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);text-decoration:none;overflow:hidden;min-height:46px">
+          <span style="flex:none;width:26px;height:26px;border-radius:6px;background:${esc(col)};color:#fff;display:grid;place-items:center;font-size:11px;font-weight:600;line-height:1">${esc(mono)}</span>
+          <span style="flex:1;min-width:0">
+            <span style="display:block;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.name||x.id)}</span>
+            <span style="display:block;font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc((x.desc||"").slice(0,16))}</span>
+          </span>
+        </a>`;
+      }
+      html += `</div>`;
+    }
+    // 2026-11-05：管理员的「系统」组里补一张「用户管理」卡（走 deck 内部路由，不开新标签）
+    if ((typeof ME !== 'undefined' && ME && ME.role === 'admin') || (window.ME && window.ME.role === 'admin')){
+      const sysIdx = html.indexOf("系统 · ");
+      const cardHtml = `<a href="/admin/users"
+        style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);text-decoration:none;overflow:hidden;min-height:46px">
+        <span style="flex:none;width:26px;height:26px;border-radius:6px;background:#7c3aed;color:#fff;display:grid;place-items:center;font-size:11px;font-weight:600;line-height:1">管</span>
+        <span style="flex:1;min-width:0">
+          <span style="display:block;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">用户管理</span>
+          <span style="display:block;font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">账号与可见内容</span>
+        </span></a>`;
+      if (sysIdx >= 0){
+        const close = html.indexOf("</div>", sysIdx);
+        html = html.slice(0, close) + cardHtml + html.slice(close);
+      } else {
+        html += `<div style="margin:14px 0 6px;font-size:11px;letter-spacing:.08em;color:var(--tx3)">系统 · 1</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">${cardHtml}</div>`;
+      }
+    }
+    // 2026-11-05：媒体组已移除。若此人剩下的服务一个都没有（比如只有内容入口的成员），
+    // 整块「服务与工具」直接隐藏，别留空区块。
+    const wrap = document.getElementById("svcblock") || body.closest(".blk") || body;
+    if (!all.length) {
+      if (wrap) wrap.hidden = true;
+      body.innerHTML = "";
+      if (note) note.textContent = "";
+      return;
+    }
+    if (wrap) wrap.hidden = false;
+    body.innerHTML = html || "";
+    note.textContent = all.length + " 项 · 点开即用";
+    // 2026-11-05：本人的外网链接单独成组（只有自己看得到）
+    try{
+      const dk = await (await fetch("/api/deck", {cache:"no-store"})).json();
+      const mine = dk.my_links || [];
+      if (mine.length){
+        let extra = `<div style="margin:14px 0 6px;font-size:11px;letter-spacing:.08em;color:var(--tx3)">我的链接 · ${mine.length}</div>`;
+        extra += `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">`;
+        for (const L of mine){
+          extra += `<a href="${esc(L.url)}" target="_blank" rel="noopener"
+            style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);text-decoration:none;overflow:hidden;min-height:46px">
+            <span style="flex:none;width:26px;height:26px;border-radius:6px;background:#0ea5e9;color:#fff;display:grid;place-items:center;font-size:11px;font-weight:600">链</span>
+            <span style="flex:1;min-width:0">
+              <span style="display:block;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(L.name||"")}</span>
+              <span style="display:block;font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(String(L.url||"").replace(/^https?:\/\//,"").slice(0,24))}</span>
+            </span></a>`;
+        }
+        extra += `</div>`;
+        body.innerHTML += extra;
+      }
+    }catch(e){}
+  }catch(e){
+    if (note) note.textContent = "取不到服务清单";
+  }
+}
+// 首屏渲染完再拉，别抢「正在进行」的时间
+function scheduleSvcBlock(){
+  const run = () => { loadSvcBlock(); };
+  if (window.requestIdleCallback) requestIdleCallback(run, {timeout: 2000});
+  else setTimeout(run, 900);
+}
+window.svcAnchor = function(){
+  const el = document.getElementById("svcblock");
+  if (el) el.scrollIntoView({behavior:"smooth", block:"start"});
+};
+
 function nowTick(){
   document.querySelectorAll('#nowtabs .tab').forEach(el =>
     el.classList.toggle('on', el.dataset.t === NOW_TAB));
   const box = document.getElementById('nowbar');
-  const items = NOW_ITEMS.filter(x => !NOW_TAB || lensOf(x) === NOW_TAB);
-  const tint = NOW_TAB ? (NOW_ITEMS.filter(x => lensOf(x) === NOW_TAB).length) : NOW_ITEMS.length;
+  // 2026-11-05 用户澄清：「正在进行」= 有记录的（在途），不是全库。
+  // 全库那条路（LIB_ITEMS / loadLibrary）保留代码但不启用。
+  // 2026-11-05 配额调整（用户要求）：
+  //   · 「全部」只留最近 3 条（不再按 2+3+3+3+1 拼成 12 条）
+  //   · 「音乐」不再是 1 条，改为最近播放列表（走 /api/music，脱离 LANE_CAPS）
+  const FULL = false;
+  const isMusicTab = (NOW_TAB === 'music');
+  let items;
+  if (isMusicTab){
+    // 2026-11-05：/api/music 返回的是 {id,...}，播放器要的是 {src,ref}，这里做映射，
+    // 否则 .rplay 拿不到 id，点了只会退化成「最近在听」。
+    items = ((MUSIC_CACHE.recent && MUSIC_CACHE.recent.items) || []).map(x => ({
+      kind: 'audio', src: 'emby', ref: x.id, ep: '',
+      title: x.title, sub: x.sub, pos: 0, dur: x.dur || 0,
+      image_url: x.image_url, tag: '音乐', lens: 'music', deep_link: ''
+    }));
+  } else if (!NOW_TAB){
+    // 「全部」：只从 看书/听课/播客/视频 四类里取，音乐有自己的栏，不占位置（2026-11-05 用户要求）。
+    // 按最近播放时间倒序取前 3。
+    items = NOW_ITEMS.filter(x => lensOf(x) !== 'music')
+      .sort((a,b) => (Number(b.last||0)) - (Number(a.last||0)))
+      .slice(0, 3);
+  } else {
+    items = NOW_ITEMS.filter(x => lensOf(x) === NOW_TAB);
+  }
+  const tint = isMusicTab
+    ? ((MUSIC_CACHE.recent && MUSIC_CACHE.recent.items || []).length)
+    : (!NOW_TAB ? items.length : NOW_ITEMS.filter(x => lensOf(x) === NOW_TAB).length);
   document.getElementById('now-note').textContent =
-    tint ? `${tint} 件挂起的事` : '这一格还空着——用嘴开始';
-  if (tint === 0 && NOW_TAB){   // 空镜头给一句「怎么开始」：全是指向已有问法的字面
-    const seed = {video: '搜一下 黑客帝国', music: '听点周杰伦', book: '继续上次的'}[NOW_TAB];
-    box.innerHTML = `<div class="chips" style="border:none;margin:4px 0 0;padding:2px">
-      <span class="chip on" onclick="doAsk('${seed}')">问一句开始：${seed}</span></div>`;
+    isMusicTab ? (tint ? `最近播放 ${tint} 首` : '还没有播放记录')
+    : (!NOW_TAB ? (tint ? `最近 ${tint} 件` : '这一格还空着——用嘴开始')
+    : (tint ? `${tint} 件挂起的事` : '这一格还空着——用嘴开始'));
+  if (isMusicTab && !items.length){
+    document.getElementById('nowbar').innerHTML = '<div style="color:var(--tx3);padding:8px 2px">取不到播放记录…</div>';
+    loadMusicList();
+  }
+  if (tint === 0 && NOW_TAB && !FULL){
+    // 每一格都自解释：写清「确实没有」并给一个出口，别留白板（2026-11-03）
+    const EMPTY = {
+      book:    ['暂时没有在读的书',   'https://book.tinyseven.cc:7777/reader/library', '去书架'],
+      course:  ['暂时没有在听的课',   'https://audiobook.tinyseven.cc:7777/ting/',       '去听课'],
+      podcast: ['暂时没有在听的播客', 'https://audiobook.tinyseven.cc:7777/pod/',        '去播客'],
+      video:   ['没有看到一半的片子', 'https://emby.tinyseven.cc:7777/web/index.html#!/movies', '去 Emby'],
+      music:   ['没有在听的音乐',     '/music', '去听歌'],
+    };
+    const e = EMPTY[NOW_TAB] || ['这一格还空着', '#', '看看'];
+    box.innerHTML = '<div style="color:var(--tx3);font-size:12.5px;padding:6px 2px">'
+      + e[0] + ' · <a href="' + e[1] + '" target="_blank" rel="noopener">' + e[2] + '</a></div>';
     return;
   }
+  if (isMusicTab){
+    // 2026-11-05 用户要求：音乐栏就是播放列表，别用大卡片占地方。
+    // 一行一首，行高 46px：左歌名（单行省略）+ 次行艺人·专辑（11px 灰）+ 右时长。
+    box.style.display = 'block';
+    box.innerHTML = items.map((x, i) => {
+      const on = (PB.src === 'emby' && String(PB.ref) === String(x.ref)) ? ' background:var(--panel2);' : '';
+      const d = x.dur ? fmtBarTime(x.dur) : '';
+      // 2026-11-05：事件委托在重绘后失效（第一次能播、之后点不动），
+      // 改成模板内直接 onclick —— 每次重绘天然重绑。
+      const _t = esc(x.title || '').replace(/"/g, '&quot;');
+      return `<div class=\"mrow\" data-src=\"${esc(x.src)}\" data-ref=\"${esc(x.ref)}\"
+        onclick=\"playMusicItem(this.dataset.ref, this.dataset.title || '音乐', '')\"
+        data-title=\"${_t}\"
+        style=\"display:flex;align-items:center;gap:10px;height:46px;padding:0 8px;border-bottom:1px solid var(--line);cursor:pointer;${on}\">
+        <span style=\"width:18px;color:var(--tx3);font-size:11px;text-align:right;flex:none\">${i+1}</span>
+        <span style=\"flex:1;min-width:0\">
+          <span style=\"display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">${esc(x.title||'')}</span>
+          <span style=\"display:block;font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis\">${esc(x.sub||'')}</span>
+        </span>
+        <span style=\"color:var(--tx3);font-size:11px;flex:none\">${d}</span>
+      </div>`;
+    }).join('') || '<div style=\"color:var(--tx3);padding:8px 2px\">这一格还空着</div>';
+    return;
+  }
+  box.style.display = '';
   box.innerHTML = items.map((x) => {
+    const isBook = x.unit === 'percent';
     const pctw = x.kind === 'download'
       ? Math.round((x.pos || 0) * 100)
+      : isBook ? Math.round(Math.min(100, x.pos || 0))
       : (x.dur > 0 ? Math.round(Math.min(100, (x.pos || 0) / x.dur * 100)) : 0);
     const where = x.kind === 'download'
       ? `${pctw}% · ${fmtSpd(x.dl_speed || 0)}`
+      : isBook ? `读到 ${pctw}%`
       : (x.pos > 0 ? `听到/看到 ${fmtBarTime(x.pos)}` : '从头');
     const img = x.image_url
       ? `<img src="${esc(x.image_url)}" loading="lazy" onerror="this.style.display='none';this.parentNode.querySelector('.fb').style.display='block'"><span class="fb" style="display:none">${esc((x.title || '?').slice(0, 2))}</span>`
@@ -1796,11 +2482,39 @@ function nowTick(){
       <div class="nc-b"><div class="t">${esc(x.title || '未命名')}</div>
         <div class="s">${esc(x.sub || '')}${x.sub && where ? ' · ' : ''}${esc(where)}</div></div>
     </a>`;
-  }).join('') || '<div style="color:var(--tx3);font-size:12.5px;padding:4px 2px">现在没有挂起的事——问一句，或点歌听点什么。</div>';
+  }).join('') + (FULL && (LIB_ITEMS[NOW_TAB] || []).length < (LIB_TOTAL[NOW_TAB] || 0)
+    ? `<div style="padding:10px 2px;text-align:center"><button class="btn" onclick="loadLibrary('${NOW_TAB}',true)" style="font-size:12px;padding:6px 16px">加载更多（${(LIB_ITEMS[NOW_TAB]||[]).length}/${LIB_TOTAL[NOW_TAB]||0}）</button></div>`
+    : '') || '<div style="color:var(--tx3);font-size:12.5px;padding:4px 2px">现在没有挂起的事——问一句，或点歌听点什么。</div>';
+}
+/* 听课/播客两栏要列**全库**（2026-11-05 用户要求：不止在途）。
+   单独放变量里，不混进 NOW_ITEMS —— 那会影响其它 tab 的计数与「简报」。 */
+let LIB_ITEMS = { course: [], podcast: [] };
+let LIB_TOTAL = { course: 0, podcast: 0 };
+let LIB_EP = { course: 0, podcast: 0 };
+let LIB_OFF = { course: 0, podcast: 0 };
+let LIB_LOADING = {};
+async function loadLibrary(lane, more){
+  if (LIB_LOADING[lane]) return;
+  if (!more && LIB_ITEMS[lane] && LIB_ITEMS[lane].length) return;
+  LIB_LOADING[lane] = true;
+  try{
+    const off = more ? (LIB_OFF[lane] || 0) : 0;
+    const r = await fetch(`/api/library?lane=${lane}&offset=${off}&limit=24`, {cache:"no-store"});
+    const d = await r.json();
+    const got = d.items || [];
+    LIB_ITEMS[lane] = more ? (LIB_ITEMS[lane] || []).concat(got) : got;
+    LIB_TOTAL[lane] = d.total || 0;
+    LIB_EP[lane] = d.ep_total || 0;
+    LIB_OFF[lane] = (LIB_ITEMS[lane] || []).length;
+  }catch(e){}
+  LIB_LOADING[lane] = false;
+  nowTick();
 }
 async function loadNow(){
+  if (NOW_FROM_DECK) return;   // /api/deck 已经给过同一份，别用另一次采集覆盖
   try{
     const d = await (await fetch('/api/now')).json();
+    if (NOW_FROM_DECK) return;
     NOW_ITEMS = d.items || [];
   }catch(e){}
   nowTick();
@@ -1810,6 +2524,25 @@ document.getElementById('nowtabs').addEventListener('click', (ev) => {
   if (!el) return;
   NOW_TAB = (NOW_TAB === el.dataset.t) ? '' : el.dataset.t;
   nowTick();
+  // 听课 / 播客：列全库（不止在途），点开时才拉，避免首屏拖慢
+  // 不拉全库：这一格只显示在途（配额由后端 LANE_CAPS 控制）
+  // 但「音乐」例外：走 /api/music 的最近播放列表（2026-11-05）
+  if (NOW_TAB === 'music' && !(MUSIC_CACHE.recent && MUSIC_CACHE.recent.items)) loadMusicList();
+  // 点「音乐」才把播放条摆出来：摆的是最近那**一条**音乐，只亮条不播，
+  // 出声要用户再点 ▶（浏览器也要求手势）。已经在播时不打扰（保留当前条）。
+  if (NOW_TAB === 'music' && !AUD.currentSrc && !PB.resumeShown){
+    const m = NOW_ITEMS.find(x => lensOf(x) === 'music');
+    if (m){
+      PB.resume = { src: m.src, ref: m.ref, ep: m.ep || '', title: m.title || '', sub: m.sub || '' };
+      PB.resumePos = m.pos || 0;
+      PB.resumeDur = m.dur || 0;
+      rbOpen(m.title || '最近在听', m.sub || '');
+      document.getElementById('rbs').textContent =
+        (m.pos > 0 ? `最近在听 ${fmtBarTime(m.pos)}` : '最近在听') + ' · 点 ▶ 接着播';
+      if (m.dur) document.getElementById('rb-total').textContent = fmtBarTime(m.dur);
+      PB.resumeShown = true;
+    }
+  }
 });
 
 /* ── 往返的下一步（decisions/0045）：回答长出建议，点一下就是下一问 ── */
@@ -2050,7 +2783,7 @@ function paintQueue(){
     <div class="qi ${n === PB.qi ? 'now' : ''}" data-i="${n}">
       <span class="qq">${n + 1}</span>
       <span class="qt">${n === PB.qi ? '❚❚ ' : ''}${esc(it.title || it.ref)}</span>
-      <span class="qs">${it.src === 'abs' ? '有声书' : '音乐'}</span>
+      <span class="qs">${it.src === 'abs' ? '听课' : '音乐'}</span>
     </div>`).join('');
 }
 function toggleQueue(){
@@ -2195,12 +2928,11 @@ async function loadResume(){
     const d = await (await fetch('/api/player/resume')).json();
     const x = d.item;
     if (!(x && x.pos > 0 && x.ref)) return;
+    // 只记账，不摆条（2026-11-03 用户要求）：冷启动首页底部不能有播放条，
+    // 也不因为有过音乐历史就冒出来。位置留着，用户点了「音乐」tab 或某条时才露头。
     PB.resume = { src: x.src, ref: x.ref, ep: x.ep || '', title: x.title || '', sub: x.sub || '' };
     PB.resumePos = x.pos || 0;
-    rbOpen(x.title || '继续上次的播放', x.sub || '');
-    document.getElementById('rbs').textContent =
-      `上次听到 ${fmtBarTime(x.pos)} · 点 ▶ 接着播`;
-    if (x.dur) document.getElementById('rb-total').textContent = fmtBarTime(x.dur);
+    PB.resumeDur = x.dur || 0;
   }catch(e){}
 }
 loadResume();
@@ -2220,5 +2952,147 @@ rbSeek.addEventListener('change', () => {
 });
 </script>
 <div class="notif" id="notifPanel" hidden></div>
+
+<script>
+/* 我的阅读：deck 侧 /api/reading 反代 seven-reader，任何失败都降级成静态卡 */
+(function () {
+  var CARD = document.getElementById('rdcard');
+  if (!CARD) return;   // 概览卡已在 2026-11-03 撤掉，函数留着不报错
+  var MORE = document.getElementById('rdmore');
+  var NOTE = document.getElementById('rdnote');
+  if (!CARD) return;
+
+  var BOOK = (location.hostname.indexOf('tinyseven.cc') >= 0)
+    ? 'https://book.tinyseven.cc:7777'
+    : (location.protocol + '//' + location.hostname + ':8398');
+
+  function ago(ts) {
+    if (!ts) return '未读';
+    var d = Math.floor(Date.now() / 1000) - ts;
+    if (d < 60) return '刚刚';
+    if (d < 3600) return Math.floor(d / 60) + ' 分钟前';
+    if (d < 86400) return Math.floor(d / 3600) + ' 小时前';
+    if (d < 86400 * 30) return Math.floor(d / 86400) + ' 天前';
+    return new Date(ts * 1000).toLocaleDateString();
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function item(b) {
+    var pct = Math.max(0, Math.min(100, b.percent || 0));
+    return '<a class="rd-item" data-noapp="1" href="' + BOOK + b.url + '" target="_blank" rel="noopener">' +
+      '<img loading="lazy" src="' + BOOK + b.cover + '" alt="">' +
+      '<div class="rd-i"><div class="rd-t">' + esc(b.title) + '</div>' +
+      '<div class="rd-bar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="rd-m">' + (b.status === 'finished' ? '已读完' : pct + '%') +
+      ' · ' + ago(b.updated_at) + '</div></div></a>';
+  }
+  function skeleton() {
+    CARD.innerHTML = '<div class="rd-sk"><span></span><span></span><span></span></div>';
+  }
+  function degraded(reason) {
+    CARD.innerHTML = '<div class="rd-empty">阅读器暂时连不上（' + esc(reason || '超时') +
+      '）。<a href="' + BOOK + '/reader/" target="_blank" rel="noopener">直接打开阅读器 →</a></div>';
+  }
+  function render(d) {
+    /* ME_KNOWN_GUARD：卡片结果不再决定登录按钮，身份只认 /api/me */
+    if (!d || d.ok === false) return degraded(d && d.reason);
+    if (!d.authenticated) {
+      var back = encodeURIComponent(location.href);
+      CARD.innerHTML = '<div class="rd-empty">登录后查看我的阅读 · ' +
+        '<a href="' + BOOK + '/reader/login?next=' + back + '">去登录 →</a>' +
+        '<div style="margin-top:7px;font-size:11.5px;color:var(--tx3)">' +
+        '没有书库账号？<a href="' + BOOK + '/reader/login" style="color:var(--acc);text-decoration:none">用本地账号登录阅读器</a></div>' +
+        '</div>';
+      return;
+    }
+    var c = d.counts || {};
+    MORE.href = BOOK + (d.library_url || '/reader/library');
+    NOTE.textContent = '在读 ' + (c.reading || 0) + ' · 读完 ' + (c.finished || 0) +
+      ' · 收藏 ' + (c.favorites || 0);
+    var recent = d.recent || [], favs = d.favorites || [];
+    var first = recent[0];
+    var html = '<div class="rd-top">' +
+      '<div class="rd-num"><b>' + (c.reading || 0) + '</b><span>在读</span></div>' +
+      '<div class="rd-num"><b>' + (c.finished || 0) + '</b><span>读完</span></div>' +
+      '<div class="rd-num"><b>' + (c.favorites || 0) + '</b><span>收藏</span></div>' +
+      (first ? '<a class="btn ok rd-go" data-noapp="1" href="' + BOOK + first.url + '" target="_blank" rel="noopener">继续阅读 · ' +
+        esc((first.title || '').slice(0, 14)) + '</a>' : '') +
+      '</div>';
+    html += recent.length ? '<div class="rd-list">' + recent.map(item).join('') + '</div>'
+      : '<div class="rd-empty">还没有在读的书 · <a href="' + BOOK + '/reader/library" target="_blank" rel="noopener">去书库挑一本 →</a></div>';
+    if (favs.length) {
+      html += '<div class="rd-fav">收藏：' + favs.map(function (b) {
+        return '<a data-noapp="1" href="' + BOOK + b.url + '" target="_blank" rel="noopener">' + esc(b.title) + '</a>';
+      }).join('、') + '</div>';
+    }
+    CARD.innerHTML = html;
+  }
+
+  skeleton();
+  var ctl = window.AbortController ? new AbortController() : null;
+  var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);
+  fetch('/api/reading', { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { clearTimeout(timer); render(d); })
+    .catch(function (e) { clearTimeout(timer); degraded(e && e.name === 'AbortError' ? '超时' : '错误'); });
+})();
+// ── 模块可见性（2026-11-05，decisions/0076）─────────────────────────
+// 管理员在 /admin/users 关掉的模块，这里**整块从 DOM 移除**（不是 CSS 隐藏）。
+// 键：now(正在进行) services(服务与工具) music(音乐播放器/tab) ask(AI问一句) brief(简报)
+function applyModules(mods){
+  if (!Array.isArray(mods)) return;            // 拿不到就不动，别把页面弄空
+  const has = m => mods.indexOf(m) >= 0;
+  const kill = id => { const el = document.getElementById(id); if (el && el.parentNode) el.parentNode.removeChild(el); };
+  if (!has('now'))     kill('mod-now');
+  if (!has('services')) kill('svcblock');
+  if (!has('ask'))     kill('mod-ask');
+  if (!has('brief'))   kill('mod-brief');
+  if (!has('music')){
+    kill('musicview');
+    const mt = document.querySelector('#nowtabs .tab[data-t="music"]');
+    if (mt && mt.parentNode) mt.parentNode.removeChild(mt);   // 去掉音乐 tab
+    const chip = [...document.querySelectorAll('.chip')].find(c => /听首歌/.test(c.textContent||''));
+    if (chip && chip.parentNode) chip.parentNode.removeChild(chip);
+  }
+}
+// 从 /api/deck 拿 visibility（该接口已带这个字段），拿到就应用；失败不影响页面
+fetch('/api/deck', {cache:'no-store'}).then(r => r.ok ? r.json() : null).then(d => {
+  if (d && d.visibility){
+    window.VIS = d.visibility;                                  // 供外网收藏过滤用
+    if (d.visibility.modules) applyModules(d.visibility.modules);
+  }
+}).catch(()=>{});
+
+// 首屏之后再拉服务清单（2026-11-05）：别抢「正在进行」的首屏时间
+setTimeout(function(){ try{ scheduleSvcBlock(); }catch(e){} }, 300);
+try{ armHealthFallback(); paintHealth([]); }catch(e){}
+setTimeout(function(){ try{ paintExtBlock(); }catch(e){} }, 600);
+setTimeout(function(){ try{ paintFeed(); }catch(e){} }, 650);
+setTimeout(function(){ try{ paintPubBlock(); }catch(e){} }, 700);   // 页头状态胶囊：独立跑 + 3s 兜底
+</script>
+<div id="ver" style="text-align:center;font-size:10.5px;color:var(--tx3);padding:16px 0 10px;cursor:pointer;user-select:none"></div>
+<script>
+// 2026-11-05：页脚版本号。用户报"我看到 vXXXX"就能判断是不是旧页面。
+(function(){
+  var el = document.getElementById('ver');
+  if (!el) return;
+  fetch('/api/version', {cache:'no-store'})
+    .then(function(r){ return r.ok ? r.json() : {}; })
+    .then(function(d){
+      if (!d || !d.hash) return;
+      el.textContent = 'v' + d.hash + ' · ' + d.built;
+      el.dataset.info = 'HTML v' + d.hash + '\\n构建 ' + d.built + '\\n大小 ' + d.size + ' 字节\\n容器已运行 ' + d.uptime;
+    })
+    .catch(function(){});
+  el.addEventListener('click', function(){
+    var t = el.dataset.info || '版本信息加载中…';
+    try { navigator.clipboard.writeText(t); } catch(e) {}
+    alert(t + '\\n\\n（已尝试复制到剪贴板）');
+  });
+})();
+</script>
 </body>
 </html>

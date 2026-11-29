@@ -118,6 +118,12 @@
 | 手机上的服务与外网收藏一行三个（竖排小格） | `spec/decisions/0062-*.md` |
 | Kavita 读书入表（卡片+免登录+extra 用户包+8410 前置） | `spec/decisions/0063-*.md` |
 | Readest 自建上位（无登录直达、/fonts 字体透传、Kavita 当日下线） | `spec/decisions/0064-*.md` |
+| Readest 完整栈（自建账号/云同步，单域名接 kong+MinIO） | `spec/decisions/0065-*.md` |
+| Readest 瘦身（拆 supabase，同步走 DSM WebDAV 同域 /dav） | `spec/decisions/0066-*.md` |
+| Readest 一键配置页 /setup（同源写 OPFS settings.json，密码不落服务端） | `spec/decisions/0067-*.md` |
+| Calibre 关联（OPDS 同源 /opds + 预置目录条目、gzip；含「点开即读」为何做不到） | `spec/decisions/0068-*.md` |
+| Calibre 换 Foliate 引擎：`/folio/` 阅读页 + sub_filter 注入按钮（MIT 引擎，同源取书） | `spec/decisions/0069-*.md` |
+| 划线与批注存 NAS（`.data/annotations.json` + Calibre 会话鉴权的 `/folio-api/`；为什么不写 Calibre 库） | `spec/decisions/0070-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
 | 当前该做什么 | `spec/requirements.md` |

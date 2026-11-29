@@ -2,8 +2,12 @@
 
 为什么要有票据：helper 页（/deck-go）要跑在**应用自己的域名**上才能写
 那个域的 localStorage，而 deck 的登录 cookie 只属于 deck 的域——带不过去。
-在链接里放一枚短票据代替：HMAC 签名 + 30 秒过期 + 只能用一次，
-泄露出去别人也来不及用（还有：五行连猜猜不中签名）。
+在链接里放一枚短票据代替：HMAC 签名 + 30 秒过期。
+
+⚠️ 2026-11-01 起**不再是「用一次就废」**：手机浏览器（夸克等）会对同一 URL
+做预取/重试/中继页二次请求，一次性票据会被预取那一次悄悄消耗掉，导致真正
+导航时报「票据已经用过一次了」而白屏。现在改为**幂等**：同一 jti 在
+REUSE_WINDOW（60 秒）内重复请求一律放行，签名/过期/域名/用户绑定照旧校验。
 
 票据内容不含任何应用 token——token 在 deck-go 验票之后才查库解密。
 """
@@ -34,10 +38,12 @@ def _defaults() -> dict[str, str]:
 
 
 TTL = 30.0
+#: 同一张票在这个窗口内可以重复使用（预取 / 重试 / 刷新 / 中继页都算）
+REUSE_WINDOW = 60.0
 _MAX_THEN = 240
 
-# 单次使用记录：(jti, 过期时间)。进程内存即可——重启清空，票据本来就活不过 30 秒。
-_used: list[tuple[str, float]] = []
+#: jti -> 允许重复使用到什么时候。进程内存即可——重启清空，票本来就活不过 30 秒。
+_seen: dict[str, float] = {}
 
 
 def _key() -> bytes:
@@ -99,8 +105,9 @@ def _host_only(host: str | None) -> str:
 
 def _prune() -> None:
     now = time.time()
-    while _used and _used[0][1] < now - 1:
-        _used.pop(0)
+    for k, until in list(_seen.items()):
+        if until < now:
+            _seen.pop(k, None)
 
 
 def consume(ticket: str, svc: str | None = None, host: str | None = None) -> dict[str, Any]:
@@ -126,7 +133,7 @@ def consume(ticket: str, svc: str | None = None, host: str | None = None) -> dic
         raise ValueError("票据过期了，回首页再点一次")
     jti = str(payload["jti"])
     _prune()
-    if any(j == jti for j, _ in _used):
-        raise ValueError("票据已经用过一次了（刷新页面会碰到这个）")
-    _used.append((jti, float(payload["exp"])))
+    # 幂等：预取/重试/刷新拿到的是同一张票，窗口内直接放行（不再抛错）
+    if jti not in _seen:
+        _seen[jti] = time.time() + REUSE_WINDOW
     return payload

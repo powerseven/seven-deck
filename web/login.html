@@ -93,6 +93,23 @@ input:focus{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 
 <script>
 let FIRST_RUN = false;
+/* 登录后回到原来要去的页面（decisions/0075）：只认站内绝对路径 */
+const NEXT = (() => {
+  const n = new URLSearchParams(location.search).get('next') || '';
+  return n.startsWith('/') && !n.startsWith('//') ? n : '/';
+})();
+/* 2026-11-03：支持 ?next= —— 门户的「通过主页登录」按钮会带回来。
+   只放行本域与 *.tinyseven.cc，避免变成开放重定向（被拿去当跳板）。 */
+const NEXT = (() => {
+  const raw = new URLSearchParams(location.search).get('next') || '';
+  if (!raw) return '/';
+  try{
+    const u = new URL(raw, location.origin);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '/';
+    if (u.hostname === location.hostname || u.hostname.endsWith('.tinyseven.cc')) return u.href;
+  }catch(e){}
+  return '/';
+})();
 const $ = id => document.getElementById(id);
 
 const fail = msg => { const e = $('err'); e.textContent = msg; e.classList.add('on'); };
@@ -100,7 +117,7 @@ const fail = msg => { const e = $('err'); e.textContent = msg; e.classList.add('
 (async function boot(){
   try{
     const me = await fetch('/api/me');
-    if (me.ok) { location.href = '/'; return; }
+    if (me.ok) { location.href = NEXT; return; }
     await paintSaved();
     const st = await (await fetch('/api/bootstrap-status')).json();
     FIRST_RUN = !st.has_users;
@@ -129,7 +146,7 @@ async function paintSaved(){
 async function pickUser(id){
   try{
     const r = await fetch('/api/switch', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id})});
-    if (r.ok) { location.href = '/'; return; }
+    if (r.ok) { location.href = NEXT; return; }
     fail('这个人不能直接切，输密码登录吧');
   }catch(e){ fail('连不上服务端'); }
 }
@@ -150,7 +167,7 @@ async function submitForm(ev){
     });
     const d = await r.json();
     if (!r.ok) return fail(d.hint || d.error || '登录失败');
-    location.href = '/';
+    location.href = NEXT;
     return false;
   }catch(e){
     fail('连不上服务端：' + e.message);

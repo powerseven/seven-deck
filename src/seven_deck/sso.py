@@ -74,8 +74,27 @@ def _emby_inject() -> str:
         "===String(sid).toLowerCase()){e=c.Servers[i];break}}"
         "var now=Date.now();if(!e){e={Id:sid,DateLastAccessed:now};c.Servers.push(e)}"
         "e.Id=sid;e.UserId={user_id};e.AccessToken={token};"
-        "e.DateLastAccessed=now;e.ManualAddress=location.origin;e.ConnectionMode=1;"
-        "try{localStorage.setItem(k,JSON.stringify(c))}catch(e){}})()"
+        # ⚠️ 字段名必须是 LastConnectionMode（Emby 4.9.3 的 credentials.js 只认这个）。
+        # 以前写的是 ConnectionMode —— Emby 读不到「怎么连」，于是把这次注入当无效，
+        # 页面照样弹登录框（2026-11-03 用户截图）。
+        # ManualAddressOnly 让客户端只走 ManualAddress，不去连 Emby Connect。
+        "e.DateLastAccessed=now;e.ManualAddress=location.origin;"
+        "e.LastConnectionMode=1;e.ManualAddressOnly=true;"
+        # Name 也要给：Emby 的启动流程会把「没有名字的服务器」当残项丢掉
+        "e.Name=e.Name||\"amilys-Media Server\";"
+        "try{localStorage.setItem(k,JSON.stringify(c))}catch(e){}"
+        # Emby 这个构建的 `/Users/Me` 是坏的（服务端对 "Me" 调 Guid.Parse 抛异常 → 500），
+        # 而 web 客户端启动时偏要靠它校验登录态 —— 所以光写 localStorage 永远进不去。
+        # 这里把 uid 落一个 cookie，让 nginx 在 emby 域把 /Users/Me 重写成 /Users/<uid>。
+        # uid 不是密钥，暴露也无害。
+        "try{document.cookie=\"deck_emby_uid=\"+{user_id}+\";path=/;max-age=2592000;samesite=lax\"}catch(e){}"
+        # ⚠️ Emby 的 AccessToken **绑定 DeviceId**。deck 换票时用的 DeviceId 是
+        # `seven-deck-sso`（adapters/emby.py 的 X-Emby-Authorization 写死的），
+        # 而浏览器把设备号存在 `_deviceId2` 里（首次访问自己生成一个 uuid）。
+        # 两者不一致 → Emby 认为「这个 token 不是这台设备的」→ 照旧弹登录页。
+        # 2026-11-04 实测：localStorage 里凭据写得完全正确、token 也验得过
+        # /Users/{uid} 200，页面依旧停在 #!/startup/login，根因就是这个。
+        "try{localStorage.setItem('_deviceId2','seven-deck-sso')}catch(e){}})()"
     )
 
 
@@ -198,13 +217,13 @@ APPS: tuple[AppSpec, ...] = (
     AppSpec(
         key="abs", label="Audiobookshelf", host="audiobook",
         public_url="https://audiobook.tinyseven.cc:7777", internal_url="http://192.168.31.231:13378",
-        kind="localstorage", then_prefix="/audiobookshelf", default_then="/audiobookshelf/",
+        kind="localstorage", then_prefix="/", default_then="/",   # 2026-11-03：ABS 现在是独立域（audiobook.tinyseven.cc）挂在根路径，   # 旧的 /audiobookshelf/ 前缀是当年"ABS 住在 deck 域下"的遗留——   # 落到那个路径只会拿到 SPA 外壳，前端路由不认，表现为"ABS 打不开"。
         inject=_abs_inject(), auth="abs:authenticate", check="abs:check_token",
     ),
     AppSpec(
         key="calibre", label="Calibre-Web", host="book",
         public_url="https://book.tinyseven.cc:7777", internal_url="http://192.168.31.231:8083",
-        kind="browser_login", then_prefix="/book", default_then="/",
+        kind="browser_login", then_prefix="/", default_then="/",   # 2026-11-04：/book 是 Calibre-Web 住在 deck 子路径时代的前缀。   # book 域现在同时住着 CW（根）和 seven-reader（/reader/），   # 前缀卡死在 /book 会让 handoff 拒绝 then=/reader/ —— 点「看书」就被改道进 CW。
         login_js=_calibre_login_js(), auth="calibre:authenticate", check="calibre:check_session",
     ),
     AppSpec(

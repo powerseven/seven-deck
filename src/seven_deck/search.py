@@ -66,7 +66,8 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
             base = getattr(settings, f"{source}_public", "") or getattr(settings, f"{source}_url", "")
             link = ""
             if source == "emby":
-                link = f"{base}/web/index.html?appstart=item-{item_id}"
+                # 2026-11-05: 落详情页，不自动开播（见 decisions/0074 末节）
+                link = f"{base}/web/index.html#!/item?id={item_id}"
                 if server:
                     link += f"_{server}"
             elif source == "abs":

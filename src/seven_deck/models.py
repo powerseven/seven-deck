@@ -78,6 +78,9 @@ class ServiceCard:
     mono: str
     color: str
     up: bool | None = None  # None = 未探测
+    # 该服务是否在 Lucky 上对外开放（decisions/0071）。公网入口进来的请求
+    # 只下发这些卡片；内网直连仍是全量——省得在外面点一张卡片掉进 404。
+    external: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

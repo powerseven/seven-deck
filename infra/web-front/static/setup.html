@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Readest · 一键配置（同步 + 书库）</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         max-width: 560px; margin: 7vh auto; padding: 0 20px; }
+  h1 { font-size: 20px; font-weight: 500; margin: 0 0 6px; }
+  h2 { font-size: 14px; font-weight: 500; margin: 0 0 10px; color: #0d9488; }
+  .sub { color: #6b6b6b; font-size: 13px; margin: 0 0 22px; }
+  .card { border: 1px solid rgba(0,0,0,.12); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0;
+         border-bottom: 1px dashed rgba(0,0,0,.08); font-size: 13px; }
+  .row:last-of-type { border-bottom: 0; }
+  .k { color: #6b6b6b; flex: none; }
+  .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all;
+       text-align: right; }
+  label { display: block; font-size: 13px; margin: 14px 0 6px; color: #6b6b6b; }
+  input { width: 100%; box-sizing: border-box; font-size: 15px; padding: 10px 12px;
+          border: 1px solid rgba(0,0,0,.2); border-radius: 8px; background: transparent;
+          color: inherit; }
+  button { margin-top: 18px; width: 100%; font-size: 15px; padding: 12px;
+           border: 0; border-radius: 10px; background: #0d9488; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #msg { font-size: 13px; margin-top: 12px; min-height: 20px; }
+  .ok { color: #0d9488; } .err { color: #c0392b; }
+  .note { font-size: 12px; color: #8a8a8a; margin-top: 20px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<h1>一键配置 Readest</h1>
+<p class="sub">把「跨设备同步」和「Calibre 书库」写进这台设备的浏览器。配完打开 Readest 就能同步，也能在 Online Library 里翻整个书库。</p>
+
+<div class="card">
+  <h2>① 同步（WebDAV）</h2>
+  <div class="row"><span class="k">服务器</span><span class="v" id="u">https://readest.tinyseven.cc:7777/dav</span></div>
+  <div class="row"><span class="k">账号</span><span class="v">tinyseven（DSM）</span></div>
+  <div class="row"><span class="k">目录</span><span class="v">/Books/readest-sync</span></div>
+  <label for="pw1">DSM 密码（只写进本机浏览器，不上传）</label>
+  <input id="pw1" type="password" autocomplete="current-password" placeholder="你的 DSM 登录密码">
+</div>
+
+<div class="card">
+  <h2>② 书库（Calibre-Web · OPDS）</h2>
+  <div class="row"><span class="k">目录</span><span class="v" id="o">https://readest.tinyseven.cc:7777/opds</span></div>
+  <div class="row"><span class="k">账号</span><span class="v">tinyseven（Calibre-Web）</span></div>
+  <div class="row"><span class="k">自动追新</span><span class="v">默认关（想开在应用里按目录开）</span></div>
+  <label for="pw2">Calibre-Web 密码（留空 = 与上面相同）</label>
+  <input id="pw2" type="password" autocomplete="current-password" placeholder="与 DSM 相同就留空">
+</div>
+
+<button id="go">写入并打开 Readest</button>
+<div id="msg"></div>
+
+<p class="note">
+  原理：Readest 网页版把设置存在本机浏览器的 OPFS（settings.json）。本页同属 readest.tinyseven.cc，
+  因此可以替你写入 <code>webdav</code> 与 <code>opdsCatalogs</code> 两段配置。密码只在点按钮时写入本机，服务端不保存。<br>
+  书库走同源 <code>/opds</code>（Calibre-Web 的 Atom 目录），所以不需要「同意经服务器代理」那个勾选——
+  那一步正是手动添加时最容易卡住的地方。换设备把这页再开一次即可。
+</p>
+
+<script>
+(async function () {
+  var pw1 = document.getElementById('pw1');
+  var pw2 = document.getElementById('pw2');
+  var btn = document.getElementById('go');
+  var msg = document.getElementById('msg');
+  var CONFIG = {
+    dav: { serverUrl: 'https://readest.tinyseven.cc:7777/dav', rootPath: '/Books/readest-sync', username: 'tinyseven' },
+    opds: { url: 'https://readest.tinyseven.cc:7777/opds', name: '家里书库（Calibre）', username: 'tinyseven' }
+  };
+
+  if (!navigator.storage || !navigator.storage.getDirectory) {
+    msg.className = 'err';
+    msg.textContent = '这个浏览器不支持 OPFS，请换 Chrome / Edge / Safari 新版。';
+    btn.disabled = true;
+    return;
+  }
+
+  var root = await navigator.storage.getDirectory();
+
+  async function loadSettings() {
+    try {
+      var fh = await root.getFileHandle('settings.json');
+      var f = await fh.getFile();
+      var txt = await f.text();
+      return txt ? JSON.parse(txt) : {};
+    } catch (e) { return {}; }
+  }
+
+  async function saveSettings(obj) {
+    var fh = await root.getFileHandle('settings.json', { create: true });
+    var w = await fh.createWritable();
+    await w.write(new Blob([JSON.stringify(obj)], { type: 'application/json' }));
+    await w.close();
+  }
+
+  var old = await loadSettings();
+  var done = [];
+  if (old && old.webdav && old.webdav.enabled) done.push('同步');
+  if (old && Array.isArray(old.opdsCatalogs) && old.opdsCatalogs.some(function (c) { return c && c.url === CONFIG.opds.url; })) done.push('书库');
+  if (done.length) {
+    msg.className = 'ok';
+    msg.textContent = '这台设备已配过：' + done.join(' + ') + '。再点一次会覆盖。';
+  }
+
+  btn.addEventListener('click', async function () {
+    btn.disabled = true;
+    msg.className = '';
+    msg.textContent = '正在写入…';
+    try {
+      var s = await loadSettings();
+
+      // ① WebDAV 同步
+      s.webdav = Object.assign({}, s.webdav || {}, {
+        enabled: true,
+        syncBooks: true,
+        providerSelectedAt: Date.now(),
+        serverUrl: CONFIG.dav.serverUrl,
+        rootPath: CONFIG.dav.rootPath,
+        username: CONFIG.dav.username,
+        password: pw1.value
+      });
+
+      // ② Calibre 书库（OPDS）：同源，故 proxyConsent=false
+      var libpw = pw2.value || pw1.value;
+      var entry = {
+        id: 'calibre-home',
+        contentId: 'calibre-home',
+        name: CONFIG.opds.name,
+        url: CONFIG.opds.url,
+        description: 'Calibre-Web 书库',
+        username: CONFIG.opds.username,
+        password: libpw,
+        customHeaders: {},
+        proxyConsent: false,
+        // 注意：整库开自动追新会把 200+ 本一次性拉进设备，默认关；
+        // 想追新请在应用里对「最近新增」这类子目录单独开启。
+        autoDownload: false,
+        allowSelfSignedCert: true,
+        addedAt: Date.now()
+      };
+      var list = Array.isArray(s.opdsCatalogs) ? s.opdsCatalogs.slice() : [];
+      var hit = -1;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && (list[i].url === entry.url || list[i].id === entry.id)) { hit = i; break; }
+      }
+      if (hit >= 0) list[hit] = Object.assign({}, list[hit], entry);
+      else list.push(entry);
+      s.opdsCatalogs = list;
+
+      await saveSettings(s);
+      msg.className = 'ok';
+      msg.textContent = '已写入（同步 + 书库），正在打开 Readest…';
+      setTimeout(function () { location.href = '/'; }, 400);
+    } catch (e) {
+      msg.className = 'err';
+      msg.textContent = '写入失败：' + (e && e.message ? e.message : e);
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

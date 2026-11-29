@@ -25,6 +25,8 @@ def load_services(path: Path | None = None) -> list[ServiceCard]:
                 group=row.get("group", "其他"),
                 mono=row.get("mono") or row["name"][:2],
                 color=row.get("color") or "#6b7cff",
+                # `external: true` = 这条在 Lucky 上对外放开（decisions/0071）
+                external=bool(row.get("external") or False),
             )
         )
     return cards

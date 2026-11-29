@@ -1,8 +1,68 @@
-.venv/
-__pycache__/
-*.pyc
-.env
+# ── 七小站 · seven-deck ────────────────────────────────────────
+# 只纳入「代码 + 配置 + 决策」；运行时数据、密钥、大文件一律排除。
+# 此文件必须先于 git add 存在——事后补 .gitignore 无法从历史里移除已提交内容。
+
+# ① 用户数据与本地配置（绝不入库）
 .data/
-.DS_Store
-# 容器内 uv 的下载缓存（compose 把 UV_CACHE_DIR 指到这里，见 0004）
+.data-*/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ② 备份文件（70 个 web/*.bak-* + infra 里一堆）
+*.bak
+*.bak-*
+*.bak.*
+.bak-*/
+web/*.bak-*
+web/.snapshots/
+web/.ui-md5
+*.orig
+*.rej
+*~
+
+# ③ 运行时缓存
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
 .uv-cache/
+node_modules/
+.next/
+.mypy_cache/
+.ruff_cache/
+
+# ④ 数据库 / 会话 / 日志
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+
+# ⑤ 大文件与媒体（288M 的 deliver 目录靠这条排除）
+infra/web-front/static/deliver/
+*.mp3
+*.wav
+*.mp4
+*.flac
+*.m4a
+*.mkv
+*.tar.gz
+*.tgz
+*.zip
+
+# ⑥ 内容产物（剧本 docx 等，不是代码）
+web/*.docx
+web/*.pdf
+web/*.xlsx
+
+# ⑦ 系统垃圾（含 macOS 的 AppleDouble ._ 文件）
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+*.swp

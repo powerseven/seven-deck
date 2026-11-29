@@ -1,42 +1,121 @@
 # 服务注册表：一份数据同时驱动「页面卡片」与「健康探测」。
 # id 必须与 adapters 里的名字一致才有深度状态。
+#
+# `external: true` = 这条在 Lucky 反代上对外放开（decisions/0071）。
+# 从公网域名（*.tinyseven.cc）访问 deck 时只下发带这个标记的卡片；
+# 内网直连（IP:9100）或经 8397-8411 那层 nginx 进来仍是全量。
+# 改这里必须同步 Lucky 规则，否则会出现「显示但 404」或「能开却没显示」。
+# 2026-11-05：Emby 拆成两张卡（用户要「视频」「音乐」各占一个入口）。
+# 两者同一套账号/登录态，只是落点不同分区。
+# Emby 4.9.3 的 /Users/Me 有 bug（500），web 客户端启动用它校验登录态，
+# 所以首次进要手动登录一次，之后浏览器自己记住。
 - id: emby
   internal: http://192.168.31.231:8396
-  name: Emby
-  desc: 影视 · 直播
-  url: https://emby.tinyseven.cc:7777
+  name: 视频
+  desc: 电影 · 剧集 · 继续看
+  url: https://emby.tinyseven.cc:7777/web/index.html#!/movies
   group: 媒体
-  mono: Em
+  mono: 视
   color: "#52b54b"
   health: https://emby.tinyseven.cc:7777/System/Info/Public
+  external: true
+
+# 音乐页（decisions/0072/0075）：deck 自己的页面，url 用站内相对路径；
+# 健康点借 deck 自己的 /api/health（/music 要登录，未登录恒 307）。
+- id: music
+  name: 音乐
+  desc: 专辑 · 歌单 · 播放
+  url: /music
+  group: 媒体
+  mono: ♪
+  color: "#8b6cff"
+  health: http://127.0.0.1:9100/api/health
+  external: true
+
+# 音乐：同一个 Emby，落点是音乐分区。health 复用同一条（别让探活翻倍）。
+- id: emby-music
+  internal: http://192.168.31.231:8396
+  name: 音乐
+  desc: 专辑 · 歌单 · 继续听
+  # 2026-11-05：音乐在 deck 内播放（有自己的播放条），不跳 Emby 网页。
+  url: /music
+  group: 媒体
+  mono: 音
+  color: "#e8793a"
+  external: true
 
 - id: moviepilot
   internal: http://192.168.31.231:3000
   name: MoviePilot
   desc: 订阅 · 追剧
-  url: https://mp.tinyseven.cc:7777
+  url: http://100.73.100.77:3000
   group: 媒体
   mono: MP
   color: "#f5a623"
 
 - id: abs
   internal: http://192.168.31.231:13378
-  name: Audiobookshelf
-  desc: 有声书 179
-  url: https://audiobook.tinyseven.cc:7777
+  # 2026-11-05 用户定的分层：ABS 是**管理器**（入库/元数据），不是给人听书的界面。
+  # 听书入口走「听课」(ting) 与「播客」(pod)，ABS 只留在服务抽屉里做后台管理。
+  name: 有声书管理
+  desc: 入库 · 元数据 · 扫描
+  url: http://100.73.100.77:13378
   group: 媒体
   mono: AB
   color: "#8b5cf6"
   health: https://audiobook.tinyseven.cc:7777/api/libraries
+  # 2026-11-05: 管理器只在服务抽屉里，不进公网首页的内容入口
+  external: false
+
+- id: tingshu
+  internal: http://192.168.31.231:8099
+  name: 听课
+  desc: 课程 · 专辑 · 笔记
+  # 2026-11-05：改用 book 域子路径（同源 cookie 免登，不靠注入头）。
+  # 原 ting.tinyseven.cc 保留作回退，观察一周再决定是否关。 
+  # 2026-11-05：挂到 ABS 域（数据源在那儿，和 reader 挂 book 域同一原则）。
+  url: https://audiobook.tinyseven.cc:7777/ting/
+  group: 媒体
+  mono: 听
+  color: "#f59e0b"
+  health: http://192.168.31.231:8099/healthz
+  # 域名入口（deck.tinyseven.cc）只下发 external 卡片，不加这条在域名下就看不到
+  external: true
+
+- id: podcast
+  internal: http://192.168.31.231:8098
+  name: 播客
+  desc: 节目 · 单集 · 订阅
+  # 同上：pod 也走 book 域子路径。
+  url: https://audiobook.tinyseven.cc:7777/pod/
+  group: 媒体
+  mono: 播
+  color: "#ec4899"
+  health: http://192.168.31.231:8098/healthz
+  # 域名入口（deck.tinyseven.cc）只下发 external 卡片
+  external: true
+
+- id: reader
+  internal: http://192.168.31.231:3310
+  name: 看书
+  desc: 个人书架 · 在读与笔记
+  url: https://book.tinyseven.cc:7777/reader/
+  group: 媒体
+  mono: 读
+  color: "#e11d48"
+  health: http://192.168.31.231:3310/reader/api/home
+  external: true
 
 - id: calibre
   internal: http://192.168.31.231:8083
-  name: Calibre-Web
-  desc: 电子书 223
-  url: https://book.tinyseven.cc:7777
+  name: 家庭书库
+  desc: 全部藏书 · 上传与管理
+  url: http://100.73.100.77:8083
   group: 媒体
   mono: Ca
-  color: "#e11d48"
+  color: "#9f1239"
+  # 2026-11-05: 管理器只在服务抽屉里，不进公网首页的内容入口
+  external: false
 
 - id: readest
   internal: http://192.168.31.231:3300
@@ -49,6 +128,7 @@
   health: http://192.168.31.231:3300/
 
 - id: plex
+  internal: http://192.168.31.231:32400
   name: Plex
   desc: 影视备份
   url: https://plex.tinyseven.cc:7777
@@ -59,7 +139,7 @@
 - id: threadfin
   name: Threadfin
   desc: 82 频道
-  url: http://192.168.31.231:34400
+  url: http://100.73.100.77:34400
   group: 媒体
   mono: Tf
   color: "#0ea5e9"
@@ -67,7 +147,7 @@
 - id: nba
   name: NBA Live
   desc: 今日赛程
-  url: http://192.168.31.231:8800/nba.m3u
+  url: http://100.73.100.77:8800/nba.m3u
   group: 媒体
   mono: NB
   color: "#1d428a"
@@ -76,7 +156,7 @@
   internal: http://192.168.31.231:8085
   name: qBittorrent
   desc: 做种 307
-  url: https://qb.tinyseven.cc:7777
+  url: http://100.73.100.77:8085
   group: 下载
   mono: qB
   color: "#3b82f6"
@@ -86,7 +166,7 @@
   internal: http://192.168.31.231:8088
   name: Octop
   desc: AI Agent
-  url: https://octop.tinyseven.cc:7777
+  url: http://100.73.100.77:8088
   group: AI
   mono: Oc
   color: "#0052d9"
@@ -94,7 +174,7 @@
 - id: weknora
   name: WeKnora
   desc: 知识库 RAG
-  url: http://192.168.31.231:18800
+  url: http://100.73.100.77:18800
   group: AI
   mono: WK
   color: "#10b981"
@@ -102,7 +182,7 @@
 - id: hermes
   name: hermes
   desc: AI 网关 · 飞书
-  url: http://192.168.31.231:6060
+  url: http://100.73.100.77:6060
   group: AI
   mono: He
   color: "#a78bfa"
@@ -111,7 +191,7 @@
   internal: http://192.168.31.231:3080
   name: DSH
   desc: DeepSeek 控制台
-  url: https://dsh.tinyseven.cc:7777
+  url: http://100.73.100.77:3080
   group: AI
   mono: DS
   color: "#ff6b35"
@@ -120,7 +200,7 @@
   internal: http://192.168.31.231:5230
   name: Memos
   desc: 随手记
-  url: https://memos.tinyseven.cc:7777
+  url: http://100.73.100.77:5230
   group: 工具
   mono: Me
   color: "#22c55e"
@@ -129,31 +209,34 @@
   internal: http://192.168.31.231:9075
   name: Stirling PDF
   desc: PDF 工具箱
-  url: https://pdf.tinyseven.cc:7777
+  url: http://100.73.100.77:9075
   group: 工具
   mono: PD
   color: "#ef4444"
 
 - id: filestation
+  internal: http://192.168.31.231:7071
   name: File Station
   desc: 文件管理
-  url: https://file.tinyseven.cc:7777
+  url: http://100.73.100.77:5000/?launchApp=SYNO.FileStation
   group: 工具
   mono: FS
   color: "#4a90d9"
 
 - id: photos
+  internal: http://192.168.31.231:7076
   name: Photos
   desc: 照片
-  url: https://photo.tinyseven.cc:7777
+  url: http://100.73.100.77:5000/?launchApp=SYNO.Foto.AppInstance
   group: 工具
   mono: Ph
   color: "#f59e0b"
 
 - id: drive
+  internal: http://192.168.31.231:7072
   name: Drive
   desc: 同步盘
-  url: https://drive.tinyseven.cc:7777
+  url: http://100.73.100.77:5000/?launchApp=SYNO.SynologyDrive
   group: 工具
   mono: Dr
   color: "#22c55e"
@@ -162,7 +245,7 @@
   internal: http://192.168.31.231:9080
   name: Filebox
   desc: 文件中转
-  url: https://filebox.tinyseven.cc:7777
+  url: http://100.73.100.77:9080
   group: 工具
   mono: Fb
   color: "#6366f1"
@@ -171,15 +254,16 @@
   internal: http://192.168.31.231:9085
   name: Vaultwarden
   desc: 密码库
-  url: https://password.tinyseven.cc:7777
+  url: http://100.73.100.77:9085
   group: 系统
   mono: VW
   color: "#175ddc"
 
 - id: syncthing
+  internal: http://192.168.31.231:8384
   name: Syncthing
   desc: 设备同步
-  url: https://syncthing.tinyseven.cc:7777
+  url: http://100.73.100.77:8384
   group: 系统
   mono: Sy
   color: "#0891b2"
@@ -188,15 +272,16 @@
   internal: http://192.168.31.231:8765
   name: Dockge
   desc: 容器编排
-  url: https://docker.tinyseven.cc:7777
+  url: http://100.73.100.77:8765
   group: 系统
   mono: Dg
   color: "#2496ed"
 
 - id: lucky
+  internal: http://192.168.31.231:16601
   name: Lucky
   desc: 反代 · 证书
-  url: https://lucky.tinyseven.cc:7777
+  url: http://100.73.100.77:16601
   group: 系统
   mono: Lk
   color: "#f97316"
@@ -204,7 +289,7 @@
 - id: mihomo
   name: Mihomo
   desc: 代理面板
-  url: http://192.168.31.231:9097
+  url: http://100.73.100.77:9097
   group: 系统
   mono: Mi
   color: "#64748b"
@@ -212,7 +297,7 @@
 - id: iyuu
   name: IYUU
   desc: 辅种
-  url: http://192.168.31.231:8787
+  url: http://100.73.100.77:8787
   group: 下载
   mono: IY
   color: "#14b8a6"

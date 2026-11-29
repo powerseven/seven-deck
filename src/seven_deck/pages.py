@@ -147,3 +147,102 @@ def publish(
         "replaced": replaced,
         "url": f"/pub/{slug}/",
     }
+
+# ── 2026-11-12：删除 / 回收站 / 恢复 ─────────────────────────────
+# 设计：删除 = 把整个 <slug>/ 目录移到 pages-trash/<slug>-<时间戳>/
+#      保留最近 10 份，超出的按名字（含时间戳）排序后清掉最旧的。
+# 安全：slug 必须过 _SLUG 正则（不含 . / .. / 路径分隔符），杜绝路径穿越。
+
+_TRASH_KEEP = 10
+
+
+def trash_dir() -> Path:
+    d = pages_dir().parent / "pages-trash"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _safe_slug(slug: str) -> str:
+    slug = str(slug or "").strip().lower()
+    if not _SLUG.match(slug):
+        raise ValueError("invalid slug")
+    return slug
+
+
+def _prune_trash() -> None:
+    """保留最近 _TRASH_KEEP 份，按目录名（尾部是时间戳）倒序。"""
+    try:
+        dirs = sorted([x for x in trash_dir().iterdir() if x.is_dir()], key=lambda x: x.name, reverse=True)
+        for old in dirs[_TRASH_KEEP:]:
+            import shutil
+            shutil.rmtree(old, ignore_errors=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def delete_page(slug: str) -> dict[str, Any] | None:
+    """把页面移到回收站。返回 {'slug','trashed'} 或 None（不存在/非法）。"""
+    try:
+        slug = _safe_slug(slug)
+    except ValueError:
+        return None
+    src = _dir(slug)
+    if not src.exists():
+        return None
+    import datetime
+    import shutil
+
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    dst = trash_dir() / ("%s-%s" % (slug, ts))
+    try:
+        shutil.move(str(src), str(dst))
+    except Exception:  # noqa: BLE001
+        return None
+    _prune_trash()
+    return {"slug": slug, "trashed": dst.name}
+
+
+def list_trash() -> list[dict[str, Any]]:
+    """回收站清单，最新在前。每项带原 slug 和时间。"""
+    out: list[dict[str, Any]] = []
+    try:
+        for d in sorted([x for x in trash_dir().iterdir() if x.is_dir()], key=lambda x: x.name, reverse=True):
+            name = d.name
+            # <slug>-YYYYMMDD-HHMMSS
+            title = name
+            try:
+                meta = d / "meta.json"
+                if meta.exists():
+                    import json as _json
+                    m = _json.loads(meta.read_text(encoding="utf-8"))
+                    title = str(m.get("title") or name)
+            except Exception:  # noqa: BLE001
+                pass
+            out.append({"trashed": name, "title": title})
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def restore_page(trashed: str) -> dict[str, Any] | None:
+    """从回收站恢复。trashed 形如 <slug>-YYYYMMDD-HHMMSS。"""
+    import re as _re
+    import shutil
+
+    name = str(trashed or "").strip()
+    # 严格：只允许 <slug>-<8位>-<6位>，禁止任何路径字符
+    m = _re.match(r"^([a-z0-9][a-z0-9-]{1,40})-(\d{8})-(\d{6})$", name)
+    if not m:
+        return None
+    slug = m.group(1)
+    src = trash_dir() / name
+    if not src.exists():
+        return None
+    dst = _dir(slug)
+    if dst.exists():
+        return None          # 同名页面还在，不覆盖
+    try:
+        shutil.move(str(src), str(dst))
+    except Exception:  # noqa: BLE001
+        return None
+    return {"slug": slug, "restored": name}

@@ -63,6 +63,132 @@ def verify_password(password: str, stored: str) -> bool:
 
 # ── 账号存取 ────────────────────────────────────────────────────────────
 
+# ── 可见性配置（2026-11-05，decisions/0076）──────────────────────────
+# 每个用户一份 visibility：管他首页看到什么。
+#   modules  : 模块开关（now/services/music/ask/brief）
+#   services : 服务 id 白名单（来自 services.yaml）；None/缺省 = 按角色默认
+#   ext      : 外网收藏 id 白名单（ext-*）
+# 没配置时按角色给默认：admin 全开（None 表示不过滤）；member 只有内容入口。
+
+MODULES = ["now", "services", "music", "ask", "brief"]
+
+# 2026-11-05 用户要求：今日简报整块没用了，默认关闭（键保留，管理员可给个别人开）
+DEFAULT_MODULES = ["now", "services", "music", "ask"]
+
+# member 默认可见的服务（5 个内容入口）
+MEMBER_DEFAULT_SERVICES = ["emby", "emby-music", "tingshu", "podcast", "reader"]
+
+
+def default_visibility(role: str = "member") -> dict[str, Any]:
+    """角色默认可见性。admin 用 None 表示「不过滤」。"""
+    if role == "admin":
+        return {"modules": list(DEFAULT_MODULES), "services": None, "ext": None}
+    return {"modules": list(DEFAULT_MODULES), "services": list(MEMBER_DEFAULT_SERVICES), "ext": None}
+
+
+def visibility_of(user: dict[str, Any]) -> dict[str, Any]:
+    """取用户的可见性；没配过就返回角色默认。"""
+    vis = user.get("visibility")
+    role = user.get("role") or "member"
+    if not isinstance(vis, dict):
+        return default_visibility(role)
+    base = default_visibility(role)
+    out = {
+        "modules": vis.get("modules") if isinstance(vis.get("modules"), list) else base["modules"],
+        "services": vis.get("services") if isinstance(vis.get("services"), list) else base["services"],
+        "ext": vis.get("ext") if isinstance(vis.get("ext"), list) else base["ext"],
+    }
+    return out
+
+
+def set_visibility(uid: str, vis: dict[str, Any]) -> dict[str, Any] | None:
+    """写入某人的可见性。传 None 表示恢复角色默认。"""
+    data = _load()
+    for u in data["users"]:
+        if u.get("id") == uid:
+            if vis is None:
+                u.pop("visibility", None)
+            else:
+                u["visibility"] = vis
+            _save(data)
+            return public_view(u)
+    return None
+
+
+def my_links_of(user: dict[str, Any]) -> list[dict[str, Any]]:
+    """本人自建的外网链接（2026-11-05）。只存在自己名下，别人看不到。"""
+    links = user.get("my_links")
+    return links if isinstance(links, list) else []
+
+
+def _save_user_links(uid: str, links: list[dict[str, Any]]) -> dict[str, Any] | None:
+    data = _load()
+    for u in data["users"]:
+        if u.get("id") == uid:
+            u["my_links"] = links
+            _save(data)
+            return public_view(u)
+    return None
+
+
+def add_my_link(uid: str, name: str, url: str) -> dict[str, Any] | None:
+    import uuid as _uuid
+    data = _load()
+    for u in data["users"]:
+        if u.get("id") == uid:
+            links = u.get("my_links") if isinstance(u.get("my_links"), list) else []
+            links.append({"id": "lnk_" + _uuid.uuid4().hex[:10], "name": name, "url": url})
+            u["my_links"] = links
+            _save(data)
+            return public_view(u)
+    return None
+
+
+def update_my_link(uid: str, lid: str, name: str | None, url: str | None) -> dict[str, Any] | None:
+    data = _load()
+    for u in data["users"]:
+        if u.get("id") == uid:
+            links = u.get("my_links") if isinstance(u.get("my_links"), list) else []
+            for L in links:
+                if L.get("id") == lid:
+                    if name is not None: L["name"] = name
+                    if url is not None: L["url"] = url
+                    u["my_links"] = links
+                    _save(data)
+                    return public_view(u)
+            return None
+    return None
+
+
+def delete_my_link(uid: str, lid: str) -> dict[str, Any] | None:
+    data = _load()
+    for u in data["users"]:
+        if u.get("id") == uid:
+            links = u.get("my_links") if isinstance(u.get("my_links"), list) else []
+            keep = [L for L in links if L.get("id") != lid]
+            if len(keep) == len(links):
+                return None            # 没这条
+            u["my_links"] = keep
+            _save(data)
+            return public_view(u)
+    return None
+
+
+def set_modules(uid: str, modules: list[str]) -> dict[str, Any] | None:
+    """用户自助改自己的模块开关（不动 services/ext）。"""
+    data = _load()
+    for u in data["users"]:
+        if u.get("id") == uid:
+            vis = u.get("visibility")
+            if not isinstance(vis, dict):
+                vis = default_visibility(u.get("role") or "member")
+            vis["modules"] = [m for m in modules if m in MODULES]
+            u["visibility"] = vis
+            _save(data)
+            return public_view(u)
+    return None
+
+
 def _load() -> dict[str, Any]:
     if not _USERS_FILE.exists():
         return {"users": []}
@@ -106,6 +232,8 @@ def public_view(user: dict[str, Any]) -> dict[str, Any]:
         # 免登录绑定状态只给「绑没绑」布尔；账号名走 /api/bind 给本人看
         "vault": {svc: vault.has(uid, svc) for svc in vault.SERVICES},
         "created": user.get("created") or "",
+        "visibility": visibility_of(user),
+        "my_links": my_links_of(user),
     }
 
 

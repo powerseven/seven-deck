@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>用户管理 · 七小站</title>
+<style>
+:root{--bg:#faf9f7;--bg2:#fff;--panel:#fff;--panel2:#f4f2ee;--tx:#1a1a1a;--tx2:#555;--tx3:#8a8a8a;--line:#e6e3dd;--line2:#d4d0c8;--ok:#2d9c4a;--bad:#c4342f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+.wrap{max-width:920px;margin:0 auto;padding:20px 16px 80px}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--tx3);font-size:12.5px;margin-bottom:16px}
+.note{background:#fff8e6;border:1px solid #f0e0b0;color:#7a5c00;font-size:12px;padding:9px 12px;border-radius:8px;margin-bottom:16px;line-height:1.6}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.urow{display:flex;align-items:center;gap:10px;cursor:pointer}
+.avatar{width:32px;height:32px;border-radius:8px;background:var(--tx);color:var(--bg);display:grid;place-items:center;font-size:13px;font-weight:600;flex:none}
+.uname{font-size:14px}
+.umeta{font-size:11.5px;color:var(--tx3)}
+.badge{font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line2);color:var(--tx2)}
+.badge.admin{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+.panel{display:none;margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.panel.on{display:block}
+.sect{margin:14px 0 6px;font-size:11px;letter-spacing:.08em;color:var(--tx3);text-transform:uppercase}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.chk{display:flex;align-items:center;gap:7px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);cursor:pointer;font-size:12px;min-height:38px}
+.chk input{margin:0;flex:none}
+.mono{width:20px;height:20px;border-radius:5px;color:#fff;display:grid;place-items:center;font-size:10px;font-weight:600;flex:none}
+.btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+button{font:inherit;padding:7px 14px;border-radius:7px;border:1px solid var(--line2);background:var(--panel);color:var(--tx);cursor:pointer}
+button.primary{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+button:disabled{opacity:.5;cursor:default}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 18px;border-radius:8px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;z-index:99}
+.toast.on{opacity:1}
+</style></head><body>
+<div class="wrap">
+  <h1>用户管理</h1>
+  <div class="sub">决定每个人在七小站首页看得到什么 · 改动立即生效</div>
+  <div class="note">删除 deck 账号<strong>不会</strong>删除 Calibre-Web 与阅读器里的同名账号 —— 那两个后台没有删除接口，需要各自去后台删。</div>
+  <div id="list"></div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+let DATA = null, OPEN = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('on'); setTimeout(()=>el.classList.remove('on'),1800); }
+
+async function load(){
+  const r = await fetch('/api/admin/users', {cache:'no-store'});
+  if (r.status === 403){ document.getElementById('list').innerHTML = '<div class="card">需要管理员权限。请用管理员账号登录。</div>'; return; }
+  DATA = await r.json();
+  paint();
+}
+
+function paint(){
+  const byGroup = {};
+  (DATA.catalog||[]).forEach(s => { (byGroup[s.group||'其他'] = byGroup[s.group||'其他']||[]).push(s); });
+  const ORDER = ['媒体','下载','AI','工具','系统','外网'];
+  const groups = Object.keys(byGroup).sort((a,b)=>{
+    const ia=ORDER.indexOf(a), ib=ORDER.indexOf(b); return (ia<0?99:ia)-(ib<0?99:ib);
+  });
+
+  const html = (DATA.users||[]).map(u => {
+    const vis = u.visibility || {};
+    const svcs = vis.services;              // null = 全开
+    const mods = vis.modules || [];
+    const open = (OPEN === u.id);
+    let body = '';
+    if (open){
+      // ── 2026-11-05 三块之一：我的账号（用户名 / 角色 / 改密码）──
+      body += '<div class="sect">我的账号</div>';
+      body += '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;margin-bottom:8px">';
+      body += '<span style="color:var(--tx3)">用户名</span><b>' + esc(u.name || '') + '</b>';
+      body += '<span style="color:var(--tx3);margin-left:10px">角色</span>';
+      if (window.ME_ROLE === 'admin') {
+        body += '<select id="role-' + esc(u.id) + '" style="font:inherit;padding:5px 8px;border:1px solid var(--line2);border-radius:7px">';
+        body += '<option value="member"' + ((u.role === 'member') ? ' selected' : '') + '>member</option>';
+        body += '<option value="admin"' + ((u.role === 'admin') ? ' selected' : '') + '>admin</option>';
+        body += '</select>';
+        body += '<button onclick="saveRole(\'' + esc(u.id) + '\')">保存角色</button>';
+      } else {
+        body += '<b>' + esc(u.role || 'member') + '</b>';
+      }
+      body += '<span style="color:var(--tx3);margin-left:10px">最后登录</span><span>' + esc(u.last_login || '—') + '</span>';
+      body += '</div>';
+      body += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">';
+      body += '<input type="password" id="pw-' + esc(u.id) + '" placeholder="新密码（≥6 位）" style="flex:1;min-width:130px;font:inherit;padding:6px 9px;border:1px solid var(--line2);border-radius:7px">';
+      body += '<button onclick="setPw(\'' + esc(u.id) + '\')">重置密码</button>';
+      body += '<span id="pwmsg-' + esc(u.id) + '" style="font-size:12px;color:var(--tx3)"></span>';
+      body += '</div>';
+
+      // ── 三块之二：我的主页显示 ──
+      body += '<div class="sect">模块</div><div class="grid">';
+      DATA.modules.forEach(m => {
+        const label = {now:'正在进行', services:'服务与工具', music:'音乐播放器', ask:'AI 问一句', brief:'简报'}[m] || m;
+        body += `<label class="chk"><input type="checkbox" data-k="module" value="${m}" ${mods.includes(m)?'checked':''}>${esc(label)}</label>`;
+      });
+      body += '</div>';
+      groups.forEach(g => {
+        body += `<div class="sect">${esc(g)}</div><div class="grid">`;
+        byGroup[g].forEach(s => {
+          const on = (svcs === null) ? true : (svcs||[]).includes(s.id);
+          const mono = (s.mono||String(s.name||s.id).slice(0,1)).slice(0,2);
+          const col = s.color||'#8a8a8a';
+          // 2026-11-05 修污染：「外网」组属于 ext 收藏，不能混进 services 白名单
+          const isExt = (g === '外网');
+          const extOn = (vis.ext === null || vis.ext === undefined) ? true : (vis.ext||[]).includes(s.id);
+          body += `<label class="chk"><input type="checkbox" data-k="${isExt?'ext':'service'}" value="${esc(s.id)}" ${(isExt?extOn:on)?'checked':''}>`
+                + `<span class="mono" style="background:${esc(col)}">${esc(mono)}</span>${esc(s.name||s.id)}</label>`;
+        });
+        body += '</div>';
+      });
+      // 2026-11-05：管理员可看/加/删这个用户的外链
+      body += '<div class="sect">外链（该用户私有）</div>';
+      body += '<div id="links-' + esc(u.id) + '" style="font-size:12px;color:var(--tx3)">加载中…</div>';
+      body += '<div class="row" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'
+            + '<input type="text" id="ln-' + esc(u.id) + '" placeholder="名称" style="flex:1;min-width:90px;font:inherit;padding:6px 9px;border:1px solid var(--line2);border-radius:7px">'
+            + '<input type="url" id="lu-' + esc(u.id) + '" placeholder="https://..." style="flex:1.4;min-width:120px;font:inherit;padding:6px 9px;border:1px solid var(--line2);border-radius:7px">'
+            + `<button onclick="addLinkFor('${esc(u.id)}')">帮他加</button>`
+            + '</div>';
+      // 2026-11-05：该用户的应用绑定（含失效红点）
+      body += '<div class="sect">应用绑定</div>';
+      body += '<div id="binds-' + esc(u.id) + '" style="font-size:12px;color:var(--tx3)">加载中…</div>';
+      body += '<div style="margin-top:8px"><button onclick="checkBinds(\'' + esc(u.id) + '\')">检测有效性</button></div>';
+      body += '<div class="btns">'
+            + `<button class="primary" onclick="save('${esc(u.id)}')">保存</button>`
+            + `<button onclick="reset('${esc(u.id)}')">恢复角色默认</button>`
+            + `<button onclick="copyFrom('${esc(u.id)}')">复制别人的配置</button>`
+            + '<button onclick="closePanel()">取消</button></div>';
+    }
+    return `<div class="card">
+      <div class="urow" onclick="openPanel('${esc(u.id)}')">
+        <div class="avatar">${esc((u.name||'?').slice(0,1))}</div>
+        <div style="flex:1;min-width:0">
+          <div class="uname">${esc(u.name)} <span class="badge ${u.role==='admin'?'admin':''}">${esc(u.role)}</span></div>
+          <div class="umeta">${vis.services===null?'全部服务':((vis.services||[]).length+' 项服务')} · ${(vis.modules||[]).length}/5 模块</div>
+        </div>
+        <div style="color:var(--tx3)">${open?'收起':'编辑'}</div>
+      </div>
+      <div class="panel ${open?'on':''}">${body}</div>
+    </div>`;
+  }).join('');
+  document.getElementById('list').innerHTML = html || '<div class="card">还没有用户</div>';
+}
+
+async function paintBindsFor(uid, check){
+  const box = document.getElementById('binds-' + uid);
+  if (!box) return;
+  const base = '/api/admin/users/' + encodeURIComponent(uid) + '/bindings';
+  try{
+    const r = await fetch(base, {cache:'no-store'});
+    if (!r.ok){ box.textContent = '取不到（' + r.status + '）'; return; }
+    const d = await r.json();
+    const bs = d.bindings || [];
+    box.innerHTML = bs.map(x => {
+      const dot = x.valid === false ? '<span style="color:#c4342f">● 需重绑</span>' :
+                  x.valid === true  ? '<span style="color:#2d9c4a">● 有效</span>' : '';
+      const who = x.bound ? ('账号：' + esc(x.username)) : '<span style="color:var(--tx3)">未绑定</span>';
+      return `<div style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid ${x.valid===false?'#e8c4c2':'var(--line)'};border-radius:7px;margin-bottom:4px;background:var(--panel2)">`
+        + `<span style="flex:1;min-width:0"><span style="font-size:12px;color:var(--tx)">${esc(x.label)}</span>`
+        + `<span style="font-size:11px;color:var(--tx3);margin-left:6px">${who} ${dot}</span></span>`
+        + (x.bound
+            ? `<button style="padding:3px 9px;font-size:11px" onclick="adminUnbind('${esc(uid)}','${esc(x.key)}')">解绑</button>`
+            : `<button style="padding:3px 9px;font-size:11px" onclick="adminBind('${esc(uid)}','${esc(x.key)}','${esc(x.label)}')">帮他绑</button>`)
+        + `</div>`;
+    }).join('');
+  }catch(e){ box.textContent = '取不到'; }
+}
+async function checkBinds(uid){
+  const box = document.getElementById('binds-' + uid);
+  if (box) box.textContent = '检测中…';
+  const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/bindings', {cache:'no-store'});
+  if (!r.ok){ if (box) box.textContent = '检测失败'; return; }
+  const d = await r.json();
+  const bs = d.bindings || [];
+  // 对已绑的项逐项真登验证（只在点「检测」时做，不拖慢默认展开）
+  for (const x of bs){
+    if (!x.bound) { x.valid = null; continue; }
+    try{
+      const c = await fetch('/api/me/bindings/check', {cache:'no-store'});
+      if (c.ok){ const cd = await c.json(); const mine = (cd.bindings||[]).find(y=>y.key===x.key); x.valid = mine?mine.valid:null; }
+    }catch(e){ x.valid = null; }
+  }
+  if (box){ box.dataset.cached = JSON.stringify(bs); }
+  renderBindsBox(uid, bs);
+}
+// ── 2026-11-05：改角色（仅 admin）──
+async function saveRole(uid) {
+  const sel = document.getElementById('role-' + uid);
+  if (!sel) return;
+  try {
+    const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/role', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: sel.value })
+    });
+    const d = await r.json();
+    if (r.ok && d.ok) { toast('角色已改为 ' + d.role); setTimeout(function () { location.reload(); }, 700); }
+    else { toast('改角色失败：' + (d.error || r.status)); }
+  } catch (e) { toast('改角色出错'); }
+}
+
+// ── 2026-11-05：重置密码（admin 改任何人；member 只改自己）──
+async function setPw(uid) {
+  const inp = document.getElementById('pw-' + uid);
+  const msg = document.getElementById('pwmsg-' + uid);
+  const pw = ((inp && inp.value) || '').trim();
+  if (pw.length < 6) { if (msg) msg.textContent = '至少 6 位'; return; }
+  try {
+    const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/password', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    });
+    const d = await r.json();
+    if (r.ok && d.ok) { if (msg) msg.textContent = '已重置'; if (inp) inp.value = ''; }
+    else if (msg) { msg.textContent = d.error || ('失败 ' + r.status); }
+  } catch (e) { if (msg) msg.textContent = '出错'; }
+}
+
+function renderBindsBox(uid, bs){
+  const box = document.getElementById('binds-' + uid);
+  if (!box) return;
+  box.innerHTML = bs.map(x => {
+    const dot = x.valid === false ? '<span style="color:#c4342f">● 需重绑</span>' :
+                x.valid === true  ? '<span style="color:#2d9c4a">● 有效</span>' : '';
+    const who = x.bound ? ('账号：' + esc(x.username)) : '<span style="color:var(--tx3)">未绑定</span>';
+    return `<div style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid ${x.valid===false?'#e8c4c2':'var(--line)'};border-radius:7px;margin-bottom:4px;background:var(--panel2)">`
+      + `<span style="flex:1;min-width:0"><span style="font-size:12px;color:var(--tx)">${esc(x.label)}</span>`
+      + `<span style="font-size:11px;color:var(--tx3);margin-left:6px">${who} ${dot}</span></span>`
+      + (x.bound
+          ? `<button style="padding:3px 9px;font-size:11px" onclick="adminUnbind('${esc(uid)}','${esc(x.key)}')">解绑</button>`
+          : `<button style="padding:3px 9px;font-size:11px" onclick="adminBind('${esc(uid)}','${esc(x.key)}','${esc(x.label)}')">帮他绑</button>`)
+      + `</div>`;
+  }).join('');
+}
+async function adminBind(uid, svc, label){
+  const u = prompt(label + ' 的账号');
+  if (!u) return;
+  const p = prompt(label + ' 的密码');
+  if (!p) return;
+  const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/bindings/' + encodeURIComponent(svc), {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({username:u, password:p})
+  });
+  if (r.ok){ toast('已绑定'); paintBindsFor(uid); } else toast('绑定失败');
+}
+async function adminUnbind(uid, svc){
+  if (!confirm('解除这个绑定？')) return;
+  const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/bindings/' + encodeURIComponent(svc), {method:'DELETE'});
+  if (r.ok){ toast('已解除'); paintBindsFor(uid); } else toast('解除失败');
+}
+
+function openPanel(id){
+  OPEN = (OPEN===id?null:id);
+  paint();
+  if (OPEN === id){
+    paintLinksFor(id);      // 外链：重绘后同步拉（上一版 setTimeout 被重绘抢了）
+    paintBindsFor(id);      // 应用绑定：同理
+  }
+}
+
+async function paintLinksFor(uid){
+  const box = document.getElementById('links-' + uid);
+  if (!box) return;
+  try{
+    const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/links', {cache:'no-store'});
+    if (!r.ok){ box.textContent = '取不到（' + r.status + '）'; return; }
+    const d = await r.json();
+    const ls = d.my_links || [];
+    box.innerHTML = ls.length ? ls.map(L =>
+      `<div style="display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;margin-bottom:5px;background:var(--panel2)">`
+      + `<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">`
+      + `<span style="font-size:12px;color:var(--tx)">${esc(L.name)}</span>`
+      + `<span style="font-size:10.5px;color:var(--tx3);margin-left:6px">${esc(String(L.url||'').slice(0,28))}</span>`
+      + `</span>`
+      + `<button class="del" style="color:#c4342f;border-color:#e8c4c2;padding:3px 9px;font-size:11px" onclick="delLinkFor('${esc(uid)}','${esc(L.id)}')">删</button>`
+      + `</div>`
+    ).join('') : '<div style="color:var(--tx3);font-size:12px">还没有自己的链接</div>';
+  }catch(e){ box.textContent = '取不到'; }
+}
+
+async function addLinkFor(uid){
+  const n = (document.getElementById('ln-' + uid)||{}).value || '';
+  const u = (document.getElementById('lu-' + uid)||{}).value || '';
+  if (!n.trim() || !u.trim()){ toast('名称和网址都要填'); return; }
+  const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/links', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name:n.trim(), url:u.trim()})
+  });
+  if (r.ok){ toast('已添加'); paintLinksFor(uid); (document.getElementById('ln-'+uid)||{}).value=''; (document.getElementById('lu-'+uid)||{}).value=''; }
+  else toast('添加失败');
+}
+
+async function delLinkFor(uid, lid){
+  if (!confirm('删除这条链接？')) return;
+  const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/links/' + encodeURIComponent(lid), {method:'DELETE'});
+  if (r.ok){ toast('已删除'); paintLinksFor(uid); } else toast('删除失败');
+}
+
+function closePanel(){ OPEN = null; paint(); }
+
+function collect(){
+  const mods = [...document.querySelectorAll('input[data-k="module"]:checked')].map(x=>x.value);
+  // services 只收 data-k="service"（不含外网组），ext 单独收；
+  // 2026-11-05 之前这里把外网 10 条也塞进 services，把 ghost 的服务清单污染成 14 项。
+  const svcs = [...document.querySelectorAll('input[data-k="service"]')].filter(x=>x.checked).map(x=>x.value);
+  const extBoxes = [...document.querySelectorAll('input[data-k="ext"]')];
+  const exts = extBoxes.filter(x=>x.checked).map(x=>x.value);
+  // 全勾 = null（不限制），与后端语义一致
+  const ext = (extBoxes.length && exts.length === extBoxes.length) ? null : exts;
+  return {modules: mods, services: svcs, ext: ext};
+}
+
+async function save(uid){
+  const all = [...document.querySelectorAll('.panel.on button')];
+  all.forEach(b => b.disabled = true);
+  try{
+  const vis = collect();
+  const r = await fetch(`/api/admin/users/${encodeURIComponent(uid)}/visibility`, {
+    method:'PUT', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({visibility: vis})
+  });
+  if (r.ok){ toast('已保存'); await load(); }
+  else { const t = await r.text(); toast('保存失败：'+t.slice(0,60)); }
+  } finally { [...document.querySelectorAll('.panel.on button')].forEach(b => b.disabled = false); }
+}
+
+async function reset(uid){
+  // 2026-11-05 修竞态：恢复默认是异步的，刷新完成前必须禁用「保存」，
+  // 否则用户紧接着点保存，会用面板里**尚未刷新的旧勾选**把默认值覆盖回去。
+  const btns = [...document.querySelectorAll('.panel.on button')];
+  const saveBtn = btns.find(b => b.textContent.trim() === '保存');
+  const self = btns.find(b => b.textContent.trim() === '恢复角色默认');
+  if (saveBtn) saveBtn.disabled = true;
+  if (self) self.disabled = true;
+  try{
+    const r = await fetch(`/api/admin/users/${encodeURIComponent(uid)}/visibility`, {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({visibility: null})
+    });
+    if (r.ok){
+      const d = await r.json();
+      // 用返回值就地重绘勾选状态（不等整体 load，避免中间态被点走）
+      if (d && d.user && d.user.visibility) applyVisToPanel(d.user.visibility);
+      OPEN = uid;
+      await load();                       // 重拉列表 + 面板，刷新完成
+      toast('已恢复角色默认');
+    } else toast('操作失败');
+  } finally {
+    // load() 已经重建 DOM，旧按钮引用失效；如仍在页面上则恢复可用
+    const b2 = [...document.querySelectorAll('.panel.on button')];
+    b2.forEach(b => b.disabled = false);
+  }
+}
+
+// 把一份 visibility 直接刷到当前面板的勾选框上（不依赖重新渲染）
+function applyVisToPanel(vis){
+  const mods = vis.modules || [];
+  document.querySelectorAll('input[data-k="module"]').forEach(x => { x.checked = mods.includes(x.value); });
+  const sv = vis.services;
+  document.querySelectorAll('input[data-k="service"]').forEach(x => {
+    x.checked = (sv === null || sv === undefined) ? true : sv.includes(x.value);
+  });
+}
+
+async function copyFrom(uid){
+  const other = prompt('复制谁的服务配置？输入用户名（如 ghost）');
+  if (!other) return;
+  const r = await fetch(`/api/admin/users/${encodeURIComponent(uid)}/copy-from/${encodeURIComponent(other.trim())}`, {method:'POST'});
+  if (r.ok){ toast('已复制'); await load(); } else toast('复制失败：'+(await r.text()).slice(0,50));
+}
+
+// 2026-11-05：先确认身份（决定是否出角色下拉），拿不到也照常渲染
+fetch('/api/me', { cache: 'no-store' })
+  .then(function (r) { return r.ok ? r.json() : {}; })
+  .then(function (d) {
+    window.ME_ROLE = ((d || {}).user || {}).role || 'member';
+    // 2026-11-05：member 看到的是「个人设置」，不该显示「用户管理」
+    if (window.ME_ROLE !== 'admin') {
+      document.title = '个人设置 · 七小站';
+      var h = document.querySelector('h1');
+      if (h) h.textContent = '个人设置';
+    }
+  })
+  .catch(function () { window.ME_ROLE = 'member'; })
+  .then(function () { load(); });
+</script></body></html>

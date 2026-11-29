@@ -196,6 +196,22 @@ def update_token(
     _save(data)
 
 
+def find_user_by_svc_username(svc: str, username: str) -> str | None:
+    """反查：这个应用上的这个账号，绑在哪位 deck 成员身上。
+
+    免登录用（2026-11-01）：CW 那侧登录态确认了「我是 book 上的 tinyseven」，
+    回到 deck 就得知道「那是 deck 的谁」——靠绑定表反查，比按用户名猜准得多。
+    """
+    want = (username or "").strip().lower()
+    if not want:
+        return None
+    for uid, rows in (_load() or {}).items():
+        row = (rows or {}).get(svc) or {}
+        if (row.get("username") or "").strip().lower() == want:
+            return uid
+    return None
+
+
 def status(uid: str) -> dict[str, Any]:
     """给本人看的状态：绑定了哪些应用的哪些账号名（不含密码/token）。"""
     rows = _load().get(uid) or {}

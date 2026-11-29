@@ -262,8 +262,11 @@ class AbsAdapter(Adapter):
                         Signal(
                             svc="Audiobookshelf",
                             severity="ok",
-                            text="没有停在半途的有声书",
-                            evidence="mediaProgress 过滤后为空",
+                            # 只反映 ABS 这一个来源。以前写「没有停在半途的有声书」，
+                            # 摆在其他来源的「N 个内容停在半途」下面会被读成"什么都没在途"
+                            # （2026-11-03 ghost 首页三处互相打脸）。
+                            text="听课/播客：没有停在半途的",
+                            evidence="本人在 ABS 的 mediaProgress 过滤后为空",
                         )
                     )
         except Exception as exc:  # noqa: BLE001
@@ -444,8 +447,11 @@ async def authenticate(st: object, username: str, password: str) -> dict:
         data = resp.json()
     except Exception as exc:  # noqa: BLE001
         raise WriteError("Audiobookshelf 登录响应不是 JSON") from exc
-    token = data.get("token") or data.get("accessToken") or ""
     user = data.get("user") or {}
+    # 这台 ABS 的 /login 把 token 放在 **user.token** 里，顶层没有 token 字段
+    # （2026-11-03 实测响应 keys = user/userDefaultLibraryId/serverSettings/ereaderDevices/Source）。
+    # 老代码只读顶层，于是「登录 200 却报没有令牌」——建号验密这一步就是这么卡的。
+    token = data.get("token") or data.get("accessToken") or user.get("token") or ""
     if not token or not user.get("id"):
         raise WriteError("Audiobookshelf 登录响应里没有令牌")
     return {"token": token, "user_id": str(user["id"]), "server_id": ""}
