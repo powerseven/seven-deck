@@ -125,6 +125,15 @@ main{overflow:auto;padding:0 30px 36px}
 .theme button{font-size:11.5px;padding:5px 10px;border-radius:999px;color:var(--muted)}
 .theme button.on{background:var(--panel2);color:var(--txt);font-weight:600}
 
+/* 年份筛选（decisions/0079）：只在专辑/曲目视图出现，flex-wrap 保证窄屏不溢出 */
+.filterbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:2px 0 14px}
+.filterbar[hidden]{display:none}
+.filterbar label{font-size:12px;color:var(--muted);font-weight:600}
+.filterbar select{max-width:100%;padding:8px 30px 8px 11px;border:1px solid var(--line);border-radius:10px;
+  background:var(--panel);color:var(--txt);font:inherit;font-size:13px;cursor:pointer}
+.filterbar select:focus-visible,.filterbar label:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.filterbar .more{color:var(--muted);font-size:12px}
+
 .hero{display:flex;align-items:flex-end;gap:22px;padding:12px 0 28px}
 .hero .cover{width:168px;height:168px;border-radius:16px;box-shadow:var(--shadow);flex:none;
   background:var(--panel2) center/cover}
@@ -169,6 +178,9 @@ main{overflow:auto;padding:0 30px 36px}
 .tr .t{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .s{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tr .d{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+/* 曲目视图多一列年份；minmax(0,1fr) 让长标题先缩，不撑破 375px */
+#view-tracks .tr{grid-template-columns:34px minmax(0,1fr) auto auto}
+#view-tracks .tr .y{color:var(--muted);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
 
 /* 底部播放条 */
 .bar{position:fixed;left:0;right:0;bottom:0;height:var(--bar);z-index:20;display:grid;
@@ -286,6 +298,7 @@ main{overflow:auto;padding:0 30px 36px}
     <nav>
       <button class="on" data-view="home"><span class="ico">⌂</span>首页</button>
       <button data-view="albums"><span class="ico">☰</span>专辑</button>
+      <button data-view="tracks"><span class="ico">♪</span>曲目</button>
       <button data-view="artists"><span class="ico">♫</span>艺人</button>
     </nav>
     <div>
@@ -316,6 +329,14 @@ main{overflow:auto;padding:0 30px 36px}
       </div>
     </div>
 
+    <div class="filterbar" id="yearBar" hidden>
+      <label for="yearSel">发行年份</label>
+      <select id="yearSel">
+        <option value="all">全部年份</option>
+      </select>
+      <span class="more" id="yearHint"></span>
+    </div>
+
     <section id="view-home">
       <div class="hero" id="hero"></div>
       <section class="sec">
@@ -332,6 +353,12 @@ main{overflow:auto;padding:0 30px 36px}
       <div class="sec-h" style="margin-top:10px"><h2 id="albumsTitle">专辑</h2><span class="more" id="albumsCount"></span></div>
       <div class="grid" id="albumGrid"></div>
       <div style="text-align:center;margin:22px 0"><button class="btn ghost" id="moreBtn" onclick="loadMore()">加载更多</button></div>
+    </section>
+
+    <section id="view-tracks" hidden>
+      <div class="sec-h" style="margin-top:10px"><h2>曲目</h2><span class="more" id="tracksCount"></span></div>
+      <div class="tracks" id="trackList" style="border-top:0"></div>
+      <div style="text-align:center;margin:22px 0"><button class="btn ghost" id="trackMoreBtn" onclick="loadMoreTracks()">加载更多</button></div>
     </section>
 
     <section id="view-artists" hidden>
@@ -427,6 +454,8 @@ applyTheme();
 /* ── 基础 ───────────────────────────────────────────────── */
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* 内联事件属性里的 JS 串（decisions/0055）：先按 JS 串转义，再交给 esc 过属性层。 */
+const jsq=t=>esc(String(t??'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r/g,'\\r').replace(/\n/g,'\\n'));
 async function api(path){
   const r=await fetch(path,{credentials:'same-origin'});
   if(r.status===401){ location.href='/login'; throw new Error('unauth'); }
@@ -435,28 +464,37 @@ async function api(path){
 const fmt=s=>{s=Math.max(0,Math.round(s||0));const m=Math.floor(s/60),x=s%60;return m+':'+String(x).padStart(2,'0');};
 
 /* ── 视图切换 ───────────────────────────────────────────── */
-const views=['home','albums','artists','album','search','playlist','favorites','recent'];
+const views=['home','albums','tracks','artists','album','search','playlist','favorites','recent'];
 function show(v){
+  state.view=v;
+  viewEpoch++;
   views.forEach(x=>{$('view-'+x).hidden = x!==v;});
+  $('yearBar').hidden = !(v==='tracks' || (v==='albums'&&state.albumScope==='library'));
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.view===v));
 }
 function go(v,sort){
-  if(v==='albums'){ state.sort=sort||state.sort; loadAlbums(true); }
-  if(v==='artists') loadArtists();
+  if(v==='albums'){ state.sort=sort||state.sort; state.albumScope='library'; show('albums'); loadAlbums(true); return; }
+  if(v==='tracks'){ show('tracks'); loadTracks(true); return; }
+  if(v==='artists'){ show('artists'); loadArtists(); return; }
   show(v);
 }
 
 /* ── 数据 ───────────────────────────────────────────────── */
-const state={albums:[],start:0,hasMore:true,sort:'DateCreated',queue:[],qi:-1,shuffle:false,repeat:false,tracks:[]};
-const PAGE=60;
+const state={view:'home',albumScope:'library',albums:[],start:0,hasMore:true,sort:'DateCreated',year:'all',
+  tracks:[],tracksTotal:0,trackStart:0,trackHasMore:false,
+  queue:[],qi:-1,shuffle:false,repeat:false};
+const PAGE=60, TRACK_PAGE=100;
+let albumsSeq=0, tracksSeq=0;
+/* 导航代数：show() 每次切换都 +1；异步响应只在代数未变时提交 DOM（decisions/0079）。 */
+let viewEpoch=0;
 
 function card(a,round){
-  return `<button class="card${round?' round':''}" onclick="openAlbum('${esc(a.ref)}')">
+  return `<button class="card${round?' round':''}" onclick="openAlbum('${jsq(a.ref)}')">
     <div class="art" style="background-image:url('${esc(a.image)}')"><span class="play">▶</span></div>
     <div class="t">${esc(a.title)}</div><div class="s">${esc(a.sub)}</div></button>`;
 }
 function artistCard(a){
-  return `<button class="card round" onclick="openArtist('${esc(a.ref)}','${esc(a.title)}')">
+  return `<button class="card round" onclick="openArtist('${jsq(a.ref)}','${jsq(a.title)}')">
     <div class="art" style="background-image:url('${esc(a.image)}')"></div>
     <div class="t">${esc(a.title)}</div><div class="s">艺人</div></button>`;
 }
@@ -475,36 +513,151 @@ async function loadHome(){
       <div class="meta"><div class="tag">最近添加</div><h1>${esc(h.title)}</h1>
         <p>${esc(h.sub)}${h.count?' · '+h.count+' 首':''}</p>
         <div class="acts">
-          <button class="btn primary" onclick="openAlbum('${esc(h.ref)}')">▶ 打开</button>
+          <button class="btn primary" onclick="openAlbum('${jsq(h.ref)}')">▶ 打开</button>
           <button class="btn ghost" onclick="shuffleAll()">随机播放</button>
         </div></div>`;
   }
 
 }
 
+/* ── 年份筛选（decisions/0079）────────────────────────────── */
+function yearLabel(y){
+  if(y==='all'||y===''||y===undefined) return '全部年份';
+  if(y===null||y==='unknown') return '未标注';
+  return String(y);
+}
+function yearValue(){
+  return state.year==='all'?'all':state.year==='unknown'?'unknown':String(state.year);
+}
+async function loadYears(){
+  const sel=$('yearSel'), hint=$('yearHint');
+  const current=yearValue();
+  try{
+    const r=await api('/api/music/years');
+    if(!r||!r.ok) throw new Error('years');
+    const rows=Array.isArray(r.years)?r.years:[];
+    const unknown=(r.unknown&&Number(r.unknown.tracks)||0)+(r.unknown&&Number(r.unknown.albums)||0);
+    sel.innerHTML='<option value="all">全部年份</option>'
+      +rows.map(x=>`<option value="${esc(x.year)}">${esc(x.year)} 年 · ${Number(x.tracks)||0} 首</option>`).join('')
+      +(unknown>0?'<option value="unknown">未标注</option>':'');
+    const total=r.total||{};
+    hint.textContent=`${Number(total.tracks)||0} 首 · ${Number(total.albums)||0} 张专辑`;
+  }catch(e){
+    sel.innerHTML='<option value="all">全部年份</option><option value="unknown">未标注</option>';
+    hint.textContent='年份列表取不到，可先看全部 / 未标注';
+  }
+  sel.value=[...sel.options].some(o=>o.value===current)?current:'all';
+  state.year=sel.value==='all'?'all':sel.value==='unknown'?'unknown':Number(sel.value);
+}
+function onYearChange(raw){
+  state.year=raw==='all'?'all':raw==='unknown'?'unknown':Number(raw);
+  if(state.view==='tracks') loadTracks(true);
+  else if(state.view==='albums'&&state.albumScope==='library') loadAlbums(true);
+}
+
+/* ── 专辑列表 ───────────────────────────────────────────── */
+function albumError(){
+  $('albumsTitle').textContent='专辑';
+  $('albumsCount').textContent='取不到专辑';
+  $('albumGrid').innerHTML='<div class="empty">取不到专辑，稍后再试</div>';
+  $('moreBtn').hidden=true;
+}
 async function loadAlbums(reset){
-  if(reset){state.start=0;state.hasMore=true;state.albums=[];}
-  const r=await api(`/api/music/albums?sort=${encodeURIComponent(state.sort)}&limit=${PAGE}&start=${state.start}`);
-  const items=r.items||[];
-  state.albums=state.albums.concat(items);
-  state.start+=items.length;
-  state.hasMore=items.length===PAGE;
-  $('albumGrid').innerHTML=state.albums.map(card).join('')||'<div class="empty">没有专辑</div>';
-  $('albumsTitle').textContent=state.sort==='DateCreated'?'最近添加':'全部专辑';
-  $('albumsCount').textContent=state.albums.length+' 张';
-  $('moreBtn').hidden=!state.hasMore;
-  show('albums');
+  const my=++albumsSeq;
+  const epoch=viewEpoch, view=state.view;
+  if(reset){state.albumScope='library';state.start=0;state.hasMore=false;state.albums=[];$('albumGrid').innerHTML='';}
+  $('albumsCount').textContent='读取中…';
+  $('moreBtn').hidden=true;
+  try{
+    const r=await api(`/api/music/albums?sort=${encodeURIComponent(state.sort)}&limit=${PAGE}&start=${state.start}&year=${encodeURIComponent(yearValue())}`);
+    if(my!==albumsSeq || epoch!==viewEpoch || state.view!==view) return;
+    if(!r||!r.ok){
+      if(reset){ albumError(); }
+      else { $('albumsCount').textContent='加载更多失败，请重试'; $('moreBtn').hidden=!state.hasMore; }
+      return;
+    }
+    const items=r.items||[];
+    state.albums=reset?items:state.albums.concat(items);
+    state.start+=items.length;
+    const hasTotal=Number.isFinite(Number(r.total));
+    const total=hasTotal?Number(r.total):state.albums.length;
+    state.hasMore=hasTotal?state.start<total:items.length===PAGE;
+    $('albumGrid').innerHTML=state.albums.map(card).join('')
+      ||`<div class="empty">${state.year==='unknown'?'没有未标注年份的专辑':'这一年没有专辑'}</div>`;
+    const baseTitle=state.sort==='DateCreated'?'最近添加':'全部专辑';
+    $('albumsTitle').textContent=state.year==='all'?baseTitle:baseTitle+' · '+yearLabel(state.year);
+    $('albumsCount').textContent=hasTotal?total+' 张':state.albums.length+' 张（已加载）';
+    $('moreBtn').hidden=!state.hasMore;
+  }catch(e){
+    if(my!==albumsSeq || epoch!==viewEpoch || state.view!==view) return;
+    if(reset){ albumError(); }
+    else { $('albumsCount').textContent='加载更多失败，请重试'; $('moreBtn').hidden=!state.hasMore; }
+  }
 }
 function loadMore(){loadAlbums(false);}
 
+/* ── 曲目列表 ───────────────────────────────────────────── */
+function trackError(){
+  $('tracksCount').textContent='取不到曲目';
+  $('trackList').innerHTML='<div class="empty">取不到曲目，稍后再试</div>';
+  $('trackMoreBtn').hidden=true;
+}
+function trackRow(t,i){
+  return `<div class="tr" data-i="${i}" onclick="playTracks(${i})">
+    <div class="n">${i+1}</div>
+    <div><div class="t">${esc(t.title)}</div><div class="s">${esc([t.album,t.artist].filter(Boolean).join(' · '))}</div></div>
+    <div class="y">${esc(yearLabel(t.year))}</div>
+    <div class="d">${t.dur?fmt(t.dur):''}</div></div>`;
+}
+async function loadTracks(reset){
+  const my=++tracksSeq;
+  const epoch=viewEpoch, view=state.view;
+  if(reset){state.trackStart=0;state.tracks=[];state.tracksTotal=0;state.trackHasMore=false;$('trackList').innerHTML='';}
+  $('tracksCount').textContent='读取中…';
+  $('trackMoreBtn').hidden=true;
+  try{
+    const r=await api(`/api/music/tracks?year=${encodeURIComponent(yearValue())}&limit=${TRACK_PAGE}&start=${state.trackStart}`);
+    if(my!==tracksSeq || epoch!==viewEpoch || state.view!==view) return;
+    if(!r||!r.ok){
+      if(reset){ trackError(); }
+      else { $('tracksCount').textContent='加载更多失败，请重试'; $('trackMoreBtn').hidden=!state.trackHasMore; }
+      return;
+    }
+    const items=r.items||[];
+    state.tracks=reset?items:state.tracks.concat(items);
+    state.tracksTotal=Number(r.total)||0;
+    state.trackStart+=items.length;
+    state.trackHasMore=state.trackStart<state.tracksTotal;
+    $('tracksCount').textContent=`${yearLabel(r.year)} · ${state.tracksTotal} 首`;
+    $('trackList').innerHTML=state.tracks.length?state.tracks.map(trackRow).join('')
+      :`<div class="empty">${state.year==='unknown'?'没有未标注年份的曲目':'这一年没有曲目'}</div>`;
+    $('trackMoreBtn').hidden=!state.trackHasMore;
+  }catch(e){
+    if(my!==tracksSeq || epoch!==viewEpoch || state.view!==view) return;
+    if(reset){ trackError(); }
+    else { $('tracksCount').textContent='加载更多失败，请重试'; $('trackMoreBtn').hidden=!state.trackHasMore; }
+  }
+}
+function loadMoreTracks(){ if(state.trackHasMore) loadTracks(false); }
+function playTracks(i){
+  const list=state.tracks||[]; if(!list.length) return;
+  state.queue=list.map(t=>({ref:t.ref,title:t.title,
+    sub:[t.album,t.artist].filter(Boolean).join(' · '),image:t.image||'',dur:t.dur}));
+  state.qi=i; playCurrent();
+}
+
 async function loadArtists(){
+  const epoch=viewEpoch;
   const r=await api('/api/music/artists?limit=200');
+  if(epoch!==viewEpoch) return;
   $('artistGrid').innerHTML=(r.items||[]).map(artistCard).join('')||'<div class="empty">没有艺人</div>';
-  show('artists');
 }
 
 async function openArtist(id,name){
+  const my=++albumsSeq, epoch=viewEpoch;
   const r=await api(`/api/music/artists/${encodeURIComponent(id)}/albums`);
+  if(my!==albumsSeq || epoch!==viewEpoch) return;
+  state.albumScope='artist';
   state.albums=r.items||[];
   $('albumGrid').innerHTML=state.albums.map(card).join('')||'<div class="empty">这位艺人还没有专辑</div>';
   $('albumsTitle').textContent=name;
@@ -559,7 +712,7 @@ async function loadPlaylists(){
   const r=await api('/api/music/playlists').catch(()=>null);
   const box=$('pls');
   const items=(r&&r.items)||[];
-  box.innerHTML=items.length?items.map(p=>`<button onclick="openPlaylist('${esc(p.name)}')" title="${esc(p.name)}">${esc(p.name)} <span style="opacity:.5">${p.count}</span></button>`).join(''):'<button disabled style="opacity:.5">没有歌单</button>';
+  box.innerHTML=items.length?items.map(p=>`<button onclick="openPlaylist('${jsq(p.name)}')" title="${esc(p.name)}">${esc(p.name)} <span style="opacity:.5">${p.count}</span></button>`).join(''):'<button disabled style="opacity:.5">没有歌单</button>';
 }
 async function openPlaylist(name){
   show('playlist');
@@ -874,11 +1027,13 @@ document.querySelectorAll('nav button[data-view]').forEach(b=>{
 document.querySelectorAll('#quick button[data-sort]').forEach(b=>{
   b.onclick=()=>go('albums',b.dataset.sort);
 });
+$('yearSel').addEventListener('change',e=>onYearChange(e.target.value));
 
 /* ── 启动 ───────────────────────────────────────────────── */
 (async function boot(){
   const ok = await loadContext().catch(()=>false);
   if(!ok){ showGate(true); return; }
+  loadYears().catch(()=>{});
   loadPlaylists().catch(()=>{});
   loadFavSet().catch(()=>{});
   loadHome().catch(()=>{ $('foot').textContent='音乐库连不上'; });

@@ -29,9 +29,28 @@ def client(monkeypatch):
 
 
 def _fake_adapter(monkeypatch):
+    rows = [{"ref": "a1", "title": "专辑", "sub": "艺人", "year": 2000, "image": "", "count": 1}]
+
     async def albums(limit=120, start=0, sort="SortName", user_id=""):
         assert user_id == EMBY_UID, "必须按登录人的 Emby 身份取数"
-        return [{"ref": "a1", "title": "专辑", "sub": "艺人", "year": 2000, "image": "", "count": 1}]
+        return rows
+
+    async def albums_page(limit=120, start=0, sort="SortName", user_id="", year="all"):
+        assert user_id == EMBY_UID, "必须按登录人的 Emby 身份取数"
+        return {"year": "all" if year == "all" else year, "total": len(rows), "items": rows}
+
+    async def years(user_id=""):
+        assert user_id == EMBY_UID
+        return {"years": [{"year": 2000, "tracks": 1, "albums": 1}],
+                "unknown": {"tracks": 0, "albums": 0},
+                "total": {"tracks": 1, "albums": 1}}
+
+    async def tracks(year="all", limit=100, start=0, user_id=""):
+        assert user_id == EMBY_UID
+        return {"year": None if year == "unknown" else year,
+                "total": 1,
+                "items": [{"ref": "t1", "title": "歌", "artist": "艺人", "album": "专辑",
+                           "year": 2000, "dur": 3.0, "image": ""}]}
 
     async def artists(limit=120, user_id=""):
         assert user_id == EMBY_UID
@@ -58,6 +77,9 @@ def _fake_adapter(monkeypatch):
 
     for name, fn in {
         "music_albums": albums,
+        "music_albums_page": albums_page,
+        "music_years": years,
+        "music_tracks": tracks,
         "music_artists": artists,
         "music_album": album,
         "music_artist_albums": artist_albums,
@@ -81,6 +103,9 @@ def test_every_music_route_works_when_bound(client, monkeypatch):
     _fake_adapter(monkeypatch)
 
     for path in [
+        "/api/music/years",
+        "/api/music/tracks",
+        "/api/music/albums?year=2000",
         "/api/music/albums",
         "/api/music/artists",
         "/api/music/albums/a1",

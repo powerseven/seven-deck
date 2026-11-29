@@ -2515,6 +2515,35 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         except Exception:  # noqa: BLE001 - 凭据坏了就当作没绑
             return ""
 
+    def _parse_music_year(raw: str | None) -> tuple[str | int | None, str | None]:
+        """解析年份筛选参数（decisions/0079）：all / unknown / 1..9999。
+
+        返回 (目标值, 错误说明)。任何非法输入都返回说明文字、由路由回 400，
+        不允许把用户可控的 year 送进 int() 后冒 500（FR-8）。
+        """
+        text = str(raw if raw is not None else "")
+        if not text:
+            return None, "year 不能为空；不筛选请省略参数或传 all"
+        if text == "all":
+            return "all", None
+        if text == "unknown":
+            return "unknown", None
+        if not (text.isascii() and text.isdigit()):
+            return None, "year 必须是 all、unknown 或 1-9999 的整数（不能含空格、正负号或小数点）"
+        if len(text) > 4:
+            return None, "year 数字过长，只接受 1-9999"
+        try:
+            year = int(text)
+        except ValueError:  # pragma: no cover - 长度已挡，防御未来 Python 行为
+            return None, "year 无法解析，只接受 1-9999"
+        if 1 <= year <= 9999:
+            return year, None
+        return None, "year 超出范围，只接受 1-9999"
+
+    async def _music_failed() -> JSONResponse:
+        """音乐库取数失败的统一出口：200 + ok:false，页面能识别且不整页 500。"""
+        return JSONResponse({"ok": False, "error": "music_unavailable"})
+
     # ── 音乐库页面（decisions/0072）──────────────────────────────────
     #
     # 浏览与播放分离：这里只出「看什么」的只读数据，播放仍走 0039/0050
@@ -2536,20 +2565,78 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         resp.headers["Cache-Control"] = "no-cache"
         return resp
 
+    @app.get("/api/music/years")
+    async def api_music_years(request: Request) -> JSONResponse:
+        """年份选项与全量计数（decisions/0079）；按当前 Emby 账号隔离。"""
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        try:
+            data = await emby_media.music_years(_music_emby_uid(user))
+        except Exception as exc:  # noqa: BLE001 - 上游失败不拖垮页面
+            log.warning("music years failed: %s", type(exc).__name__)
+            return await _music_failed()
+        return JSONResponse({"ok": True, **data})
+
+    @app.get("/api/music/tracks")
+    async def api_music_tracks(
+        request: Request,
+        year: str = Query("all"),
+        limit: int = Query(100, ge=1, le=200),
+        start: int = Query(0, ge=0),
+    ) -> JSONResponse:
+        """可分页的曲目视图（decisions/0079）；年份只认条目自身 ProductionYear。"""
+        user = _current_user(request)
+        if user is None:
+            return _denied_user()
+        target, year_error = _parse_music_year(year)
+        if year_error:
+            return JSONResponse(
+                {"ok": False, "error": "bad_year", "detail": year_error}, status_code=400
+            )
+        try:
+            data = await emby_media.music_tracks(target, limit, start, _music_emby_uid(user))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("music tracks failed: %s", type(exc).__name__)
+            return await _music_failed()
+        return JSONResponse(
+            {
+                "ok": True,
+                "year": data["year"],
+                "total": data["total"],
+                "start": start,
+                "limit": limit,
+                "items": data["items"],
+            }
+        )
+
     @app.get("/api/music/albums")
     async def api_music_albums(
         request: Request,
         limit: int = Query(120, ge=1, le=300),
         start: int = Query(0, ge=0),
         sort: str = Query("SortName"),
+        year: str = Query("all"),
     ) -> JSONResponse:
         user = _current_user(request)
         if user is None:
             return _denied_user()
         if sort not in ("SortName", "DateCreated", "ProductionYear"):
             sort = "SortName"
+        target, year_error = _parse_music_year(year)
+        if year_error:
+            return JSONResponse(
+                {"ok": False, "error": "bad_year", "detail": year_error}, status_code=400
+            )
+        try:
+            data = await emby_media.music_albums_page(
+                limit, start, sort, _music_emby_uid(user), target
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("music albums failed: %s", type(exc).__name__)
+            return await _music_failed()
         return JSONResponse(
-            {"ok": True, "items": await emby_media.music_albums(limit, start, sort, _music_emby_uid(user))}
+            {"ok": True, "year": data["year"], "total": data["total"], "items": data["items"]}
         )
 
     @app.get("/api/music/artists")

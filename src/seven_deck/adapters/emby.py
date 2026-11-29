@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import time
 from typing import Any
 
 from ..models import AdapterResult, ResumeItem, SearchHit, Signal
@@ -9,6 +11,8 @@ from .base import Adapter, AuthError, SearchError, WriteError, get_retry, make_c
 TICKS = 10_000_000.0  # Emby 用 100ns 计时
 
 TYPE_LABEL = {"Movie": "电影", "Episode": "剧集", "Audio": "音乐", "MusicVideo": "MV"}
+
+log = logging.getLogger(__name__)
 
 
 def _settings():
@@ -711,10 +715,71 @@ async def music_lyrics(item_id: str) -> dict[str, Any] | None:
         return {"lrc": text}
 
 
-# ── 音乐库浏览（decisions/0072）──────────────────────────────────────
+# ── 音乐库浏览（decisions/0072、0079）────────────────────────────────
 #
 # 与 music_search 同一层：只回内部统一字段（ref/title/sub/image/year），
 # 上游字段名与地址不出适配器；封面走 `emby_public`（0005：输出用公网地址）。
+
+
+class MusicError(RuntimeError):
+    """音乐库取数失败（上游不可用/扫描不完整）；路由翻译成 ok:false。"""
+
+
+def _year_of(item: dict) -> int | None:
+    """把条目的发行年份归一化为 1..9999 的整数，否则 None（decisions/0079）。
+
+    只认 int 与纯 ASCII 数字字符串；bool、float、0、负数、越界、脏字符串都算
+    「未标注」。这里不读专辑年份回退曲目年份——两边各按自己的字段算。
+    """
+    raw = item.get("ProductionYear")
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if 1 <= raw <= 9999 else None
+    if isinstance(raw, str):
+        text = raw.strip()
+        # 先在 int() 前限制长度：CPython 对超长十进制串的 int() 会抛 ValueError，
+        # 上游脏值也不能把整条取数路径打成异常（FR-8 同样的 500 教训）。
+        if text.isascii() and text.isdigit() and len(text) <= 4:
+            try:
+                year = int(text)
+            except ValueError:  # pragma: no cover - 长度已挡，防御未来 Python 行为
+                return None
+            return year if 1 <= year <= 9999 else None
+    return None
+
+
+def _first_artist(item: dict) -> str:
+    """Emby 的 Artists 可能是字符串列表，也可能是对象列表；都认。"""
+    artists = item.get("Artists") or []
+    if isinstance(artists, str):
+        if artists.strip():
+            return artists.strip()
+    elif artists:
+        first = artists[0]
+        if isinstance(first, dict):
+            name = str(first.get("Name") or "")
+        else:
+            name = str(first or "")
+        if name:
+            return name
+    return str(item.get("AlbumArtist") or "")
+
+
+def _track_row(item: dict, base: str) -> dict[str, Any]:
+    """曲目行只回页面契约字段；Emby 原始字段名不出适配器。"""
+    ticks = item.get("RunTimeTicks") or 0
+    dur = ticks / TICKS if ticks else 0
+    return {
+        "ref": str(item.get("Id") or ""),
+        "title": str(item.get("Name") or "未命名"),
+        "artist": _first_artist(item),
+        "album": str(item.get("Album") or ""),
+        "year": _year_of(item),
+        "dur": round(dur, 1) if dur else None,
+        "image": _music_image(item, base, 120),
+    }
+
 
 def _music_image(item: dict, base: str, size: int = 400) -> str:
     tag = (item.get("ImageTags") or {}).get("Primary")
@@ -732,7 +797,7 @@ def _album_row(item: dict, base: str) -> dict[str, Any]:
         artist = str(artists[0].get("Name") or "")
     elif item.get("AlbumArtist"):
         artist = str(item.get("AlbumArtist") or "")
-    year = item.get("ProductionYear")
+    year = _year_of(item)
     bits = [x for x in [artist, str(year) if year else ""] if x]
     return {
         "ref": str(item.get("Id") or ""),
@@ -744,32 +809,435 @@ def _album_row(item: dict, base: str) -> dict[str, Any]:
     }
 
 
-async def music_albums(limit: int = 120, start: int = 0, sort: str = "SortName", user_id: str = "") -> list[dict[str, Any]]:
-    """专辑列表。排序：SortName（专辑名）/ DateCreated（最近添加）/ ProductionYear。"""
-    st = _settings()
-    uid = user_id or st.emby_user
-    if not (st.emby_url and st.emby_key and uid):
-        return []
+_YEAR_INDEX_TTL = 600
+_YEAR_INDEX_MAX = 8
+_YEAR_INDEX: dict[str, dict[str, Any]] = {}
+_YEAR_LOCKS: dict[str, asyncio.Lock] = {}
+
+_TRACK_FIELDS = (
+    "ProductionYear,RunTimeTicks,Artists,Album,AlbumId,IndexNumber,"
+    "ParentIndexNumber,ImageTags,AlbumArtist"
+)
+_ALBUM_FIELDS = "ProductionYear,AlbumArtist,AlbumArtists,ChildCount,ImageTags,DateCreated"
+
+
+def _fresh_year_index(uid: str) -> dict[str, Any] | None:
+    cached = _YEAR_INDEX.get(uid)
+    if cached and time.time() - float(cached.get("at") or 0) < _YEAR_INDEX_TTL:
+        return cached
+    return None
+
+
+def _index_number(raw: Any) -> int:
+    if isinstance(raw, bool):
+        return 0
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if text.isascii() and text.isdigit() and len(text) <= 9:
+            try:
+                return int(text)
+            except ValueError:  # pragma: no cover - 长度已挡
+                return 0
+    return 0
+
+
+def _track_sort_key(row: dict[str, Any], item: dict) -> tuple:
+    year = row.get("year")
+    return (
+        year is None,
+        -(year or 0),
+        str(row.get("album") or "").casefold(),
+        _index_number(item.get("ParentIndexNumber")),
+        _index_number(item.get("IndexNumber")),
+        str(row.get("title") or "").casefold(),
+        str(row.get("ref") or ""),
+    )
+
+
+def _reported_total(data: dict) -> int | None:
+    """Emby 明确给出的非负整数总数；缺失、bool、负数都算「没说」。"""
+    raw = data.get("TotalRecordCount")
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int) and raw >= 0:
+        return raw
+    return None
+
+
+async def _scan_music_items(
+    client: Any,
+    st: Any,
+    uid: str,
+    item_type: str,
+    fields: str,
+    limit: int,
+) -> list[dict]:
+    """分页扫描某一类条目，失败或读不齐就抛 MusicError，绝不返回半成品。
+
+    两个用途故意分开（decisions/0079）：
+    - 停止条件：只看服务端是否返回空页。不能拿 TotalRecordCount 当停止条件，
+      否则上游少报总数时会把第一页当成读完了。
+    - 完整性校验：单独保存 claimed_total（上游宣称）与 actual_total（实际拿到），
+      扫描结束后比较；不一致就记日志并抛错，不写缓存。
+    """
     headers = {"X-Emby-Token": st.emby_key}
-    async with make_client(st) as client:
-        r = await get_retry(
-            client,
-            f"{st.emby_url}/Items",
-            headers=headers,
-            params={
-                "UserId": uid,
-                "Recursive": "true",
-                "IncludeItemTypes": "MusicAlbum",
-                "SortBy": sort,
-                "SortOrder": "Descending" if sort == "DateCreated" else "Ascending",
-                "StartIndex": max(0, start),
-                "Limit": max(1, min(limit, 300)),
-                "Fields": "ProductionYear,AlbumArtist,AlbumArtists,ChildCount,ImageTags",
-            },
-        )
+    rows: list[dict] = []
+    seen: set[str] = set()
+    claimed_total: int | None = None
+    start = 0
+    stop_reason = ""
+    for _ in range(500):
+        try:
+            r = await get_retry(
+                client,
+                f"{st.emby_url}/Items",
+                headers=headers,
+                params={
+                    "UserId": uid,
+                    "Recursive": "true",
+                    "IncludeItemTypes": item_type,
+                    "StartIndex": start,
+                    "Limit": limit,
+                    "SortBy": "SortName",
+                    "SortOrder": "Ascending",
+                    "Fields": fields,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - 网络/超时统一翻译
+            raise MusicError("music_unavailable") from exc
         if r.status_code != 200:
-            return []
-        return [_album_row(it, st.emby_public) for it in (r.json() or {}).get("Items") or []]
+            raise MusicError("music_unavailable")
+        try:
+            data = r.json() or {}
+        except Exception as exc:  # noqa: BLE001
+            raise MusicError("music_unavailable") from exc
+        page = data.get("Items") or []
+        reported = _reported_total(data)
+        # 0 且本页有条目通常表示 Emby 把「未知」写成 0；不能拿它当宣称总数，
+        # 否则会把正常全库扫描误判成 incomplete（D3/D4 的共同边界）。
+        if claimed_total is None and reported is not None:
+            if reported > 0 or (not page and not rows):
+                claimed_total = reported
+        before = len(rows)
+        for item in page:
+            ref = str(item.get("Id") or "")
+            if not ref or ref in seen:
+                continue
+            seen.add(ref)
+            rows.append(item)
+        if not page:
+            stop_reason = "empty_page"
+            break
+        if len(rows) == before:
+            # 服务端没有按 StartIndex 前进（返回同一页），继续请求只会死循环。
+            raise MusicError("music_scan_incomplete: no_progress")
+        start += len(page)
+    else:
+        stop_reason = "page_cap"
+
+    actual_total = len(rows)
+    if stop_reason != "empty_page":
+        log.warning(
+            "music scan stopped without empty page: type=%s claimed=%s actual=%s reason=%s",
+            item_type, claimed_total, actual_total, stop_reason or "loop_exhausted",
+        )
+        raise MusicError(
+            "music_scan_incomplete: "
+            f"type={item_type} claimed={claimed_total} actual={actual_total} "
+            f"reason={stop_reason or 'loop_exhausted'}"
+        )
+    if claimed_total is not None and actual_total != claimed_total:
+        log.warning(
+            "music scan total mismatch: type=%s claimed=%s actual=%s",
+            item_type, claimed_total, actual_total,
+        )
+        raise MusicError(
+            "music_scan_incomplete: "
+            f"type={item_type} claimed={claimed_total} actual={actual_total}"
+        )
+    return rows
+
+
+async def _build_library_index(st: Any, uid: str) -> dict[str, Any]:
+    async with make_client(st) as client:
+        audio_items, album_items = await asyncio.gather(
+            _scan_music_items(client, st, uid, "Audio", _TRACK_FIELDS, 1000),
+            _scan_music_items(client, st, uid, "MusicAlbum", _ALBUM_FIELDS, 500),
+        )
+    base = st.emby_public or st.emby_url
+
+    track_pairs: list[tuple[dict[str, Any], dict]] = []
+    for item in audio_items:
+        row = _track_row(item, base)
+        if row["ref"]:
+            track_pairs.append((row, item))
+    track_pairs.sort(key=lambda pair: _track_sort_key(pair[0], pair[1]))
+    tracks = [row for row, _ in track_pairs]
+
+    albums: list[tuple[dict[str, Any], str]] = []
+    for item in album_items:
+        row = _album_row(item, base)
+        if row["ref"]:
+            albums.append((row, str(item.get("DateCreated") or "")))
+
+    years: dict[int, dict[str, int]] = {}
+    unknown = {"tracks": 0, "albums": 0}
+    for row in tracks:
+        year = row.get("year")
+        if year is None:
+            unknown["tracks"] += 1
+        else:
+            years.setdefault(year, {"tracks": 0, "albums": 0})["tracks"] += 1
+    for row, _ in albums:
+        year = row.get("year")
+        if year is None:
+            unknown["albums"] += 1
+        else:
+            years.setdefault(year, {"tracks": 0, "albums": 0})["albums"] += 1
+    year_rows = [
+        {"year": year, "tracks": counts["tracks"], "albums": counts["albums"]}
+        for year, counts in sorted(years.items(), key=lambda pair: -pair[0])
+        if counts["tracks"] or counts["albums"]
+    ]
+    return {
+        "at": time.time(),
+        "tracks": tracks,
+        "albums": albums,
+        "years": year_rows,
+        "unknown": unknown,
+        "total": {"tracks": len(tracks), "albums": len(albums)},
+    }
+
+
+async def _music_library_index(user_id: str) -> dict[str, Any]:
+    """按 Emby 账号隔离的年份索引（10 分钟），是年份/曲目/专辑筛选的唯一事实源。"""
+    uid = str(user_id or "")
+    if not uid:
+        raise MusicError("missing_user")
+    st = _settings()
+    if not (st.emby_url and st.emby_key):
+        raise MusicError("music_unavailable")
+    cached = _fresh_year_index(uid)
+    if cached is not None:
+        return cached
+    lock = _YEAR_LOCKS.setdefault(uid, asyncio.Lock())
+    async with lock:
+        cached = _fresh_year_index(uid)
+        if cached is not None:
+            return cached
+        fresh = await _build_library_index(st, uid)
+        _YEAR_INDEX[uid] = fresh
+        if len(_YEAR_INDEX) > _YEAR_INDEX_MAX:
+            stale = min(
+                (key for key in _YEAR_INDEX if key != uid),
+                key=lambda key: float(_YEAR_INDEX[key].get("at") or 0),
+                default=None,
+            )
+            if stale is not None:
+                _YEAR_INDEX.pop(stale, None)
+        return fresh
+
+
+async def _count_albums(st: Any, uid: str) -> int | None:
+    """单独发一次 Limit=1 的计数请求；拿不到明确总数就返回 None。
+
+    这是 decisions/0079 对「Emby 在专辑列表里不返回 TotalRecordCount」的兜底：
+    页面绝不能再把当前页长度当全量总数。
+    """
+    headers = {"X-Emby-Token": st.emby_key}
+    try:
+        async with make_client(st) as client:
+            r = await get_retry(
+                client,
+                f"{st.emby_url}/Items",
+                headers=headers,
+                params={
+                    "UserId": uid,
+                    "Recursive": "true",
+                    "IncludeItemTypes": "MusicAlbum",
+                    "StartIndex": 0,
+                    "Limit": 1,
+                    "Fields": "ProductionYear",
+                },
+            )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("music album count failed: %s", type(exc).__name__)
+        return None
+    if r.status_code != 200:
+        return None
+    try:
+        data = r.json() or {}
+    except Exception:  # noqa: BLE001
+        return None
+    return _reported_total(data)
+
+
+async def _albums_direct(
+    limit: int, start: int, sort: str, uid: str
+) -> tuple[list[dict[str, Any]], int]:
+    """不按年份过滤时的直查路径：保留「最近添加」等现有排序行为。"""
+    st = _settings()
+    if not (st.emby_url and st.emby_key):
+        raise MusicError("music_unavailable")
+    headers = {"X-Emby-Token": st.emby_key}
+    try:
+        async with make_client(st) as client:
+            r = await get_retry(
+                client,
+                f"{st.emby_url}/Items",
+                headers=headers,
+                params={
+                    "UserId": uid,
+                    "Recursive": "true",
+                    "IncludeItemTypes": "MusicAlbum",
+                    "SortBy": sort,
+                    "SortOrder": "Descending" if sort == "DateCreated" else "Ascending",
+                    "StartIndex": max(0, start),
+                    "Limit": max(1, min(limit, 300)),
+                    "Fields": _ALBUM_FIELDS,
+                },
+            )
+    except Exception as exc:  # noqa: BLE001
+        raise MusicError("music_unavailable") from exc
+    if r.status_code != 200:
+        raise MusicError("music_unavailable")
+    try:
+        data = r.json() or {}
+    except Exception as exc:  # noqa: BLE001
+        raise MusicError("music_unavailable") from exc
+    items = [_album_row(item, st.emby_public or st.emby_url) for item in data.get("Items") or []]
+    total = _reported_total(data)
+    # 0 且本页有条目通常表示 Emby 把「未知」写成 0，同样不能当真实总数。
+    if total is None or (total == 0 and items):
+        counted = await _count_albums(st, uid)
+        if counted is not None and not (counted == 0 and items):
+            total = counted
+        else:
+            # 计数接口也不给：退回按 uid 的全库索引（分页探测到末尾后的真实条数）。
+            index = await _music_library_index(uid)
+            total = int(index["total"]["albums"])
+    return items, total
+
+
+def _filter_year(value: Any) -> int | str:
+    """适配器侧再兜一次：all / unknown / 1..9999；非法值绝不进 int() 崩溃。"""
+    if value is None:
+        return "all"
+    if isinstance(value, bool):
+        raise MusicError("bad_year")
+    if isinstance(value, int):
+        if 1 <= value <= 9999:
+            return value
+        raise MusicError("bad_year")
+    text = str(value)
+    if text == "all":
+        return "all"
+    if text == "unknown":
+        return "unknown"
+    if text.isascii() and text.isdigit() and len(text) <= 4:
+        try:
+            year = int(text)
+        except ValueError:  # pragma: no cover - 长度已挡
+            raise MusicError("bad_year") from None
+        if 1 <= year <= 9999:
+            return year
+    raise MusicError("bad_year")
+
+
+async def music_albums_page(
+    limit: int = 120,
+    start: int = 0,
+    sort: str = "SortName",
+    user_id: str = "",
+    year: int | str = "all",
+) -> dict[str, Any]:
+    """专辑列表（decisions/0079）：year=all 保持直查，具体年份/未标注走索引。"""
+    uid = str(user_id or "")
+    if not uid:
+        raise MusicError("missing_user")
+    target = _filter_year(year)
+    limit = max(1, min(int(limit), 300))
+    start = max(0, int(start))
+    if target == "all":
+        items, total = await _albums_direct(limit, start, sort, uid)
+        return {"year": "all", "total": total, "items": items}
+
+    index = await _music_library_index(uid)
+    filter_year = None if target == "unknown" else target
+    pairs = [(row, created) for row, created in index["albums"] if row.get("year") == filter_year]
+    if sort == "DateCreated":
+        pairs.sort(key=lambda pair: (pair[1], str(pair[0].get("title") or "").casefold()), reverse=True)
+    elif sort == "ProductionYear":
+        pairs.sort(
+            key=lambda pair: (
+                pair[0].get("year") is None,
+                -(pair[0].get("year") or 0),
+                str(pair[0].get("title") or "").casefold(),
+                str(pair[0].get("ref") or ""),
+            )
+        )
+    else:
+        pairs.sort(
+            key=lambda pair: (
+                str(pair[0].get("title") or "").casefold(),
+                str(pair[0].get("ref") or ""),
+            )
+        )
+    rows = [row for row, _ in pairs]
+    total = len(rows)
+    return {
+        "year": None if target == "unknown" else target,
+        "total": total,
+        "items": [dict(row) for row in rows[start : start + limit]],
+    }
+
+
+async def music_albums(limit: int = 120, start: int = 0, sort: str = "SortName", user_id: str = "") -> list[dict[str, Any]]:
+    """旧调用入口：保留原签名与「未传 uid 用缺省账号」的旧语义。"""
+    uid = user_id or _settings().emby_user
+    try:
+        page = await music_albums_page(limit, start, sort, uid, "all")
+    except MusicError:
+        return []
+    return page["items"]
+
+
+async def music_years(user_id: str) -> dict[str, Any]:
+    index = await _music_library_index(user_id)
+    return {
+        "years": [dict(row) for row in index["years"]],
+        "unknown": dict(index["unknown"]),
+        "total": dict(index["total"]),
+    }
+
+
+async def music_tracks(
+    year: int | str | None = "all",
+    limit: int = 100,
+    start: int = 0,
+    user_id: str = "",
+) -> dict[str, Any]:
+    uid = str(user_id or "")
+    if not uid:
+        raise MusicError("missing_user")
+    target = _filter_year(year)
+    limit = max(1, min(int(limit), 200))
+    start = max(0, int(start))
+    index = await _music_library_index(uid)
+    if target == "all":
+        rows = index["tracks"]
+    elif target == "unknown":
+        rows = [row for row in index["tracks"] if row.get("year") is None]
+    else:
+        rows = [row for row in index["tracks"] if row.get("year") == target]
+    total = len(rows)
+    return {
+        "year": None if target == "unknown" else target,
+        "total": total,
+        "items": [dict(row) for row in rows[start : start + limit]],
+    }
 
 
 async def music_artists(limit: int = 120, user_id: str = "") -> list[dict[str, Any]]:
