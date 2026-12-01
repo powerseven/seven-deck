@@ -4,6 +4,12 @@
 > 上游：`requirement.md`（sha256 `0a25bfc0…7a78`）、`design.md`（sha256 `723a64c8…9e49`）
 > 扫描日期：2026-12-01 · 工作分支 `feature/requirement-10-20261201-2349` · 基线 `main` = `8f03313`
 > **本报告只做盘点，不删代码、不改代码、不重构。** 第 4 节的建议没有一条是施工令。
+>
+> **修订（2026-12-01，按评审 D1–D6）**：① §2.2 `tests 引用` 改为逐符号实测值（原为全局同名节点数 15），
+> 并把 `stirling`/`moviepilot`/`kavita` 移出「仅测试引用」单列；② §1 `tests importer` 统一为去重模块数
+> （原为边数 2 倍）；③ §2.1 补 `favorites.has`、`sso.public_view`，A5 脚本升级为模块限定匹配；
+> ④ A3 的 `18` 改 `10`；⑤ DUP-H `5 个` 改 `6 个`；⑥ DUP-B「≥32 处裸字面量」改「12 处裸数字字面量」
+> 并写清 AST 判定口径。另补 DUP-M（`sso.APPS` 摊平逻辑重复）与第 9 节决策 6。**只改本文件，源码零改动。**
 
 ---
 
@@ -63,12 +69,16 @@
 | 2 | `seven_deck.mcp_server` | `src/seven_deck/mcp_server.py:1` | 0 | 0 | **D5**：`AGENTS.md:154` 的 `uv run python -m seven_deck.mcp_server` | 禁止删 | 入口模块 |
 | 3 | `seven_deck.adapters.dsm` | `src/seven_deck/adapters/dsm.py:1` | 0 | 0 | **D1**：`sso.py:269,276,283` 的 `auth="dsm:authenticate"` / `check="dsm:check_session"` | 高 | 靠 `sso.resolve()` 反射活着，**不是死代码** |
 | 4 | `seven_deck.adapters.stirling` | `src/seven_deck/adapters/stirling.py:1` | 0 | 0 | **D1**：`sso.py:256` 的 `auth="stirling:authenticate"`；**D7**：`services.yaml:199` 卡片 `id: stirling` | 高 | 同上 |
-| 5 | `seven_deck.adapters.lucky` | `src/seven_deck/adapters/lucky.py:1` | 0 | 2 | **D1**：`sso.py:263`；**D6**：`tests/test_sso_apps.py` | 高 | 同上 |
-| 6 | `seven_deck.adapters.dockge` | `src/seven_deck/adapters/dockge.py:1` | 0 | 4 | **D1**：`sso.py:291`；**D6**：`tests/test_sso_apps.py:92,107` | 高 | 同上 |
-| 7 | `seven_deck.adapters.octop` | `src/seven_deck/adapters/octop.py:1` | 0 | 2 | **D1**：`sso.py:298`；**D6**：`tests/test_sso_apps.py:157` | 高 | 同上 |
-| 8 | `seven_deck.adapters.hermes` | `src/seven_deck/adapters/hermes.py:1` | 0 | 2 | **D1**：`sso.py:312`；**D6**：`tests/test_sso_apps.py:220` | 高 | 同上 |
-| 9 | `seven_deck.adapters.moviepilot` | `src/seven_deck/adapters/moviepilot.py:1` | 0 | 6 | **D1**：`sso.py:241`；**D6**：`tests/test_moviepilot.py:14,116,140` | 高 | 同上 |
+| 5 | `seven_deck.adapters.lucky` | `src/seven_deck/adapters/lucky.py:1` | 0 | 1 | **D1**：`sso.py:263`；**D6**：`tests/test_sso_apps.py:128` | 高 | 同上 |
+| 6 | `seven_deck.adapters.dockge` | `src/seven_deck/adapters/dockge.py:1` | 0 | 1 | **D1**：`sso.py:291`；**D6**：`tests/test_sso_apps.py:92,107` | 高 | 同上 |
+| 7 | `seven_deck.adapters.octop` | `src/seven_deck/adapters/octop.py:1` | 0 | 1 | **D1**：`sso.py:298`；**D6**：`tests/test_sso_apps.py:157` | 高 | 同上 |
+| 8 | `seven_deck.adapters.hermes` | `src/seven_deck/adapters/hermes.py:1` | 0 | 1 | **D1**：`sso.py:312`；**D6**：`tests/test_sso_apps.py:220` | 高 | 同上 |
+| 9 | `seven_deck.adapters.moviepilot` | `src/seven_deck/adapters/moviepilot.py:1` | 0 | 1 | **D1**：`sso.py:241`；**D6**：`tests/test_moviepilot.py:14,116,140` | 高 | 同上 |
 | 10 | `seven_deck.adapters.kavita` | `src/seven_deck/adapters/kavita.py:1` | 0 | 0 | **无** | **低（确认死）** | 全仓库唯一「零引用」模块，见下 |
+
+> `tests importer` 是**去重后的测试文件数**（不是 import 语句的边数，也不是 `ast.ImportFrom` 节点数）。
+> 所以 `lucky`/`dockge`/`octop`/`hermes`/`moviepilot` 都是 **1**（`tests/test_sso_apps.py` 或
+> `tests/test_moviepilot.py`），`dsm`/`stirling`/`kavita` 为 **0**。与下方实测输出、附录三处口径一致。
 
 **证据命令与真实输出**
 
@@ -151,13 +161,19 @@ $ grep -rn 'seed_kavita' src/seven_deck/               # 无输出
 
 ## 2) 定义但从未被调用的公开符号
 
-### 2.1 全仓库零引用（AST：`Name`/`Attribute`/`alias` 除声明行外 0 次）
+### 2.1 全仓库零引用（5 个：2 个 private + 3 个 public）
+
+> 口径：**静态引用 + `sso.APPS` 的 `"模块:函数"` 字符串引用都为 0**。同名不同模块的符号按
+> import alias 解析到定义模块后再比对（`favorites.has` 不会被 `vault.has` 遮挡，`sso.public_view`
+> 不会被 `users.public_view` 遮挡）。检索脚本见 A5。
 
 | 符号 | `file:line` | 可见性 | 引用数 | 检索方式 | 风险 | 建议 |
 |---|---|---|---|---|---|---|
 | `_reply_resume` | `src/seven_deck/ask.py:491` | private | **0** | AST + `grep -rn '_reply_resume' src tests`（仅声明行） | **低** | 可删（见第 4 节 P3） |
 | `_save_user_links` | `src/seven_deck/users.py:139` | private | **0** | AST + `grep -rn '_save_user_links' src tests`（仅声明行） | **低** | 可删 |
 | `data_file` | `src/seven_deck/users.py:463` | **public** | **0** | AST + `grep -rn 'data_file' src tests web spec services.yaml` | **中** | **保留**（公开名，可能被 NAS 脚本调用） |
+| `favorites.has` | `src/seven_deck/favorites.py:46` | **public** | **0** | 模块限定 AST + `grep -rn 'favorites\.has' src tests web` → 0；`favorites` 只用了 `.listing`（`main.py:2678`）与 `.set`（`main.py:2692`） | **低** | 可删（模块在用、函数没人调；公开名，删前按 `data_file` 同口径确认仓库外调用） |
+| `sso.public_view` | `src/seven_deck/sso.py:362` | **public** | **0** | 模块限定 AST + `grep -rn 'sso\.public_view' src tests web` → 0；同一段摊平逻辑内联在 `main.py:2285-2292` | **中** | **与 `main.py:2285-2292` 二选一**（见 DUP-M 与第 9 节决策 6，至少保留一份） |
 
 ```console
 $ grep -rn '_reply_resume\|_reply_brief' src tests --include=*.py
@@ -170,9 +186,13 @@ src/seven_deck/users.py:139:def _save_user_links(uid: str, links: list[dict[str,
 
 $ grep -rn 'data_file' src tests web spec services.yaml
 src/seven_deck/users.py:463:def data_file() -> Path:
+
+$ grep -rn 'favorites\.has\|sso\.public_view' . \
+    --include='*.py' --include='*.html' --include='*.js' --include='*.yaml' --exclude-dir=.git | wc -l
+0
 ```
 
-三条都可解释：
+五条都可解释：
 
 - `_reply_resume:491` 与 `_reply_brief:480` 同构，但调用点 `ask.py:775` 只调 `_reply_brief`。「继续」问法
   的实际实现在 `_resume_out:508`（`decisions/0045` 把继续卡改成直接给播放载荷），`_reply_resume` 是被
@@ -181,27 +201,80 @@ src/seven_deck/users.py:463:def data_file() -> Path:
   前者没有被任何路径调用。
 - `data_file:463` 只是 `return _USERS_FILE` 的一行包装，**没有任何 `_` 前缀**。仓库里没人用，但它是公开名，
   外部脚本/NAS 上的手工调用不可见——按需求 §4 的边界，不能把「本仓库没引用」等同于「可以删」。
+- `favorites.has:46` 是一行 `any(...)` 判断「某人有没有收藏某条」。`main.py:44` 只 import 了模块，
+  实际调用的是 `listing`（`:2678`）与 `set`（`:2692`）；`vault.has` 的 6 条命中属于另一个模块，不能算到它头上。
+- `sso.public_view:362` 把 `sso.APPS` 摊平成 `{key,label,host,kind}`，本仓库零调用；但
+  `main.py:2285-2292` 手写了同一段逻辑（并多给 `prefix`/`default_then` 两个字段）。这是「零引用函数」
+  与「重复实现」重叠的一项，删除/合并必须二选一，见 DUP-M。
 
-### 2.2 仅测试引用（12 个，**不是死代码**）
+### 2.2 静态零 src 引用的 12 个符号：按活着的机制分三类
+
+这一节一共 **12 个 = 10 个 `check_token` + 2 个真·仅测试**，分三类：字符串反射（9）、真·仅测试（2）、
+随死模块（1）。**不能把这 12 个统称为「仅测试引用」**——`stirling`、`moviepilot` 的 tests 引用是 **0**，
+`kavita` 连 `sso.APPS` 条目都没有；真正只靠测试活着的只有 `describe` 与 `stats`。
+
+#### 2.2.1 `check_token`：靠 `sso.APPS` 字符串反射活着（9 个）
+
+| 符号 | `file:line` | src 引用 | tests 引用（逐符号实测） | 活着的机制 | 测试兜底 | 风险 |
+|---|---|---|---|---|---|---|
+| `abs.check_token` | `adapters/abs.py:460` | 0 | **6** | **D1** `sso.py:227` `check="abs:check_token"` | 有（`tests/test_sso.py`） | 高 |
+| `dockge.check_token` | `adapters/dockge.py:99` | 0 | **2** | **D1** `sso.py:291` | 有（`tests/test_sso_apps.py`） | 高 |
+| `emby.check_token` | `adapters/emby.py:474` | 0 | **3** | **D1** `sso.py:220` | 有（`tests/test_sso.py`） | 高 |
+| `hermes.check_token` | `adapters/hermes.py:48` | 0 | **1** | **D1** `sso.py:312` | 有（`tests/test_sso_apps.py`） | 高 |
+| `lucky.check_token` | `adapters/lucky.py:56` | 0 | **1** | **D1** `sso.py:263` | 有（`tests/test_sso_apps.py`） | 高 |
+| `moviepilot.check_token` | `adapters/moviepilot.py:62` | 0 | **0** | **D1** `sso.py:241` | **无（0 条）** | 高 |
+| `octop.check_token` | `adapters/octop.py:59` | 0 | **1** | **D1** `sso.py:298` | 有（`tests/test_sso_apps.py`） | 高 |
+| `stirling.check_token` | `adapters/stirling.py:48` | 0 | **0** | **D1** `sso.py:256` | **无（0 条）** | 高 |
+| `weknora.check_token` | `adapters/weknora.py:53` | 0 | **1** | **D1** `sso.py:305` | 有（`tests/test_sso_apps.py`） | 高 |
+
+**逐符号计数证据**（`tests` 引用 = 落在该符号所属测试函数/断言里的 `*.check_token` 引用，不是全局同名节点数）：
+
+```console
+$ grep -n 'abs_mod\.check_token\|emby_mod\.check_token' tests/test_sso.py
+191:    original = emby_mod.check_token
+192:    emby_mod.check_token = fake_check
+196:        emby_mod.check_token = original
+213:    o_check, o_auth = abs_mod.check_token, abs_mod.authenticate
+214:    abs_mod.check_token, abs_mod.authenticate = fake_check, fake_auth
+218:        abs_mod.check_token, abs_mod.authenticate = o_check, o_auth
+231:    o_check = abs_mod.check_token
+232:    abs_mod.check_token = fake_check
+237:        abs_mod.check_token = o_check
+# 合计 abs=6、emby=3
+
+$ grep -n 'mod\.check_token' tests/test_sso_apps.py | sed 's/SimpleNamespace([^)]*)/SimpleNamespace(…)/'
+111:    assert asyncio.run(mod.check_token(SimpleNamespace(…), "dockge-jwt")) is True
+112:    assert asyncio.run(mod.check_token(SimpleNamespace(…), "expired-jwt")) is False
+147:    assert asyncio.run(mod.check_token(SimpleNamespace(…), "lucky-jwt")) is True
+179:    assert asyncio.run(mod.check_token(SimpleNamespace(…), "octop-tok")) is True
+211:    assert asyncio.run(mod.check_token(SimpleNamespace(…), "wk-tok")) is True
+243:    assert asyncio.run(mod.check_token(SimpleNamespace(…), "hm-tok")) is True
+# 按各 test 函数内的 `import ... as mod` 归属：dockge=2、lucky/octop/weknora/hermes=1
+
+$ grep -c 'check_token' tests/test_moviepilot.py   # 0
+$ grep -rn 'stirling' tests --include=*.py         # 无输出，0 个文件命中
+```
+
+> 归类说明：`stirling`、`moviepilot` 属于**仅字符串引用（无测试兜底）**，都不在「仅测试引用」里。
+> `tests/test_sso.py:191-192` 里 `emby_mod.check_token` 的 monkeypatch 也只是替身，不是行为测试
+> （真正的行为覆盖在 `:213-237` 的 `abs` 与 `test_sso_apps.py` 的各家）。
+
+#### 2.2.2 随死模块一起死（1 个）
 
 | 符号 | `file:line` | src 引用 | tests 引用 | 活着的机制 | 风险 |
 |---|---|---|---|---|---|
-| `abs.check_token` | `adapters/abs.py:460` | 0 | 15 | **D1** `sso.py:227` `check="abs:check_token"` | 高 |
-| `dockge.check_token` | `adapters/dockge.py:99` | 0 | 15 | **D1** `sso.py:291` | 高 |
-| `emby.check_token` | `adapters/emby.py:474` | 0 | 15 | **D1** `sso.py:220` | 高 |
-| `hermes.check_token` | `adapters/hermes.py:48` | 0 | 15 | **D1** `sso.py:312` | 高 |
-| `kavita.check_token` | `adapters/kavita.py:66` | 0 | 15 | **D1**？`sso.py` **无 kavita 条目** | 低（随模块一起死） |
-| `lucky.check_token` | `adapters/lucky.py:56` | 0 | 15 | **D1** `sso.py:263` | 高 |
-| `moviepilot.check_token` | `adapters/moviepilot.py:62` | 0 | 15 | **D1** `sso.py:241` | 高 |
-| `octop.check_token` | `adapters/octop.py:59` | 0 | 15 | **D1** `sso.py:298` | 高 |
-| `stirling.check_token` | `adapters/stirling.py:48` | 0 | 15 | **D1** `sso.py:256` | 高 |
-| `weknora.check_token` | `adapters/weknora.py:53` | 0 | 15 | **D1** `sso.py:305` | 高 |
-| `hermes_agents.describe` | `adapters/hermes_agents.py:72` | 0 | 2 | 仅 `tests/test_agents.py:47,52` | **中（真·仅测试）** |
-| `annotations.stats` | `annotations.py:127` | 0 | 1 | 仅 `tests/test_annotations.py:46`；`main.py` 读划线走 `anns.list_for` | **中（真·仅测试）** |
+| `kavita.check_token` | `adapters/kavita.py:66` | 0 | **0**（只有 `tests/test_sso_apps.py:256` 的「必须不出现」反向断言） | 无（`sso.py` **无 kavita 条目**）；模块本身见 §1 末「确认死」 | 低（随模块一起死，建议保留作 0064 回滚备份） |
 
-> `tests/test_sso.py:191-192` 只是 `emby_mod.check_token` 的 `monkeypatch` 引用，不是行为测试；
-> 但那 10 个 `check_token` 的**真实调用者**是 `sso.resolve(spec.check)`（`vault.py:357-360`），
-> 属于协议反射，不该按「仅测试引用」处理。真正只有测试在用的只有 `describe` 与 `stats`。
+#### 2.2.3 真·仅测试引用（2 个）
+
+| 符号 | `file:line` | src 引用 | tests 引用 | 活着的机制 | 风险 |
+|---|---|---|---|---|---|
+| `hermes_agents.describe` | `adapters/hermes_agents.py:72` | 0 | **2** | 仅 `tests/test_agents.py:47,52` | **中（真·仅测试）** |
+| `annotations.stats` | `annotations.py:127` | 0 | **1** | 仅 `tests/test_annotations.py:46`；`main.py` 读划线走 `anns.list_for` | **中（真·仅测试）** |
+
+> 结论：9 个有 `sso.APPS` 条目的 `check_token` 的**真实调用者**是 `sso.resolve(spec.check)`
+> （`vault.py:357-360`），属协议反射；其中 7 个另有测试兜底，`stirling`/`moviepilot` **没有任何测试兜底**
+> （`kavita` 连 `sso.APPS` 条目都没有，是第 10 个）。真正只有测试在用的只有 `describe` 与 `stats`。
 
 ### 2.3 「有引用但零调用点」的 9 个公开符号（**全是误报陷阱**）
 
@@ -339,8 +412,19 @@ $ grep -rln 'httpx.AsyncClient(' src/seven_deck --include=*.py | grep -v base.py
 
 这是重复实现导致**安全口径不一致**的实例（需求 §4 允许作为风险标注，不评估漏洞本身）。
 
-**超时字面量**：`timeout=` 全量 **40 处 / 16 文件**，其中 ≥32 处是裸字面量；`base.py:14` 的
+**超时字面量**：`grep -rn 'timeout=' src/seven_deck --include=*.py | wc -l` → **40 处 / 16 文件**
+（其中 2 处是 `open_timeout=`）。按 AST 口径（`Call` 的关键字参数名恰为 `timeout`）是 **38 个**，
+其中**裸数字字面量只有 12 个**（`ast.Constant` 且值为 int/float）；其余 26 个是
+`httpx.Timeout(...)` 全字面量构造、命名常量或变量，去重后共 **27 种**写法。`base.py:14` 的
 `Timeout(8.0, connect=4.0)` 名义上是默认，实际只在 14 个适配器里生效。
+
+```console
+$ grep -rn 'timeout=' src/seven_deck --include=*.py | wc -l
+40
+$ grep -rln 'timeout=' src/seven_deck --include=*.py | wc -l
+16
+# AST 口径：timeout= kwarg 38 个；值为数字常量的 12 个；distinct value forms = 27
+```
 
 **合并建议**：给 `make_client` 加参数化超时（已有 `**kwargs` 透传，`weknora.py:276` 就在用
 `make_client(st, timeout=httpx.Timeout(25.0, connect=4.0))`），把 24 处直连逐步换成 `make_client`；
@@ -511,7 +595,7 @@ def _save(data: dict[str, Any]) -> None:
 ### DUP-H｜错误分类与异常文案
 
 `base.py` 定义了 `SearchError:34`、`AuthError:43`、`WriteError:51` 三个语义明确的异常；但各模块又各自起了
-5 个新异常：`AgentError`（`hermes_agents.py:40`）、`OctopError`（`octop_chat.py:34`）、`AnnotationError`
+6 个新异常：`AgentError`（`hermes_agents.py:40`）、`OctopError`（`octop_chat.py:34`）、`AnnotationError`
 （`annotations.py:33`，继承 `ValueError`）、`BookmarkError`（`bookmarks.py:33`，继承 `ValueError`）、
 `LLMError`（`llm.py:27`）、`VaultError`（`vault.py:46`）。
 
@@ -590,6 +674,38 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 
 两份都是延迟导入 `settings` 以避免循环依赖。相似度 **1.000**。可提到 `base.py`。风险：**低**。
 
+### DUP-M｜`sso.APPS` 摊平逻辑重复（2 处）
+
+`sso.public_view`（`sso.py:362-367`）与 `/api/sso-apps` 的处理函数（`main.py:2285-2292`）各写一遍：
+
+```python
+# src/seven_deck/sso.py:362-367
+def public_view() -> list[dict[str, Any]]:
+    return [
+        {"key": a.key, "label": a.label, "host": a.host, "kind": a.kind}
+        for a in APPS
+    ]
+```
+
+```python
+# src/seven_deck/main.py:2285-2292
+        for a in sso.APPS:
+            apps.append({
+                "key": a.key,
+                "label": a.label,
+                "host": a.host,
+                "kind": a.kind,
+                "prefix": a.then_prefix,
+                "default_then": a.default_then,
+            })
+```
+
+两者字段不完全相同：`main.py` 多 `prefix`/`default_then`。`sso.public_view` 零调用，`main.py` 是实际在用的那份。
+
+**合并建议**：**二选一，不要两份都留**——(a) 让 `main.py` 调 `sso.public_view()` 再补两个字段；
+或 (b) 直接删 `public_view`、保留 `main.py` 现状。风险：**中**（`/api/sso-apps` 的响应形状是页面契约，
+改错会让登录门/服务卡失效，改动时需补接口测试）。见第 4 节 P3、第 9 节决策 6。
+
 ---
 
 ## 4) 合并与删除建议
@@ -600,7 +716,7 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 | 优先级 | 改什么 | 影响面 | 风险等级 | 建议动作 | 为什么现在不做 |
 |---|---|---|---|---|---|
 | **P1** | JSON 原子落盘收口（DUP-F）：抽 `storage.atomic_write_json(path, data, *, indent=1, mode=0o600)` + `read_json(path, default)` | `annotations`、`bookmarks`、`chatlog`、`favorites`、`publish_tokens`、`reminders`、`summaries`、`users`(×2)、`vault`、`watcher` 共 11 处 | **中高** | 先抽函数 + 补单测，再逐文件替换；**一次只换一个模块**，每换一个跑全量 | 持久化层，且**已知口径不一致**：`users.py:486`（`tokens.json`）与 `watcher.py:58` 少 `chmod(0o600)`、`publish_tokens.py:49` 用 `indent=2`、`chatlog.py:37` 不建父目录。合并会**改变落盘行为**，按 `AGENTS.md` 需要一条 `spec/decisions/` 记录，不是纯重构 |
-| **P2** | 在 `base.py` 抽代登录模板（DUP-A），保留各家的状态码特例 | 13 个适配器 | **高** | 只抽「POST → 异常包裹 → `.json()` → 取令牌」的骨架，`hermes` 的 429/503、`moviepilot` 的 `X-MFA-Required`、`dockge` 的 socket.io 全留原样 | 动的是 13 个**外部服务**的登录语义；`design.md` R7 明确「建议不是施工令」。且 `check_token` 的 10 个实现有 `sso.APPS` 字符串耦合（D1），改签名会同时破 `vault.py:357` 与 `tests/test_sso.py` |
+| **P2** | 在 `base.py` 抽代登录模板（DUP-A），保留各家的状态码特例 | 13 个适配器 | **高** | 只抽「POST → 异常包裹 → `.json()` → 取令牌」的骨架，`hermes` 的 429/503、`moviepilot` 的 `X-MFA-Required`、`dockge` 的 socket.io 全留原样 | 动的是 13 个**外部服务**的登录语义；`design.md` R7 明确「建议不是施工令」。且 `check_token` 的 10 个实现有 `sso.APPS` 字符串耦合（D1），改签名会同时破 `vault.py:357` 与 `tests/test_sso.py`；**`stirling`、`moviepilot` 的 `check_token` 测试引用为 0（无测试兜底），`kavita` 无 `sso.APPS` 条目**——合并前必须为这三家补测试 |
 | **P2** | 24 处直连 `httpx.AsyncClient(` 换 `make_client`（DUP-B） | 9 个模块 | **中** | 从 `moviepilot_dl.py:59,75`、`octop_chat.py:55,72` 这种「只差超时」的开始；`family`/`inprogress`/`main` 的短超时是**刻意的**（1.2s/1.5s），不要统一成 8s | 超时值是**产品决策**（首页不能等 8 秒），统一会改延迟表现；`hermes_agents.py:112` 的 `verify=False` 要单独确认是否有自签证书的正当理由 |
 | **P2** | TTL 缓存抽 `TTLCache`（DUP-E 的 1/3/4/5） | `probe`、`emby`、`moviepilot_dl`、`octop_chat`、`main` | **中** | 先抽类 + 单测，再替换；`snapshot.py`/`summaries.py` 的两套「时间戳」**不进**同一个类 | 缓存失效的错误表现是「数据不刷新」而非报错，现有测试覆盖不到；`octop_chat` 的 `exp` 带 `ttl-60` 提前量，语义与 `moviepilot_dl` 的绝对 `+1800` 不同 |
 | **P3** | `READER_URL` 兜底收口到 `config.settings`（DUP-J） | 3 文件 6 处 | **低** | `config.py` 加 `reader_url`，6 处改读 | 纯机械且有测试覆盖（`tests/test_inprogress.py`），适合作为**第一个**落地项；本报告不代做 |
@@ -608,8 +724,10 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 | **P3** | `AgentError` / `OctopError` 统一（DUP-H） | 2 个文件 | **低** | 统一到 `base.py` | 纯类型，但会动 `ask.py`/`main.py` 的 `except` 分支，需一次改全 |
 | **P3** | `config.py:82` 与 `:94` 的 `octop_url` 重复赋值（DUP-K） | 1 行 | **低** | 删一行（值相同） | 顺手改一行也是「未授权的重构」；留给下一次真正改 `config.py` 的人 |
 | **P3** | `_settings()` 提到 `base.py`（DUP-L） | `abs`、`emby` | **低** | 提到 `base.py` | 同上 |
+| **P3** | `sso.APPS` 摊平逻辑二选一（DUP-M）：删 `sso.public_view`，或让 `main.py` 调它 | 2 个文件 | **中** | 先补 `/api/sso-apps` 接口测试，再二选一；**不能两份都留** | 响应形状是页面契约（多/少 `prefix`、`default_then` 都会影响服务卡与登录门），改错会 500 或让前端少字段 |
 | **P4** | 删 `_reply_resume`（`ask.py:491`）、`_save_user_links`（`users.py:139`） | 2 个函数 | **低** | 可直接删 | 决策级别 `review`，**本期不删**；且需先确认没有任何外部脚本 import（本仓库不可见） |
 | **P4** | `data_file`（`users.py:463`） | 1 个函数 | **中** | **建议保留** | 公开名（无 `_` 前缀），可能被 NAS 上的脚本当工具函数用；「本仓库没引用」≠「没人用」 |
+| **P4** | `favorites.has`（`favorites.py:46`）/ `sso.public_view`（`sso.py:362`） | 2 个函数 | 低 / **中** | `favorites.has` 可删（删前按 `data_file` 同口径确认仓库外调用）；`sso.public_view` 与 `main.py` 二选一（DUP-M），**至少留一份** | 两者都是公开名；`public_view` 涉及 `/api/sso-apps` 的响应形状，不是纯删除 |
 | **P4** | `adapters/kavita.py`（76 行，唯一确认死模块） | 1 个文件 | **低（确认死）** | **建议保留，标「确认死但暂不删」** | `0064:82-84` 写了「如要复活」的步骤，数据也原样保留；留作回滚备份的成本是 76 行，删错的成本是重新写一遍。见第 9 节待人工决策 |
 
 **措辞声明**：以上全部是「建议」。本报告不提供、也不授权任何可直接执行的删除命令——
@@ -621,7 +739,7 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 2. `main.py`（112 处 `@app.*` 路由，D4）
 3. `mcp_tools.py` 的 26 个 `@server.tool` 与 `tool_*`（D3）
 4. 7 个靠 `sso.APPS` 字符串活着的适配器：`dsm`、`stirling`、`lucky`、`dockge`、`octop`、`hermes`、`moviepilot`（D1）
-5. 10 个 `check_token` 与 3 个 `check_session`（`sso.APPS` 的 `check=` 字段，D1）
+5. 9 个 `check_token` 与 3 个 `check_session`（`sso.APPS` 的 `check=` 字段，D1；`kavita.check_token` 无条目）
 6. 第 2.3 节的 9 个「有引用但零调用点」符号
 7. `adapters/__init__.py`（空文件，删了包结构就缺一层）
 
@@ -680,7 +798,9 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 - **机制**：`dockge`、`hermes`、`lucky`、`moviepilot`、`octop` 被 `tests/test_sso_apps.py:92,107,128,157,220` 与 `tests/test_moviepilot.py:14,116,140` 直接 import。
 - **排除了什么**：把这些适配器标成「零引用」。
 - **依据**：见第 1 节表格「tests importer」列。
-- **结论**：标「仅测试引用」，**不叫死代码**；但它们同时也是 D1 的线上入口，删了测试先红。
+- **结论**：标「测试引用 + 字符串反射」，**不叫死代码**；但它们同时也是 D1 的线上入口，删了测试先红。
+  注意 `tests importer = 1` 只说明**模块**被测试导入，不等于 `check_token` 有覆盖：`moviepilot` 的
+  `check_token` 测试引用是 0，`stirling` 整个模块一条测试都没有（见 2.2.1）。
 
 ### D7 · 前端/配置里的字符串
 
@@ -705,9 +825,9 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 
 > `src importer` / `tests importer` 是**去重后的模块数**（不是边数）：`anthropic` 风格的计数会让
 > `base.py` 从 25 个 importer 膨胀成 68 条边。`公开符号` 是顶层 `def`/`async def`/`class` 且名不以 `_` 开头。
-> `重复实现命中` 对应第 3 节的 DUP-A…L。
+> `重复实现命中` 对应第 3 节的 DUP-A…M。
 
-| # | 文件 | 模块 | src importer | tests importer | 公开符号 | 零引用符号 | 仅测试引用 | 重复实现命中 | 结论 |
+| # | 文件 | 模块 | src importer | tests importer | 公开符号 | 零引用符号 | 仅测试/字符串引用 | 重复实现命中 | 结论 |
 |---|---|---|---|---|---|---|---|---|---|
 | 1 | `__init__.py` | `seven_deck` | 53 | 38 | 0 | — | — | — | in use (package init) |
 | 2 | `__main__.py` | `seven_deck.__main__` | 0 | 0 | 0 | — | — | — | entry (D5) — never remove |
@@ -720,15 +840,15 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 | 9 | `adapters/emby.py` | `seven_deck.adapters.emby` | 10 | 7 | 17 | — | `check_token:474` | A auth/check_token; E TTL index | in use |
 | 10 | `adapters/hermes.py` | `seven_deck.adapters.hermes` | 0 | 1 | 2 | — | `check_token:48` | A authenticate/check_token | alive by string (D1) + tests (D6) |
 | 11 | `adapters/hermes_agents.py` | `seven_deck.adapters.hermes_agents` | 2 | 3 | 7 | — | `describe:72` | B raw httpx + verify=False; H AgentError | in use |
-| 12 | `adapters/kavita.py` | `seven_deck.adapters.kavita` | 0 | 0 | 2 | — | `check_token:66` | A authenticate/check_token | **confirmed dead** (zero ref anywhere) |
+| 12 | `adapters/kavita.py` | `seven_deck.adapters.kavita` | 0 | 0 | 2 | — | `check_token:66`（0 测试，随死模块） | A authenticate/check_token | **confirmed dead** (zero ref anywhere) |
 | 13 | `adapters/lucky.py` | `seven_deck.adapters.lucky` | 0 | 1 | 2 | — | `check_token:56` | A authenticate/check_token | alive by string (D1) + tests (D6) |
-| 14 | `adapters/moviepilot.py` | `seven_deck.adapters.moviepilot` | 0 | 1 | 2 | — | `check_token:62` | A authenticate/check_token | alive by string (D1) + tests (D6) |
+| 14 | `adapters/moviepilot.py` | `seven_deck.adapters.moviepilot` | 0 | 1 | 2 | — | `check_token:62`（仅字符串，**0 测试**） | A authenticate/check_token | alive by string (D1) + tests (D6) |
 | 15 | `adapters/moviepilot_dl.py` | `seven_deck.adapters.moviepilot_dl` | 1 | 1 | 2 | — | — | B raw httpx; E token/TTL cache | in use |
 | 16 | `adapters/nba.py` | `seven_deck.adapters.nba` | 1 | 2 | 3 | — | — | — | in use |
 | 17 | `adapters/octop.py` | `seven_deck.adapters.octop` | 0 | 1 | 2 | — | `check_token:59` | A authenticate/check_token | alive by string (D1) + tests (D6) |
 | 18 | `adapters/octop_chat.py` | `seven_deck.adapters.octop_chat` | 2 | 2 | 5 | — | — | B raw httpx; E token cache; H OctopError | in use |
 | 19 | `adapters/qbittorrent.py` | `seven_deck.adapters.qbittorrent` | 5 | 3 | 5 | — | — | D Set-Cookie; F JSON | in use |
-| 20 | `adapters/stirling.py` | `seven_deck.adapters.stirling` | 0 | 0 | 2 | — | `check_token:48` | A authenticate/check_token | alive by string (D1) + services.yaml |
+| 20 | `adapters/stirling.py` | `seven_deck.adapters.stirling` | 0 | 0 | 2 | — | `check_token:48`（仅字符串，**0 测试**） | A authenticate/check_token | alive by string (D1) + services.yaml |
 | 21 | `adapters/weknora.py` | `seven_deck.adapters.weknora` | 2 | 2 | 15 | — | `check_token:53` | A authenticate/check_token | in use |
 | 22 | `annotations.py` | `seven_deck.annotations` | 1 | 1 | 4 | — | `stats:127` | F JSON save/load + chmod; H AnnotationError | in use |
 | 23 | `ask.py` | `seven_deck.ask` | 1 | 9 | 5 | `_reply_resume` | — | — | in use |
@@ -741,12 +861,12 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 | 30 | `cli.py` | `seven_deck.cli` | 1 | 0 | 1 | — | — | — | in use |
 | 31 | `config.py` | `seven_deck.config` | 26 | 13 | 2 | — | — | K octop_url x2 | in use |
 | 32 | `family.py` | `seven_deck.family` | 1 | 0 | 3 | — | — | B raw httpx; J READER_URL fallback | in use |
-| 33 | `favorites.py` | `seven_deck.favorites` | 1 | 0 | 3 | — | — | F JSON save/load; _path | in use |
+| 33 | `favorites.py` | `seven_deck.favorites` | 1 | 0 | 3 | `has` | — | F JSON save/load; _path | in use |
 | 34 | `handoff.py` | `seven_deck.handoff` | 1 | 2 | 3 | — | — | — | in use |
 | 35 | `inprogress.py` | `seven_deck.inprogress` | 1 | 2 | 2 | — | — | B raw httpx; J READER_URL fallback | in use |
 | 36 | `library.py` | `seven_deck.library` | 1 | 1 | 3 | — | — | — | in use |
 | 37 | `llm.py` | `seven_deck.llm` | 2 | 0 | 5 | — | — | B raw httpx; H LLMError | in use |
-| 38 | `main.py` | `seven_deck.main` | 1 | 23 | 2 | — | — | B raw httpx; D cookie; E TTL; J READER_URL x4 | in use (ASGI app, D4) |
+| 38 | `main.py` | `seven_deck.main` | 1 | 23 | 2 | — | — | B raw httpx; D cookie; E TTL; J READER_URL x4; M APPS flatten | in use (ASGI app, D4) |
 | 39 | `mcp_http.py` | `seven_deck.mcp_http` | 1 | 0 | 1 | — | — | — | in use |
 | 40 | `mcp_server.py` | `seven_deck.mcp_server` | 0 | 0 | 1 | — | — | — | entry (D5) — never remove |
 | 41 | `mcp_tools.py` | `seven_deck.mcp_tools` | 3 | 6 | 28 | — | — | — | in use |
@@ -763,7 +883,7 @@ $ diff <(sed -n '95,98p' src/seven_deck/adapters/abs.py) <(sed -n '14,17p' src/s
 | 52 | `resumes.py` | `seven_deck.resumes` | 2 | 1 | 3 | — | — | F _path; JSON write | in use |
 | 53 | `search.py` | `seven_deck.search` | 2 | 2 | 2 | — | — | — | in use |
 | 54 | `snapshot.py` | `seven_deck.snapshot` | 4 | 2 | 5 | — | — | E TTL variant (cache_ttl) | in use |
-| 55 | `sso.py` | `seven_deck.sso` | 3 | 2 | 6 | — | — | — | in use |
+| 55 | `sso.py` | `seven_deck.sso` | 3 | 2 | 6 | `public_view` | — | M APPS flatten (public_view) | in use |
 | 56 | `stacks.py` | `seven_deck.stacks` | 2 | 1 | 4 | — | — | — | in use |
 | 57 | `summaries.py` | `seven_deck.summaries` | 2 | 1 | 3 | — | — | F JSON save/load + chmod; H own TTL | in use |
 | 58 | `users.py` | `seven_deck.users` | 8 | 17 | 35 | `_save_user_links`, **`data_file`** | — | F JSON save/load x2 | in use |
@@ -801,8 +921,8 @@ $ sed -n '/^## 附录：61 个源文件逐文件矩阵/,/^## 复现命令/p' \
 
 ### A3 · 8 个规定章节
 
-`grep -c '^## '` 会得到 **18**（含本文档额外增加的「待人工决策」「未验证项汇总」，
-以及本节里被引用一次的那 8 个标题字符串）。所以检查要**逐条比对标题**，不能只数个数：
+`grep -c '^## '` 会得到 **10**（8 个规定章节 + 本文档额外增加的「待人工决策」「未验证项汇总」2 节），
+所以检查要**逐条比对标题**，不能只数个数：
 
 ```console
 $ R=spec/recon/dead-code-duplication-audit.md; ok=0
@@ -880,33 +1000,95 @@ PY
   seven_deck.mcp_server
 ```
 
-### A5 · 符号引用图
+### A5 · 符号引用图（模块限定 + `sso.APPS` 字符串引用）
+
+裸名匹配会让「同名不同模块」互相遮挡（`favorites.has` 被 `vault.has` 盖住、`sso.public_view` 被
+`users.public_view` 盖住）。因此本脚本：**(a)** 把 `模块.符号` 按 import alias 解析回定义模块；
+**(b)** 把 `sso.APPS` 里 `auth="模块:函数"` / `check="模块:函数"` 的字符串也算作引用；
+**(c)** 只对无法确定归属的 `.属性` 回退到裸名匹配（如 `vault.py:290` 的动态 `mod.authenticate`）。
 
 ```bash
 /app/python/bin/python3.12 - <<'PY'
-import ast, os
+import ast, os, re
 SRC = "src/seven_deck"
 def files(b):
     return [os.path.join(d, f) for d, _, fs in os.walk(b) for f in fs if f.endswith(".py")]
-defs, refs = [], {}
+def modname(p):
+    rel = os.path.relpath(p, "src")[:-3].replace(os.sep, ".")
+    return rel[:-9] if rel.endswith(".__init__") else rel
+mods = {modname(p): p for p in files(SRC)}
+defs = []
 for p in files(SRC):
     for n in ast.parse(open(p, encoding="utf-8").read()).body:
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            defs.append((p, n.lineno, n.name))
+            defs.append((p, n.lineno, n.name, modname(p)))
+defnames = {(m, n) for _, _, n, m in defs}
+modq, importref, localref, dyn = {}, {}, {}, {}
+def add(d, k, p, ln):
+    d.setdefault(k, []).append((p, ln))
 for p in files(SRC) + files("tests"):
-    for n in ast.walk(ast.parse(open(p, encoding="utf-8").read())):
-        for attr in (getattr(n, "id", None), getattr(n, "attr", None)):
-            if attr:
-                refs.setdefault(attr, []).append((p, getattr(n, "lineno", 0)))
-        if isinstance(n, ast.alias):
-            refs.setdefault(n.name.split(".")[-1], []).append((p, n.lineno))
-            if n.asname:
-                refs.setdefault(n.asname, []).append((p, n.lineno))
-print(f"toplevel_defs={len(defs)} public={sum(1 for _, _, x in defs if not x.startswith('_'))}")
-for p, ln, name in defs:
-    hits = [r for r in refs.get(name, []) if r != (p, ln)]
+    tree = ast.parse(open(p, encoding="utf-8").read())
+    m = modname(p) if p.startswith(SRC) else None
+    aliases = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            base = n.module or ""
+            pkg = m if m and os.path.basename(p) == "__init__.py" else (m.rsplit(".", 1)[0] if m else "")
+            if n.level:
+                up = n.level - 1
+                parts = pkg.split(".")[:-up] if up else pkg.split(".")
+                base = ".".join(parts + ([base] if base else []))
+            for a in n.names:
+                if a.name == "*":
+                    continue
+                cand = f"{base}.{a.name}" if base else a.name
+                if cand in mods:
+                    aliases.setdefault(a.asname or a.name, set()).add(cand)
+                elif (base, a.name) in defnames:
+                    add(importref, (base, a.name), p, n.lineno)
+        elif isinstance(n, ast.Import):
+            for a in n.names:
+                if a.asname:
+                    aliases.setdefault(a.asname, set()).add(a.name)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name):
+            if m:
+                add(localref, (m, n.id), p, n.lineno)
+        elif isinstance(n, ast.Attribute):
+            cur, attrs = n, []
+            while isinstance(cur, ast.Attribute):
+                attrs.append(cur.attr)
+                cur = cur.value
+            root = getattr(cur, "id", None)
+            modset = aliases.get(root, set()) if root else set()
+            if len(modset) == 1:                       # 归属唯一的模块别名
+                owner = next(iter(modset))
+                chain = list(reversed(attrs))
+                full = ".".join([owner] + chain)
+                if full in mods:
+                    continue
+                if full.rsplit(".", 1)[0] in mods:
+                    add(modq, (owner, chain[0]), p, n.lineno)
+                else:
+                    add(dyn, chain[0], p, n.lineno)
+            else:                                      # 动态/歧义 base：保守回退裸名
+                add(dyn, attrs[0], p, n.lineno)
+svc2mod = {m.rsplit(".", 1)[-1]: m for m in mods}
+for svc, fn in re.findall(r'(?:auth|check)="([\w]+):([\w]+)"', open(f"{SRC}/sso.py", encoding="utf-8").read()):
+    if svc in svc2mod:
+        add(modq, (svc2mod[svc], fn), f"{SRC}/sso.py", 0)
+print(f"toplevel_defs={len(defs)} public={sum(1 for _, _, x, _ in defs if not x.startswith('_'))}")
+zero = []
+for p, ln, name, m in defs:
+    hits = []
+    for src in (modq.get((m, name), []), importref.get((m, name), []),
+                localref.get((m, name), []), dyn.get(name, [])):
+        hits += [r for r in src if r != (p, ln)]
     if not hits:
-        print(f"  {p}:{ln} {name}")
+        zero.append((p, ln, name, m))
+for p, ln, name, m in zero:
+    print(f"  {p}:{ln} {name}")
+print("zero_refs =", len(zero))
 PY
 ```
 
@@ -915,9 +1097,15 @@ PY
 ```text
 toplevel_defs=474 public=300
   src/seven_deck/ask.py:491 _reply_resume
+  src/seven_deck/favorites.py:46 has
+  src/seven_deck/sso.py:362 public_view
   src/seven_deck/users.py:139 _save_user_links
   src/seven_deck/users.py:463 data_file
+zero_refs = 5
 ```
+
+> 与旧版（裸名匹配输出 3 个）的差异：补出了 `favorites.has`、`sso.public_view` 两个被同名符号遮挡的
+> 零引用函数。`sso.py:362` 的 `public_view` 与 `main.py:2285-2292` 属重复实现，见 DUP-M。
 
 ### A6 · 动态引用排雷（D1–D5）
 
@@ -998,8 +1186,8 @@ $ G git diff --stat main...HEAD -- src web tests infra
 $ G git diff --name-status main...HEAD
 A	spec/recon/dead-code-duplication-audit.md
 $ G git diff --stat main...HEAD
- spec/recon/dead-code-duplication-audit.md | 1111 +++++++++++++++++++++++++++++
- 1 file changed, 1111 insertions(+)
+ spec/recon/dead-code-duplication-audit.md | 1300 +++++++++++++++++++++++++++++
+ 1 file changed, 1300 insertions(+)
 $ G git status --porcelain
 （空输出）
 ```
@@ -1054,7 +1242,7 @@ $ grep -nE '\brm -|\bgit rm\b|\bdel \b' spec/recon/dead-code-duplication-audit.m
 |---|---|---|
 | 61 个源文件 / 0 个 `._*` | **确认** | 方法节、附录 |
 | 474 定义 / 300 公开 | **确认** | A5 |
-| 3 个零引用符号 | **确认** | 2.1 |
+| 3 个零引用符号 | **修正为 5 个**（模块限定复核补出 `favorites.has`、`sso.public_view`；原裸名匹配被同名符号遮挡） | 2.1 |
 | 8 个零 importer 适配器 | **推翻为 10 个**（加两个入口 `__main__`/`mcp_server`；8 个适配器数字本身正确） | 第 1 节 |
 | `kavita.py` 全仓库零引用 | **确认** | 1 节末 |
 | JSON 落盘 9 个 `_save` + 2 个同款 | **确认**（11 处） | DUP-F |
@@ -1094,7 +1282,8 @@ $ grep -nE '\brm -|\bgit rm\b|\bdel \b' spec/recon/dead-code-duplication-audit.m
 | 2 | `adapters/kavita.py`（76 行，唯一确认死） | **先保留，标「确认死但暂不删」** | `0064:82-84` 有「如要复活」的回滚步骤，数据也原样保留；留着的成本是 76 行 |
 | 3 | 合并优先级：HTTP/超时/重试（P2）vs JSON 落盘（P1） | **先 JSON 落盘** | 11 处逐字重复、可机械抽取、可单测；HTTP 收口会动 13 个外部服务的登录语义，风险不对称 |
 | 4 | `users.py:486`（`tokens.json`）缺 `chmod(0o600)` | **单独开一条决策记录再改** | 这是**现存口径不一致**（别的 `.data/*.json` 都收紧，令牌文件没收紧）。合并 DUP-F 时会顺带改变权限，属行为变更，不是纯重构 |
-| 5 | `_reply_resume` / `_save_user_links` / `data_file` 去留 | 前两个**可删**；`data_file` **保留** | 前两个 private 且被新实现取代；`data_file` 是公开名，NAS 上的脚本不可见 |
+| 5 | `_reply_resume` / `_save_user_links` / `data_file` / `favorites.has` / `sso.public_view` 去留 | 前四个中 `data_file` **保留**；其余三个 private/公开零引用函数**可删**；`sso.public_view` 与 `main.py` **二选一** | 前两个 private 且被新实现取代；`data_file`、`favorites.has` 是公开名，NAS 上的脚本不可见，删前需确认；`sso.public_view` 不是单纯删除问题，而是与 `main.py:2285-2292` 的重复实现二选一 |
+| 6 | `sso.public_view` 与 `main.py:2285-2292` 谁留下？ | **建议保留 `main.py` 现状、删 `public_view`**；或反过来让 `main.py` 调它 | 两种实现**至少要保留一份**，否则 `/api/sso-apps` 会 500；`main.py` 多 `prefix`/`default_then` 两个字段，是页面正在消费的形状。改前先补接口测试 |
 
 ---
 
