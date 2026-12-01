@@ -207,3 +207,4 @@ cat /tmp/sd.tar.gz | ssh nas 'cat > /tmp/sd.tar.gz && md5sum /tmp/sd.tar.gz'
 ssh nas 'cd /volume5/docker/dockge/stacks/seven-deck && tar xzf /tmp/sd.tar.gz && rm /tmp/sd.tar.gz'
 ssh nas 'cd /volume5/docker/dockge/stacks/seven-deck && /usr/local/bin/docker-compose -f compose.yaml -p seven-deck up -d --force-recreate'
 ```
+<!-- loopforge smoke test 2026-11-29 -->
