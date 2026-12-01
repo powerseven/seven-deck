@@ -989,12 +989,19 @@ PY
 ### A8 · 零源码改动
 
 ```console
-$ env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 \
-    git diff --stat main...HEAD -- src web tests infra
+# git 必须先清掉平台注入的 GIT_CONFIG_*，否则报
+# fatal: unable to parse command-line config（退出码 128）
+$ G() { env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 \
+        -u GIT_CONFIG_VALUE_0 "$@"; }
+$ G git diff --stat main...HEAD -- src web tests infra
 （空输出）
-$ env -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 \
-    git diff --name-status main...HEAD
+$ G git diff --name-status main...HEAD
 A	spec/recon/dead-code-duplication-audit.md
+$ G git diff --stat main...HEAD
+ spec/recon/dead-code-duplication-audit.md | 1100 +++++++++++++++++++++++++++++
+ 1 file changed, 1100 insertions(+)
+$ G git status --porcelain
+（空输出）
 ```
 
 ### A9 · 测试基线（真实输出）
@@ -1016,9 +1023,13 @@ tests/test_sso_apps.py: 1 warning
 359 passed, 10 warnings in 30.43s
 ```
 
+复核：报告定稿前又跑了一遍，结果一致——`359 passed, 10 warnings in 30.94s`（同一解释器、同一 `PYTHONPATH`）。
+两次全程无 failed、无 error、无 skipped。
+
 **限制（必须如实写）**：这不是 `uv run pytest -q`。依赖由 `pip` 解析，**不是** `uv.lock` 锁定；
 本沙箱 `uv` 不在 PATH。若在有 `uv` 的环境复跑，以 `uv run pytest -q` 为准，本数字可被覆盖。
 **未验证项**：无 `uv` 环境下的 `uv sync` 一致性。
+**为什么不需要基线提交作对照**：本次全量 **0 failed**，没有失败集合可比对，「是否新增失败」的前提不成立。
 
 ### A10 · 无凭据
 
