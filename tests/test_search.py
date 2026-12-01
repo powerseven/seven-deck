@@ -56,7 +56,8 @@ def test_emby_search_hit_movie():
     assert hit.kind == "video"
     assert hit.title == "黑客帝国"
     assert hit.year == 1999
-    assert hit.deep_link == "https://emby.example/web/index.html?appstart=item-37875_d31809"
+    # 0074 最终形态；serverId 用 & 拼接（search.py 以前误拼成 ?id=x_sid）
+    assert hit.deep_link == "https://emby.example/web/index.html#!/item?id=37875&serverId=d31809"
 
 
 def test_emby_search_hit_episode_and_audio():
@@ -225,12 +226,16 @@ class _FakeResp:
 
 
 def test_emby_search_raises_on_auth_failure(monkeypatch):
+    # 适配器在「没配 key」时会提前 return []，那样根本走不到 401 分支（假绿）。
+    # 这里显式给一枚 key，只测错误分类，不打真网（conftest 已把 URL 指向 127.0.0.1:9）。
+    monkeypatch.setattr(settings, "emby_key", "test-key")
     monkeypatch.setattr("seven_deck.adapters.emby.get_retry", lambda *a, **k: _FakeResp(401))
     with pytest.raises(SearchError):
         asyncio.run(EmbyAdapter(settings).search("三体"))
 
 
 def test_abs_search_raises_when_every_library_fails(monkeypatch):
+    monkeypatch.setattr(settings, "abs_key", "test-key")
     monkeypatch.setattr("seven_deck.adapters.abs.get_retry", lambda *a, **k: _FakeResp(401))
     with pytest.raises(SearchError):
         asyncio.run(AbsAdapter(settings).search("三体"))

@@ -44,7 +44,8 @@ def test_episode_progress_and_deeplink():
     assert item.progress == 0.3081
     assert item.position_sec == 2268.1
     assert item.subtitle == "喜剧之王单口季 S02E08"
-    assert item.deep_link.endswith(f"?appstart=item-1811422_{SID}")
+    # 0074 最终形态：落详情页、不自动开播；serverId 用独立参数而不是下划线串
+    assert item.deep_link.endswith(f"#!/item?id=1811422&serverId={SID}")
     assert "tag=abc" in item.image_url
 
 

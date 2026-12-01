@@ -138,3 +138,18 @@ localStorage 里，deck 在别的域上无法注入。
   那是 ABS 自己的页面，deck 只做同域转发；替第三方应用定 CSP 只会把它弄坏，
   它的资源形状不由我们说了算。
   `tests/test_security_headers.py::test_abs_proxy_path_is_skipped` 守着。
+
+## 勘误（2026-11-29，[0083](0083-normalization-cleanup.md)）
+
+本条上线后被改过三处，原文与代码已经不一致。按「不改写历史」，正文不动，勘误记在这里：
+
+1. **票据不再是「一次性」**：2026-11-01 起改为 `REUSE_WINDOW=60` 的**幂等**票据。
+   手机浏览器（夸克等）会对同一 URL 做预取/重试/中继页二次请求，一次性票据会被预取那一次
+   悄悄消耗掉，真正导航时报「票据已经用过一次了」而白屏。签名、过期、域名、用户绑定照旧校验。
+2. **Emby 凭据的字段名是 `LastConnectionMode`，不是 `ConnectionMode`**：Emby 4.9.3 的
+   `credentials.js` 只认前者，写错会被当成「无效的注入」，页面照旧弹登录框（2026-11-03 实测）。
+3. **落点白名单曾整个失效**：`check_then()` 拿 `then_prefix` 当白名单，而多数应用是 `then_prefix="/"`，
+   于是 `/api/users`、`/etc/passwd`、`//evil.example/x`、`/%2e%2e/...` 都能被签成跳转目标。
+   现改为读 `AppSpec.allow_then`（显式前缀元组）并加硬拒绝，见 0083 §6。
+   同时 `landingOf()` 补回被丢掉的 `hash`——Emby 的详情页全在 `#!/item?id=…` 里，
+   两条必须同一次提交，否则「修了安全边界、坏了产品链路」。

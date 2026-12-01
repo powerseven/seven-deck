@@ -36,8 +36,12 @@ def test_public_host_only_returns_external_cards(monkeypatch):
 
         assert cards, "公网入口至少要有一张卡，否则页面是空的"
         assert all(c["external"] for c in cards), "公网不该出现未对外放开的服务"
-        # 音乐页（decisions/0076）是 deck 自己的页面，也对外放开
-        assert {c["id"] for c in cards} == {"emby", "calibre", "abs", "music"}
+        # 以 services.yaml 为准（0083）：`emby-music` 与 `music` 落点相同、显示名都是
+        # 「音乐」，已合并成一条；`calibre`/`abs` 是 `external: false`（0075 有意为之），
+        # **不许**因为这条断言把它们加回公网清单。
+        expected = {c.id for c in load_services() if c.external}
+        assert {c["id"] for c in cards} == expected
+        assert "emby-music" not in expected
     finally:
         client.__exit__(None, None, None)
 

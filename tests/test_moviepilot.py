@@ -64,7 +64,8 @@ def test_bind_moviepilot_and_handoff(client, monkeypatch):
     r = client.post("/api/bind/moviepilot", json={"username": "admin", "password": "pw"})
     assert r.status_code == 200
     assert r.json()["bind"]["moviepilot"] == {"username": "admin"}
-    assert client.get("/api/me").json()["user"]["vault"]["moviepilot"] is True
+    # vault.status() 的契约是 {svc: {"username": …} | None}（0083）
+    assert client.get("/api/me").json()["user"]["vault"]["moviepilot"] == {"username": "admin"}
 
     bad = client.post("/api/bind/moviepilot", json={"username": "admin", "password": "wrong"})
     assert bad.status_code == 401

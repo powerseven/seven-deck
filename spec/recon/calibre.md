@@ -2,7 +2,7 @@
 
 > 侦察时间：2026-10-20 09:00 CST（UTC+8）
 > 基址：`https://book.tinyseven.cc:7777`（容器 `johngong-calibre-web`，镜像 `johngong/calibre-web:latest`）
-> 认证：**两套并存** —— OPDS 走 HTTP Basic（`tinyseven:Cute1030!`）；网页 JSON（`/ajax/*`）只认 **会话 Cookie**，Basic 无效
+> 认证：**两套并存** —— OPDS 走 HTTP Basic（`tinyseven:<CALIBRE_PASSWORD>`）；网页 JSON（`/ajax/*`）只认 **会话 Cookie**，Basic 无效
 > 数据源：只读宿主机 SQLite —— 书目 `/volume2/Books/calibre book/metadata.db`（容器内 `/library/metadata.db`），应用库 `/volume5/docker/calibre-web/calibre-web/app.db`（容器内 `/config/calibre-web/app.db`）
 > 只读约束：全程仅 GET 与 `mode=ro` 的 SQLite 打开，未提交任何表单（登录是建立会话的唯一写动作，见「坑」）
 
@@ -92,7 +92,7 @@ CREATE TABLE book_read_link (
 ### 3. OPDS（可用，Basic Auth）
 
 ```bash
-curl -sk -u 'tinyseven:Cute1030!' https://book.tinyseven.cc:7777/opds
+curl -sk -u 'tinyseven:<CALIBRE_PASSWORD>' https://book.tinyseven.cc:7777/opds
 ```
 
 `200`，`content-type: application/atom+xml; charset=utf-8`（4875 B，14 个导航入口）：
@@ -266,7 +266,7 @@ Basic 认证对网页无效（网页走 Cookie，Basic 只对 OPDS 有效，见�
 4. **`/read/{id}` 是陷阱**：它返回 `200`，但内容是「已读书籍」列表页，且对任意 id 都一样，不做 404。真正的阅读器是 `/read/{id}/{fmt}`（**必须带格式段、不能有尾斜杠**）。`/show/{id}` 在这个版本直接 404。
 5. **`/ajax/book/{id}` 即使带 Cookie 也返回 `401 "Unauthorized Access"`**，因为缺少 `X-Requested-With: XMLHttpRequest`（或需要 POST）。浏览器能通是因为 fetch 头不同。
 6. **OPDS 只用 `?offset=` 分页**，`?page=` 静默无效（返回第 1 页），且不会报错。`/ajax/listbooks` 恰好相反：只认 `?offset=`，`?length=` / `?start=` 被忽略（`length=5` 仍返回 60 行）。
-7. **OPDS 与网页是两套凭证**。OPDS 用 Basic（密码是明文 `Cute1030!`，注意 `!` 在 shell 里要单引号包住），网页用 Cookie。写适配器时是两条通路，不能复用。
+7. **OPDS 与网页是两套凭证**。OPDS 用 Basic（密码是明文（见 `.env`），注意 `!` 在 shell 里要单引号包住），网页用 Cookie。写适配器时是两条通路，不能复用。
 8. **`kobo_*` 三张表是空壳。** 各 78 行看起来像有进度，实际 `progress_percent`/`location_*`/`spent_reading_minutes` 全 NULL。别被行数骗了——「78 条阅读进度」是假象。
 9. **书目录名是拼音化的**（`Zui Hao De Gao Bie - [Mei ] A Tu _Ge Wen De`），`books.path` 里带数字 id 后缀 `(436)`，别自己从路径反解 id 之外的信息。
 10. **`app.db` 里 `config_read_column=0`**（未启用自定义「阅读状态」列），所以已读状态只存在 `book_read_link`，不在 `metadata.db` 的任何自定义列里。想联合查询必须跨两个库（不同文件、不同连接，无法 join）。

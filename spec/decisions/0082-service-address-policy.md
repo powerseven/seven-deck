@@ -1,4 +1,10 @@
-# 0075 · 服务地址规则：内容走公网，管理走 Tailscale
+> **改名说明（2026-11-29）**：本记录原编号 `0075`，与音乐线记录重号（同一编号下两份文件，
+> 唯一事实源失效）。按「已在线上跑过的决策不改写历史」，正文一字不动，只把编号顺延到 `0082`。
+> 同批改名的还有 [0079](0079-emby-web-sso-not-pursued.md) / [0080](0080-oidc-sso-not-adopted.md) / [0081](0081-subpath-app-host-matching.md)。
+> 音乐线原名保留：[0072](0072-music-page.md)、[0073](0073-music-playlists.md)、
+> [0074](0074-favorites-recent.md)、[0075](0075-music-page-auth.md)。
+
+# 0082 · 服务地址规则：内容走公网，管理走 Tailscale
 
 - 日期：2026-11-05
 - 状态：**已生效**（services.yaml + 角色过滤）

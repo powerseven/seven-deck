@@ -67,9 +67,11 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
             link = ""
             if source == "emby":
                 # 2026-11-05: 落详情页，不自动开播（见 decisions/0074 末节）
+                # 2026-11-29：serverId 以前误拼成 `?id=x_sid`（把下划线当分隔符），
+                # 与 adapters/emby.py 的形态不一致，Emby 打不开详情页（0083）。
                 link = f"{base}/web/index.html#!/item?id={item_id}"
                 if server:
-                    link += f"_{server}"
+                    link += f"&serverId={server}"
             elif source == "abs":
                 link = f"{base}/audiobookshelf/item/{item_id}"
             else:

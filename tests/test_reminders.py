@@ -23,8 +23,12 @@ def test_parse_relative_minutes():
     now = datetime(2026, 10, 24, 12, 0, tzinfo=datetime.now().astimezone().tzinfo)
     rest, due = reminders.parse_when("10 分钟后 关火", now=now)
     assert rest == "关火"
-    assert due.endswith("12:10:00+08:00") or "+08:00" in due
-    assert reminders._parse_iso(due) == now + timedelta(minutes=10)
+    # 不写死 +08:00：跑测试的机器不一定是东八区（0083）。
+    # 要守的是「时区跟着 now 走」，不是某个固定偏移。
+    when = reminders._parse_iso(due)
+    assert when == now + timedelta(minutes=10)
+    # 时区必须跟着 now 走（不写死 +08:00，跑测试的机器不一定是东八区）
+    assert when.utcoffset() == now.utcoffset()
 
 
 def test_parse_relative_hours_and_days():

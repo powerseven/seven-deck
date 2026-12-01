@@ -13,7 +13,7 @@
 | 项 | 值 |
 |---|---|
 | 用户名 | `tinyseven` |
-| 密码 | `cute1030` |
+| 密码 | `<QB_PASSWORD>`（见 `.env`） |
 | WebUI 端口（容器内） | `8085` |
 | 外部基址 | `https://qb.tinyseven.cc:7777` |
 
@@ -27,8 +27,8 @@
   ```bash
   /usr/local/bin/docker inspect nevinee-qbittorrent \
     --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^(USERNAME|PASSWORD)='
-  # USERNAME=tinyseven
-  # PASSWORD=cute1030
+  # USERNAME=<QB_USERNAME>
+  # PASSWORD=<QB_PASSWORD>
   ```
 - 交叉验证：`/api/v2/app/preferences` 返回 `"web_ui_username": "tinyseven"`，与上述一致。
 
@@ -38,7 +38,7 @@
 
 ```bash
 curl -sk -c /tmp/qb.txt -X POST "https://qb.tinyseven.cc:7777/api/v2/auth/login" \
-  --data 'username=tinyseven&password=cute1030'
+  --data 'username=tinyseven&password=<QB_PASSWORD>'
 ```
 
 响应：

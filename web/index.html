@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>七小站</title>
+<!-- 元信息（0083）：链接分享到聊天工具/搜索引擎时至少能说清这是哪儿。
+     og:url 不写死域名——同一份 HTML 同时服务公网 deck.tinyseven.cc 与内网 IP。 -->
+<meta name="description" content="七小站：NAS 家庭中枢。今日简报、正在进行的、服务与外网收藏，一页直达。">
+<meta property="og:title" content="七小站">
+<meta property="og:description" content="NAS 家庭中枢：简报、继续看、服务直达。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="七小站">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%23101419'/><text x='16' y='23' font-size='18' text-anchor='middle' fill='white' font-family='sans-serif'>七</text></svg>">
 <!-- PWA（decisions/0025）：加到主屏当全家入口 -->
 <link rel="manifest" href="/manifest.webmanifest">
@@ -121,11 +128,11 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .ibox{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:12px 13px 10px}
 .ibox:focus-within{border-color:var(--acc)}
 .irow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:8px}
-.irow input{flex:1;min-width:0;background:none;border:none;outline:none;color:var(--tx);font-size:15px;
+.irow input{flex:1;min-width:0;background:none;border:none;color:var(--tx);font-size:15px;
   font-family:var(--serif);padding:6px 0}
 .irow input::placeholder{color:var(--tx3);font-family:var(--sans);font-size:14px}
 .target{flex:none;max-width:118px;background:var(--bg2);border:1px solid var(--line2);
-  border-radius:6px;color:var(--tx2);font-size:11.5px;font-family:var(--mono);padding:5px 6px;outline:none;cursor:pointer}
+  border-radius:6px;color:var(--tx2);font-size:11.5px;font-family:var(--mono);padding:5px 6px;cursor:pointer}
 .target:hover{border-color:var(--acc)}
 .send{width:30px;height:30px;border-radius:7px;border:1px solid var(--line2);background:transparent;
   color:var(--tx3);display:grid;place-items:center;flex:none;cursor:pointer;transition:.15s}
@@ -182,7 +189,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .card:hover{border-color:var(--acc);color:var(--tx)}
 .askrow{display:flex;gap:8px;align-items:center;padding:8px 0 2px}
 .askrow input{flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:7px;
-  color:var(--tx);font-size:13px;font-family:inherit;padding:7px 10px;outline:none}
+  color:var(--tx);font-size:13px;font-family:inherit;padding:7px 10px}
 .askrow input:focus{border-color:var(--acc)}
 .btn{border:1px solid var(--line2);background:var(--panel2);color:var(--tx);border-radius:7px;
   padding:5px 12px;font-size:12px;cursor:pointer;font-family:var(--mono);transition:.15s}
@@ -231,7 +238,11 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .sc>div:nth-child(2){min-width:0;flex:1}
 .sc .dot{position:absolute;top:50%;right:1px;margin-top:-3px}
 .sc .dot.down{background:var(--bad)}
-.sc.ext{background:transparent;border-bottom-color:var(--line);position:relative}
+/* 收藏网格：列数写在 CSS 里（不要内联）——内联样式会盖掉窄屏的「一行三个」，
+   0062 的版式因此一直没生效（0083）。 */
+#extbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.sc.ext{background:transparent;border-bottom-color:var(--line);position:relative;
+  padding-right:64px}   /* 给右侧的编辑/删除钮留位（按钮绝对定位） */
 .sc.ext .ext-a{display:flex;gap:10px;align-items:center;text-decoration:none;color:inherit;min-width:0;flex:1}
 .sc.ext .ext-t{min-width:0;flex:1}
 .sc.ext .nm::after{content:' ↗';font-size:10px;color:var(--tx3)}
@@ -250,7 +261,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .ov.on{display:flex}
 .pal{width:min(600px,92vw);border:1px solid var(--line2);border-radius:12px;background:var(--panel);
   overflow:hidden;box-shadow:var(--shadow)}
-.pal input{width:100%;background:none;border:none;outline:none;padding:15px 17px;color:var(--tx);
+.pal input{width:100%;background:none;border:none;padding:15px 17px;color:var(--tx);
   font-size:15px;font-family:inherit;border-bottom:1px solid var(--line)}
 .pal-list{max-height:44vh;overflow:auto;padding:6px}
 .pi{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:7px;cursor:pointer;font-size:13px}
@@ -335,17 +346,17 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
     display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   #groups .sc .ds{display:none}
   #groups .sc .dot{top:12px;right:4px}
-  #ext{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 10px}
-  #ext .sc{flex-direction:column;align-items:stretch;gap:6px;padding:10px 0 9px;min-height:82px}
-  #ext .ext-a{flex-direction:column;align-items:flex-start;gap:6px}
-  #ext .ext-t{width:100%}
-  #ext .nm{font-size:12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;
+  #extbody{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 10px}
+  #extbody .sc{flex-direction:column;align-items:stretch;gap:6px;padding:10px 0 9px;min-height:82px}
+  #extbody .ext-a{flex-direction:column;align-items:flex-start;gap:6px}
+  #extbody .ext-t{width:100%}
+  #extbody .nm{font-size:12px;line-height:1.25;white-space:normal;overflow-wrap:anywhere;
     display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  #ext .ds{display:none}
-  #ext .bm-act{top:8px;bottom:auto;width:26px;height:26px}
-  #ext .bm-edit{right:0}
-  #ext .bm-del{right:28px}
-  #extnote{display:none}
+  #extbody .ds{display:none}
+  #extbody .bm-act{top:8px;bottom:auto;width:26px;height:26px}
+  #extbody .bm-edit{right:0}
+  #extbody .bm-del{right:28px}
+  #ext-note{display:none}
   .sh.gh{margin:18px 0 6px}
   .nowbar{grid-template-columns:minmax(0,1fr)}
   .lead{font-size:23px}
@@ -375,38 +386,18 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
     transition-duration:.01ms !important;scroll-behavior:auto !important}
 }
 
-/* ── 我的阅读（deck 首页门面，数据来自 seven-reader /reader/api/home）──── */
-.rdcard{border:1px solid var(--line);border-radius:12px;background:var(--panel);
-  padding:14px 16px;margin:10px 0 4px}
-.rd-top{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-.rd-num{display:flex;align-items:baseline;gap:5px;line-height:1}
-.rd-num b{font-family:var(--mono);font-size:23px;font-weight:600;color:var(--tx)}
-.rd-num span{font-size:12px;color:var(--tx3)}
-.rd-go{margin-left:auto}
-.rd-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
-.rd-item{display:flex;gap:9px;align-items:center;padding:7px;border:1px solid var(--line);
-  border-radius:9px;text-decoration:none;color:inherit;min-width:0}
-.rd-item:hover{border-color:var(--line2);background:var(--panel2)}
-.rd-item img{width:34px;height:48px;object-fit:cover;border-radius:4px;background:var(--panel2);flex:none}
-.rd-i{min-width:0;flex:1}
-.rd-t{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rd-bar{height:4px;border-radius:3px;background:var(--panel2);margin:6px 0 3px;overflow:hidden}
-.rd-bar i{display:block;height:100%;background:var(--acc)}
-.rd-m{font-size:11px;color:var(--tx3);font-family:var(--mono)}
-.rd-fav{margin-top:12px;font-size:12px;color:var(--tx2)}
-.rd-fav a{color:var(--acc);text-decoration:none}
-.rd-empty{font-size:13px;color:var(--tx3);padding:6px 0}
-.rd-empty a{color:var(--acc);text-decoration:none}
-.rd-sk{display:flex;gap:10px}
-.rd-sk span{flex:1;height:64px;border-radius:9px;background:var(--panel2);
-  animation:rdp 1.2s ease-in-out infinite}
-@keyframes rdp{0%,100%{opacity:.55}50%{opacity:1}}
-@media (max-width:560px){
-  .rd-list{grid-template-columns:1fr 1fr;gap:8px}
-  .rd-item img{width:28px;height:40px}
-  .rd-num b{font-size:19px}
-  .rd-go{margin-left:0;width:100%;text-align:center}
-}
+/* ── 键盘焦点（0083）─────────────────────────────────────────────────
+   页面里原来一条 :focus-visible 都没有，而控件上还把 outline 显式关掉了，
+   键盘走到哪儿完全看不见。这里统一给一个高对比度外框，并**同时**把
+   那些把 outline 关掉的声明清干净——只加规则不清盖，看起来绿、实际仍然不可见。
+   用 :where() 把权重压到 0，页面里更具体的规则想覆盖它也不费劲。 */
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{
+  outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
+/* 浅色主题下 --acc 是深藏青、深色主题下是浅紫，两边都够对比；再给一层兜底 */
+html[data-theme="dark"] :where(a,button,input,select,textarea,[tabindex]):focus-visible{
+  outline-color:var(--acc2)}
+/* 浮层里第一个可聚焦元素贴近边缘时，outline-offset 别被裁掉 */
+.pal :where(input,select,textarea,button,a):focus-visible{outline-offset:1px}
 
 /* 2026-11-05：「服务」是页头唯一高频入口，手机上必须一眼可见——
    改成带文字的胶囊（[▦ 服务]）。桌面仍保持纯图标风格。 */
@@ -414,8 +405,8 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   /* 2026-11-05：页头图标一律不许被 flex 压缩（「服夯」就是被压窄裁出来的） */
   .mast-r .iconbtn{flex:0 0 auto;min-width:32px}
 
-  /* 低频图标在手机上收起来：刷新 / 主题 / 成员。桌面照旧。 */
-  .mast-r #btnUsers,
+  /* 低频图标在手机上收起来：刷新 / 主题。桌面照旧。
+     （成员入口 #btnUsers 已在 11-05 收进 /admin/users，这里只剩通用的那两个。） */
   .mast-r button[title="重新抓取"],
   .mast-r button[title="主题"]{display:none}
 }
@@ -423,7 +414,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,94vw);z-index:60;
   background:var(--bg);border-left:1px solid var(--line2);box-shadow:var(--shadow);
   transform:translateX(102%);transition:transform .24s ease;display:flex;flex-direction:column}
-.drawer.open{transform:none}
+.drawer.open,.drawer.on{transform:none}
 .drawer .dw-h{display:flex;align-items:center;gap:10px;padding:14px 18px;
   border-bottom:1px solid var(--line);background:var(--bg2)}
 .drawer .dw-h h2{font-family:var(--serif);font-size:16px;font-weight:600}
@@ -446,19 +437,29 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
       <div class="health" id="health"><span class="dot" style="background:var(--tx3)"></span>连接中…</div>
       <button class="iconbtn" id="btnSvc" onclick="window.svcAnchor ? svcAnchor() : openSvcDrawer()" title="跳到服务与工具">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
-      
-      <button class="iconbtn" id="btnAccount" onclick="openAccount()" title="我的账号（用户管理 / 设置 / 注销）">
+      <!-- 2026-11-29：这三枚按钮在 11-05 改版里被删掉，但 paintBell()/toggleTheme()/
+           refresh() 都还在跑——铃铛每 60 秒抛一次空指针被 catch 吞掉，主题切换
+           则彻底没有入口。0026 仍是现行决策，按父提交原样补回（0083）。 -->
+      <button class="iconbtn" id="btnBell" onclick="openNotif()" title="通知" aria-label="通知">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+        <span class="badge" id="bellBadge" hidden>0</span></button>
+      <button class="iconbtn" onclick="refresh()" title="重新抓取" aria-label="重新抓取">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></button>
+      <button class="iconbtn" onclick="toggleTheme()" title="主题" aria-label="切换深浅主题">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+      <button class="iconbtn" id="btnAccount" onclick="openAccount()" title="我的账号（用户管理 / 设置 / 注销）" aria-label="我的账号">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6"/></svg></button>
     </div>
   </header>
+  <div class="notif" id="notifPanel" hidden></div>
 
   <div class="greet" id="greet">你好</div>
   <div class="intent" id="mod-ask">
     <div class="ibox">
       <div class="irow">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="var(--acc)" style="flex:none"><path d="M12 2l2.2 6.1L20.5 10l-5.1 3.5 1.9 6.3L12 16.2 6.7 19.8l1.9-6.3L3.5 10l6.3-1.9z"/></svg>
-        <input id="ask" placeholder="问一句：现在什么状态？我上次看到哪了？" autocomplete="off">
-        <select id="askTarget" class="target" title="问谁" hidden>
+        <input id="ask" placeholder="问一句：现在什么状态？我上次看到哪了？" autocomplete="off" aria-label="问一句（AI 提问）">
+        <select id="askTarget" class="target" title="问谁" aria-label="选择问哪个 agent" hidden>
           <option value="deck">deck 自己</option>
         </select>
         <button class="send" id="askClear" title="清空对话">
@@ -502,30 +503,44 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   <div id="svcblock" style="margin-top:26px">
     <div class="sh"><h2>服务与工具</h2><span class="note" id="svc-note">加载中…</span></div>
     <div id="svcbody"></div>
+  </div>
 
   <!-- 2026-11-05：外网收藏独立成组（按 visibility.ext 过滤；null=全显示） -->
   <div id="extblock" style="margin-top:18px" hidden>
-    <div class="sh"><h2>外网</h2><span class="note" id="ext-note"></span></div>
-    <div id="extbody" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px"></div>
+    <div class="sh"><h2>外网</h2><span class="note" id="ext-note"></span>
+      <!-- 2026-11-29：11-05 改版时把「+ 添加」入口一起删了，收藏从此只能用接口加（0083） -->
+      <button class="btn ok" style="padding:3px 10px;font-size:11.5px" onclick="openBm()">+ 添加</button>
+    </div>
+    <div id="extbody"></div>
   </div>
 
   <!-- 2026-11-11：已发布页面入口（admin only，前端按 role 判断） -->
   <div id="pubblock" style="margin-top:18px" hidden>
-    <div class="sh"><h2>我的页面</h2><span class="note" id="pub-note"></span></div>
+    <div class="sh"><h2>我的页面</h2><span class="note" id="pub-note"></span>
+      <!-- 2026-11-29：openPub()/openTok() 两个弹层在 11-05 改版时丢了入口，
+           函数与弹层都还在 → 能力可达但点不到（0083）。这里补回两个按钮。 -->
+      <span class="acts">
+        <button class="btn ok" style="padding:3px 10px;font-size:11.5px" onclick="openPub()">+ 发布页面</button>
+        <button class="btn no" style="padding:3px 10px;font-size:11.5px" onclick="openTok()">令牌</button>
+      </span>
+    </div>
     <div id="pubbody" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px"></div>
   </div>
-  </div>
 
-  <!-- 服务抽屉（2026-11-03）：首页不放服务卡，点页头「服务」才滑出来 -->
+  <!-- 音乐视图（2026-11-05）：点「音乐」卡在 deck 内打开，不跳 Emby 网页。
+       2026-11-13 起入口收进「正在进行的 → 音乐」tab 与空态里的「去听歌」，
+       但节点仍在用（openMusic/paintMusic 都取它），属活代码，别当死壳删。
+       ⚠️ 2026-11-29：类名必须与 CSS 一致（`.dw-h` / `.dw-b` / `.open`）。
+       这里原先写的是 `dw-head`/`dw-body`，而 `openMusic()` 加的是 `on` 类、
+       CSS 只认 `.open` —— 点「音乐」卡**什么都不会发生**（0083 一并修掉）。 -->
   <div class="drawer" id="musicview" aria-hidden="true">
-  <div class="dw-head">
-    <strong>音乐</strong>
-    <div id="mv-tabs" style="display:flex;gap:6px;margin-left:14px"></div>
-    <button class="btn" id="mv-close" style="margin-left:auto">关闭</button>
+    <div class="dw-h">
+      <strong>音乐</strong>
+      <div id="mv-tabs" style="display:flex;gap:6px;margin-left:14px"></div>
+      <button class="btn" id="mv-close" style="margin-left:auto">关闭</button>
+    </div>
+    <div class="dw-b" id="mv-body" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px"></div>
   </div>
-  <div class="dw-body" id="mv-body" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px"></div>
-</div>
-<!-- 2026-11-13：服务抽屉整块移除（入口早已改成滚动锚点 svcAnchor，抽屉永不可达） -->
 
   <!-- 今日简报收在页尾：先看到问句框和正在进行的，简报留作收束 -->
   <section class="front" id="mod-brief">
@@ -547,7 +562,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 
 <div class="ov" id="ov" onclick="if(event.target===this)closePal()">
   <div class="pal">
-    <input id="pq" placeholder="搜索服务…" oninput="renderPal()" onkeydown="palKey(event)">
+    <input id="pq" placeholder="搜索服务…" oninput="renderPal()" onkeydown="palKey(event)" aria-label="搜索服务">
     <div class="pal-list" id="plist"></div>
     <div class="pal-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>esc 关闭</span></div>
   </div>
@@ -561,8 +576,8 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
     </div>
     <div class="pal-list" id="ulist" style="max-height:56vh;padding:10px 14px"></div>
     <div class="pal-foot" style="align-items:center;gap:8px">
-      <input id="nuName" placeholder="姓名" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
-      <input id="nuPass" type="password" placeholder="初始密码" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px;outline:none">
+      <input id="nuName" placeholder="姓名" aria-label="新成员姓名" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px">
+      <input id="nuPass" type="password" placeholder="初始密码" aria-label="新成员初始密码" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;padding:7px 10px;color:var(--tx);font-family:inherit;font-size:12.5px">
       <button class="btn ok" onclick="addMember()">添加成员</button>
     </div>
   </div>
@@ -598,9 +613,9 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
       <div style="font-size:11px;color:var(--tx3);margin-top:5px">存的是你自己的一条外网收藏，只有你看得到。填完会自动配一句「这站是干嘛的」。</div>
     </div>
     <div style="padding:12px 16px 8px;display:grid;gap:8px;font-size:12px">
-      <input id="bmName" placeholder="名字（比如：少数派）" autocomplete="off" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
-      <input id="bmUrl" placeholder="网址 https://…" autocomplete="off" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
-      <input id="bmDesc" placeholder="备注（可不填）" autocomplete="off" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+      <input id="bmName" placeholder="名字（比如：少数派）" autocomplete="off" aria-label="收藏名称" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
+      <input id="bmUrl" placeholder="网址 https://…" autocomplete="off" aria-label="收藏网址" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
+      <input id="bmDesc" placeholder="备注（可不填）" autocomplete="off" aria-label="收藏备注" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
       <input id="bmId" type="hidden">
       <div id="bmMsg" style="color:var(--bad);font-size:11.5px"></div>
     </div>
@@ -623,7 +638,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
     <div style="padding:12px 16px 8px">
       <div id="pubTokList" style="display:grid;gap:7px;font-size:12px"></div>
       <div style="display:flex;gap:8px;margin-top:10px">
-        <input id="pubTokLabel" placeholder="备注（比如：Claude 那边）" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
+        <input id="pubTokLabel" placeholder="备注（比如：Claude 那边）" aria-label="发布令牌备注" style="flex:1;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
         <button class="btn ok" style="padding:6px 12px" onclick="newTok()">生成</button>
       </div>
       <div id="tokMsg" style="font-size:11.5px;color:var(--tx3);margin-top:8px;word-break:break-all"></div>
@@ -642,12 +657,12 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
       </div>
     </div>
     <div style="padding:12px 16px 8px;display:grid;gap:8px;font-size:12px">
-      <input id="pubTitle" placeholder="标题（比如：家庭周报）" autocomplete="off"
-             style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
-      <input id="pubSlug" placeholder="地址名（小写字母/数字/横线，可留空自动取）" autocomplete="off"
-             style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;outline:none">
-      <textarea id="pubHtml" rows="10" placeholder="<html>…</html>"
-                style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.45;resize:vertical;outline:none"></textarea>
+      <input id="pubTitle" placeholder="标题（比如：家庭周报）" autocomplete="off" aria-label="页面标题"
+             style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
+      <input id="pubSlug" placeholder="地址名（小写字母/数字/横线，可留空自动取）" autocomplete="off" aria-label="页面地址名"
+             style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
+      <textarea id="pubHtml" rows="10" placeholder="<html>…</html>" aria-label="页面 HTML 内容"
+                style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:ui-monospace,monospace;font-size:11.5px;line-height:1.45;resize:vertical"></textarea>
       <label style="display:flex;gap:7px;align-items:center;color:var(--tx3)">
         <input type="checkbox" id="pubPublic"> 公开（任何人凭地址可看，不需要登录）
       </label>
@@ -660,9 +675,6 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   </div>
 </div>
 
-
-</div>
-
 <div class="rbar" id="rbar">
   <div class="rb-ctl">
     <button class="rb-btn" id="rb-prev" title="上一条">⏮</button>
@@ -672,7 +684,7 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   <div class="rb-mid">
     <div class="rbt" id="rbt"></div>
     <div class="rbs" id="rbs"></div>
-    <input type="range" id="rb-seek" min="0" max="1000" value="0" step="1">
+    <input type="range" id="rb-seek" min="0" max="1000" value="0" step="1" aria-label="播放进度">
     <div class="rb-times"><span id="rb-cur">0:00</span><span id="rb-total">-:-</span></div>
   </div>
   <button class="rb-btn" id="rb-lyric" title="歌词" hidden>词</button>
@@ -740,22 +752,16 @@ async function whoami(){
   if (r.status === 401){ location.href = '/login'; return false; }
   const d = await r.json();
   ME = d.user || null;
-  // 2026-11-05：页头精简后 #meName 已去掉，用户名改挂到账号按钮的 title 上
-  const pill = document.getElementById('meName');
+  // 2026-11-05：页头精简后 #meName / #btnUsers / #btnAdmin 三个节点都撤了，
+  // 用户名改挂到账号按钮的 title 上、成员管理收进 /admin/users（0083 把死解引用清掉）。
   const accBtn = document.getElementById('btnAccount');
   if (ME){
-    if (pill) pill.textContent = ME.name + (ME.role === 'admin' ? ' · 管理员' : '');
     if (accBtn) accBtn.title = (ME.name || '我') + (ME.role === 'admin' ? ' · 管理员' : '') + '（点开：用户管理 / 设置 / 注销）';
     greet();
   } else {
-    if (pill) pill.textContent = '未登录';
     if (accBtn) accBtn.title = '未登录（点开去登录）';
   }
   try { syncLoginButton(!!ME); } catch(e) {}
-  if (ME && ME.role === 'admin'){
-    const bu = document.getElementById('btnUsers'); if (bu) bu.hidden = false;
-    const ba = document.getElementById('btnAdmin'); if (ba) ba.hidden = false;   // 用户管理入口（2026-11-05）
-  }
   return true;
 }
 
@@ -789,18 +795,13 @@ function render(d){
   void (d.resume || []);   // 首页不再摆继续卡（decisions/0045）：能力在问法与「正在进行的」行里
 
   const services = d.services || [];
-  const groups = [...new Set(services.filter(s => s.group !== '外网').map(s => s.group))];
-  document.getElementById('groups').innerHTML = groups.map(g => {
-    const items = services.filter(s => s.group === g);
-    return `<div class="sh gh"><h2>${esc(g)}</h2><span class="note">${items.length} 项</span></div>
-      <div class="svcgrid">${items.map(card).join('')}</div>`;
-  }).join('');
-
-  loadBookmarks().then(renderBookmarks);
-  paintExtBlock();   // 首页外网分组
+  // 2026-11-29：服务卡早改成 loadSvcBlock() 渲染到 #svcbody（11-05/11-13 两次改版），
+  // 这里原先还留着 #groups / #snote 的旧路径，壳已删 → render() 在 #groups 处抛
+  // TypeError，其后的外网收藏、团队动态、我的页面、页脚时间**全都不执行**，
+  // 标题还会被打成「读取失败」（0083）。
+  paintExtBlock();   // 外网收藏（自带摘要与编辑/删除）
   paintFeed();       // 团队动态（admin）
-  paintPubBlock();   // 首页页面入口（admin）   // 外网收藏单独渲染（自带摘要）
-  loadPages().then(renderPages);           // 我的页面（0048）
+  paintPubBlock();   // 首页页面入口（admin）
 
   paintHealth(services);
   const up = services.filter(s => s.up !== null && s.up !== undefined);
@@ -811,7 +812,8 @@ function render(d){
   const health = document.getElementById('health');
   health.innerHTML = `<span class="dot" style="background:var(--${tone})"></span>${up.length ? alive + ' / ' + up.length + ' 在线' : '未探测'}`;
   health.title = up.length ? `探过 ${up.length} 个服务，${alive} 个在线` : '还没有探测过各服务的状态';
-  document.getElementById('snote').textContent = `${services.filter(s=>s.group!=='外网').length} 项 · 点击直达`;
+  const svcNote = document.getElementById('svc-note');
+  if (svcNote) svcNote.textContent = `${services.filter(s=>s.group!=='外网').length} 项 · 点击直达`;
 
   document.getElementById('footmeta').textContent =
     '快照 ' + ((d.brief && d.brief.generated_at) ? String(d.brief.generated_at).replace('T',' ') : '—') + (d.meta.cached ? ' · 缓存' : ' · 实时');
@@ -854,41 +856,6 @@ async function loadBookmarks(){
     const d = await (await fetch('/api/bookmarks')).json();
     return d.bookmarks || [];
   }catch(e){ return []; }
-}
-
-function renderBookmarks(list){
-  // 2026-11-05：按 visibility.ext 过滤（null=全显示；数组=只显示数组内 id）。
-  // bookmarks 的 id 形如 `builtin:ext-kimi`，visibility.ext 里是 `ext-kimi`，要去前缀。
-  const allow = (window.VIS && window.VIS.ext !== undefined) ? window.VIS.ext : null;
-  const bare = x => String((x && x.id) || '').replace(/^builtin:/, '');
-  list = (allow == null) ? (list || []) : (list || []).filter(x => allow.includes(bare(x)));
-  BM_LIST = list;
-  const box = document.getElementById('ext');
-  if (!BM_LIST.length){
-    box.innerHTML = '<div style="color:var(--tx3);font-size:13px">还没有收藏，点右上角「+ 添加」加一个。</div>';
-    return;
-  }
-  box.innerHTML = BM_LIST.map(b => `
-    <div class="sc ext">
-      <a class="ext-a" href="/go?url=${encodeURIComponent(b.url)}&name=${encodeURIComponent(b.name || '')}" target="_blank" rel="noopener" title="${esc(b.url)}">
-        <div class="lg" style="background:${esc(b.color || '#64748b')};color:${inkOf(b.color || '#64748b')}">${esc(b.mono || (b.name||'?').slice(0,2))}</div>
-        <div class="ext-t">
-          <div class="nm">${esc(b.name)}</div>
-          <div class="ds" id="sum-${esc(b.id)}">${esc(b.summary || b.desc || '…')}</div>
-        </div>
-      </a>
-      ${b.builtin ? '' : `<button class="iconbtn bm-act bm-edit" title="编辑这条收藏" onclick="openBm('${jsq(b.id)}')">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>
-      </button>
-      <button class="iconbtn bm-act bm-del" title="删掉这条收藏" onclick="delBm('${jsq(b.id)}')">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
-      </button>`}
-    </div>`).join('');
-  // 摘要缺的那些，按需去要一句（后端有缓存，30 天内不重复抓）
-  for (const b of BM_LIST){
-    if (b.summary) continue;
-    ensureSummary(b);
-  }
 }
 
 async function ensureSummary(b){
@@ -942,7 +909,7 @@ async function saveBm(){
   const d = await r.json().catch(() => ({}));
   if (!r.ok){ msg.textContent = '没存上：' + (d.hint || d.error || '未知'); return; }
   closeBm();
-  renderBookmarks(await loadBookmarks());
+  await paintExtBlock();
 }
 
 async function delBm(id){
@@ -952,7 +919,7 @@ async function delBm(id){
   try{
     await fetch('/api/bookmarks/' + id, {method:'DELETE'});
   }catch(e){}
-  renderBookmarks(await loadBookmarks());
+  await paintExtBlock();
 }
 
 function toggleTheme(){
@@ -1059,26 +1026,6 @@ function mdToHtml(src){
 
 /* ── 我的页面（decisions/0048）：AI 生成的 HTML 挂 /pub/<slug>/ ── */
 let PAGE_LIST = [];
-async function loadPages(){
-  try{
-    const d = await (await fetch('/api/pages')).json();
-    return d.pages || [];
-  }catch(e){ return []; }
-}
-function renderPages(list){
-  PAGE_LIST = list || [];
-  const box = document.getElementById('pages');
-  document.getElementById('pagenote').textContent = PAGE_LIST.length
-    ? `${PAGE_LIST.length} 个页面 · 点开即看`
-    : 'AI 生成的 HTML 挂在这里就能分享';
-  box.innerHTML = PAGE_LIST.map(p => `
-    <a class="sc ext" href="/pub/${encodeURIComponent(p.slug)}/" target="_blank" rel="noopener"
-       title="${esc('/pub/' + p.slug + '/')}">
-      <div class="lg" style="background:#334155;color:${inkOf('#334155')}">${esc((p.title || p.slug).slice(0, 2))}</div>
-      <div><div class="nm">${esc(p.title || p.slug)}</div>
-        <div class="ds">${p.public ? '公开' : '仅登录可见'} · ${Math.max(1, Math.round((p.bytes || 0) / 1024))} KB</div></div>
-    </a>`).join('') || '<div style="color:var(--tx3);font-size:13px">还没有发布过页面。</div>';
-}
 function openPub(){
   document.getElementById('pubov').classList.add('on');
   document.getElementById('pubTitle').value = '';
@@ -1105,7 +1052,9 @@ async function savePub(){
   const d = await r.json().catch(() => ({}));
   if (!r.ok){ msg.textContent = '没发上：' + (d.hint || d.error || '未知'); return; }
   closePub();
-  renderPages(await loadPages());
+  // 2026-11-29：以前这里调 renderPages()，而它的壳 #pages 早已删掉 →
+  // 服务端已 201、页面却在这里抛 TypeError，window.open 永远不执行（0083）。
+  await paintPubBlock();
   if (d.url) window.open(d.url, '_blank');
 }
 
@@ -1512,34 +1461,38 @@ async function paintHealth(services){
   });
 }
 
-/* 顶栏登录按钮：**只在确认没有身份时**才由 JS 插入（首屏 HTML 里不输出，
-   避免手机上 JS 晚一步时和「用户名 · 角色」同时出现，2026-11-01）。 */
+/* 未登录时的顶栏提示：不再插一个 #btnLogin（那个宿主 #me 在 11-05 改版里撤了），
+   改成把账号按钮的语义临时换成「登录」——节点仍在，键盘也能到（0083）。
+   ME_KNOWN_GUARD 保留：只要 /api/me 已经拿到人，就永不显示「登录」。 */
 function syncLoginButton(known){
-  // ME_KNOWN_GUARD：只要 /api/me 已经拿到人，就永不显示「登录」
-  // （卡片接口 /api/reading 的瞬时 authenticated:false 曾把按钮插回来 → 与用户名并存）
   if (typeof ME !== 'undefined' && ME) known = true;
-  const old = document.getElementById('btnLogin');
-  if (known){ if (old && old.parentNode) old.parentNode.removeChild(old); return; }
-  if (old) return;
-  const me = document.getElementById('me');
-  if (!me || !me.parentNode) return;
-  const a = document.createElement('a');
-  a.id = 'btnLogin';
-  a.className = 'iconbtn';
-  a.textContent = '登录';
-  a.href = 'https://book.tinyseven.cc:7777/reader/login?next=' + encodeURIComponent(location.href);
-  a.title = '登录（用 Calibre-Web 账号，登一次全站通行）';
-  a.style.cssText = 'text-decoration:none;padding:0 10px;width:auto;font-size:12.5px';
-  me.parentNode.insertBefore(a, me);
+  const acc = document.getElementById('btnAccount');
+  if (!acc) return;
+  if (known){
+    if (acc.dataset.anon === '1'){
+      delete acc.dataset.anon;
+      acc.title = (ME && ME.name ? ME.name : '我的账号') + '（点开：用户管理 / 设置 / 注销）';
+      acc.setAttribute('onclick', 'openAccount()');
+      acc.setAttribute('aria-label', '我的账号');
+    }
+    return;
+  }
+  if (acc.dataset.anon === '1') return;
+  acc.dataset.anon = '1';
+  acc.title = '登录（登一次全站通行）';
+  acc.setAttribute('onclick', "location.href='/login'");
+  acc.setAttribute('aria-label', '登录');
 }
 window.syncLoginButton = syncLoginButton;
 function landingOf(svc, u){
-  const path = u.pathname + (u.search || '');
+  // 2026-11-29：以前只拼 pathname+search，**丢掉 u.hash**——而 Emby 的详情页
+  // 全在 hash 里（#!/item?id=…&serverId=…），于是「点视频」只剩 Emby 首页（0083）。
+  const path = u.pathname + (u.search || '') + (u.hash || '');
   const spec = (SSO_APPS || []).find(a => a.key === svc);
   const prefix = spec ? spec.prefix : '';
-  if (prefix && path.indexOf(prefix) === 0) return path;
+  if (prefix && prefix !== '/' && path.indexOf(prefix) === 0) return path;
   if (svc === 'abs') return '/';   // 独立域 + 根路径（2026-11-03）
-  if (svc === 'emby') return '/web/index.html' + (u.search || '');
+  if (svc === 'emby') return '/web/index.html' + (u.search || '') + (u.hash || '');
   if (svc === 'calibre'){
     // ⚠️ book 域上住着两个应用：Calibre-Web（家庭书库，根路径）和
     // seven-reader（个人书架，/reader/）。改道逻辑以前对 calibre 一律返回 '/'，
@@ -1583,7 +1536,7 @@ function palKey(e){
 }
 document.addEventListener('keydown', e => {
   if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k'){ e.preventDefault(); openPal(); }
-  if(e.key === 'Escape'){ closePal(); closeUsers(); closeBind(); closeBm(); }
+  if(e.key === 'Escape'){ closePal(); closeUsers(); closeBm(); closeAccount(); }
 });
 
 (async function init(){
@@ -1596,7 +1549,7 @@ document.addEventListener('keydown', e => {
   paintThemeColor();
   paintIssue();
   // /api/sso-apps 带登录门（decisions/0055）：这张应用清单是踩点材料，
-  // 登录前连请求都不发。openBind() 里还会再取一次，登录后不影响绑定面板。
+  // 登录前连请求都不发。绑定/解绑已统一在 /admin/users 里做。
   if (await whoami()) { await loadSSOApps(); load(false); }
 })();
 
@@ -1676,44 +1629,10 @@ async function openAccount(){
   document.getElementById('aov').classList.add('on');
   // 2026-11-05：页头精简后，「设置 / 用户管理 / 注销」都收进这个弹窗
   try{ paintAccMenu(); }catch(e){}
-  document.getElementById('accMsg').textContent = '';
-  // 2026-11-05：应用绑定已统一到「用户管理」，弹窗里不再加载
+  // 2026-11-05：应用绑定已统一到「用户管理」，弹窗里不再加载。
+  // 2026-11-29：消息位 #accMsg 随弹层精简一起撤了，这里不再解引用（0083）。
 }
 function closeAccount(){ document.getElementById('aov').classList.remove('on'); }
-
-// ── 我的账号 → 应用绑定（2026-11-05）────────────────────────────
-let ACC_BINDS_OPEN = false;
-let ACC_BINDS = [];
-async function loadAccBinds(check){ return; }   // 2026-11-05：已并入用户管理
-function toggleAccBinds(){ return; }   // 2026-11-05：已并入用户管理
-function paintAccBinds(){ return; }   // 2026-11-05：已并入用户管理
-async function runBindCheck(){ return; }   // 2026-11-05：已并入用户管理
-
-async function accBind(svc, label){
-  const u = prompt(label + ' 的账号');
-  if (!u) return;
-  const p = prompt(label + ' 的密码');
-  if (!p) return;
-  const r = await fetch('/api/me/bindings/' + encodeURIComponent(svc), {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({username:u, password:p})
-  });
-  if (r.ok){ loadAccBinds(false); }
-  else { const m = document.getElementById('accMsg'); if (m) m.textContent = '绑定失败'; }
-}
-async function accUnbind(svc){
-  if (!confirm('解除这个绑定？')) return;
-  const r = await fetch('/api/me/bindings/' + encodeURIComponent(svc), {method:'DELETE'});
-  if (r.ok){ loadAccBinds(false); }
-}
-
-async function savePassword(){
-  const r = await fetch('/api/me/password', {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({old: document.getElementById('pwOld').value, new: document.getElementById('pwNew').value})});
-  const d = await r.json().catch(() => ({}));
-  document.getElementById('accMsg').textContent = r.ok ? '密码改好了。' : (d.hint || '改不了，检查一下旧密码');
-  if(r.ok){ document.getElementById('pwOld').value = ''; document.getElementById('pwNew').value = ''; }
-}
 
 /* ── 应用绑定（decisions/0012：登录 deck 之后，点卡片不见应用的登录框） ── */
 async function loadSSOApps(){
@@ -1723,66 +1642,6 @@ async function loadSSOApps(){
     SSO_APPS = d.apps || [];
   }catch(e){ SSO_APPS = []; }
   return SSO_APPS;
-}
-
-function renderBindRows(bind){
-  const list = document.getElementById('bindList');
-  const apps = SSO_APPS;
-  if (!apps.length){ list.innerHTML = '<div style="color:var(--tx3);font-size:12.5px">没有可绑定的应用</div>'; return; }
-  list.innerHTML = apps.map(a => {
-    const u = (bind || {})[a.key];
-    return `<div style="border:1px solid var(--line);border-radius:11px;padding:10px 12px;margin-bottom:9px;background:var(--panel2)">
-      <div style="display:flex;align-items:center;gap:8px">
-        <strong style="font-weight:500">${esc(a.label)}</strong>
-        <span id="bv-${esc(a.key)}" style="font-size:11px;color:var(--tx3);margin-left:auto">${u && u.username ? ('已绑定：' + esc(u.username)) : '未绑定'}</span>
-      </div>
-      ${a.key === 'calibre' ? '<div style="font-size:11px;color:var(--tx3);margin-top:6px;line-height:1.5">绑定 Calibre-Web 后，deck 与书库互通登录：在书库登一次，deck 与阅读器都不再要密码；从 deck 点「书库」也会自动用这里的账号登录。</div>' : ''}
-      <div style="display:flex;gap:7px;margin-top:8px;font-size:12px">
-        <input id="bu-${esc(a.key)}" placeholder="${esc(a.label)} 用户名" autocomplete="off" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-        <input id="bp-${esc(a.key)}" type="password" placeholder="密码" autocomplete="new-password" style="flex:1;min-width:0;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:7px 10px;font-family:inherit;outline:none">
-        <button class="btn ok" style="padding:6px 11px" onclick="saveBind('${jsq(a.key)}')">绑定</button>
-      </div>
-      <div style="margin-top:7px;display:flex;justify-content:flex-end">
-        <button class="btn no" style="padding:3px 9px;font-size:11px" onclick="clearBind('${jsq(a.key)}')">取消绑定</button>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-async function openBind(){
-  document.getElementById('bov').classList.add('on');
-  await loadSSOApps();
-  let d = { bind: {} };
-  try{ d = await (await fetch('/api/bind')).json(); }catch(e){}
-  if (ME) document.getElementById('bmWho').textContent = '当前身份：' + ME.name;
-  renderBindRows(d.bind || {});
-}
-function closeBind(){ document.getElementById('bov').classList.remove('on'); }
-async function saveBind(svc){
-  const label = document.getElementById('bv-' + svc);
-  const body = {
-    username: document.getElementById('bu-' + svc).value.trim(),
-    password: document.getElementById('bp-' + svc).value,
-  };
-  let r;
-  try{
-    r = await fetch('/api/bind/' + svc, {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify(body)});
-  }catch(e){ label.textContent = '连不上服务端'; return; }
-  const d = await r.json().catch(() => ({}));
-  if (r.ok){ addMsg('已绑定（可以点卡片试试，应用会直接进入你的账号）', 'bot'); openBind(); return; }
-  if (r.status === 401 && d.error === 'unauthorized'){
-    // deck 自己的登录态没了：重新登录再回来（别让人以为是应用账号错了）
-    label.textContent = '登录态没了，正在重新登录…';
-    location.href = '/login?next=' + encodeURIComponent(location.pathname);
-    return;
-  }
-  label.textContent = '失败：' + (d.hint || d.error || '未知');
-}
-async function clearBind(svc){
-  try{ await fetch('/api/bind/' + svc, {method:'DELETE'}); }catch(e){}
-  addMsg((svc === 'emby' ? 'Emby' : 'Audiobookshelf') + ' 的免登录绑定已取消（进度读取不受影响）', 'bot');
-  openBind();
 }
 
 /* ── 卡片点击改道：绑定过的人拿票据走 /deck-go，跳进去就是登录态 ──────
@@ -1858,19 +1717,19 @@ async function renderUsers(){
       <div class="u-grid">
         <div>
           <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">Emby 账号</div>
-          <select id="b-emby-${esc(u.id)}" style="width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
+          <select id="b-emby-${esc(u.id)}" aria-label="Emby 账号" style="width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit">
             <option value="">管理员缺省（自己看）</option>${opt(SU.emby || [], (u.bindings||{}).emby)}</select>
         </div>
         <div>
           <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">ABS 账号</div>
-          <select id="b-abs-${esc(u.id)}" style="width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
+          <select id="b-abs-${esc(u.id)}" aria-label="ABS 账号" style="width:100%;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit">
             <option value="">管理员缺省（自己看）</option>${opt(SU.abs || [], (u.bindings||{}).abs)}</select>
         </div>
         <div>
           <div style="color:var(--tx3);font-size:10.5px;margin-bottom:3px">重设密码（可留空；≥8 位，重置后此人所有设备会退出）</div>
           <div style="display:flex;gap:6px">
-            <input id="p-${esc(u.id)}" type="password" placeholder="新密码" autocomplete="new-password"
-              style="flex:1;min-width:0;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit;outline:none">
+            <input id="p-${esc(u.id)}" type="password" placeholder="新密码" autocomplete="new-password" aria-label="重置后的新密码"
+              style="flex:1;min-width:0;background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--tx);padding:6px 8px;font-family:inherit">
             <button class="btn" style="padding:5px 9px" onclick="saveUser('${jsq(u.id)}')">保存</button>
           </div>
         </div>
@@ -1956,6 +1815,7 @@ if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
 let NOTIF = {events: [], unread: 0, watching: true};
 function paintBell(){
   const b = document.getElementById('bellBadge');
+  if (!b) return;   // 节点不在（例如模块被裁）就别再抛空指针，轮询继续跑
   if(NOTIF.unread > 0){ b.hidden = false; b.textContent = NOTIF.unread > 9 ? '9+' : NOTIF.unread; }
   else { b.hidden = true; }
 }
@@ -1966,6 +1826,7 @@ function notifTime(ts){
 }
 function paintNotif(){
   const el = document.getElementById('notifPanel');
+  if(!el) return;
   if(!NOTIF.events.length){
     el.innerHTML = `<div style="padding:20px;text-align:center;color:var(--tx3);font-size:12px">`
       + (NOTIF.watching ? '暂时没有新动静' : '巡检已关闭（WATCH_OFF）') + `</div>`;
@@ -1990,11 +1851,13 @@ async function loadNotifs(){
     if(!r.ok) return;
     NOTIF = await r.json();
     paintBell();
-    if(!document.getElementById('notifPanel').hidden) paintNotif();
+    const panel = document.getElementById('notifPanel');
+    if(panel && !panel.hidden) paintNotif();
   }catch(e){}
 }
 function openNotif(){
   const el = document.getElementById('notifPanel');
+  if (!el) return;
   if(!el.hidden){ el.hidden = true; return; }
   paintNotif();
   el.hidden = false;
@@ -2005,7 +1868,7 @@ function openNotif(){
 }
 document.addEventListener('click', (ev) => {
   const el = document.getElementById('notifPanel');
-  if(el.hidden) return;
+  if(!el || el.hidden) return;
   if(el.contains(ev.target) || ev.target.closest('#btnBell')) return;
   el.hidden = true;
 });
@@ -2191,7 +2054,7 @@ async function paintPubBlock(){
       + `<span style="display:block;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(title)}</span>`
       + `<span style="display:block;font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">/pub/${esc(slug)}/</span>`
       + `</span></a>`
-      + `<button onclick="delPage('${esc(slug)}','${esc(title).replace(/'/g,"&#39;")}')" title="删除这一页"`
+      + `<button onclick="delPage('${jsq(slug)}','${jsq(title)}')" title="删除这一页"`
       + ` style="position:absolute;top:50%;right:2px;transform:translateY(-50%);width:24px;height:24px;`
       + `border:none;background:transparent;color:var(--tx3);font-size:16px;line-height:1;cursor:pointer;`
       + `border-radius:6px;display:grid;place-items:center;padding:0">×</button></div>`;
@@ -2255,21 +2118,41 @@ async function paintExtBlock(){
   const allow = (window.VIS && window.VIS.ext !== undefined) ? window.VIS.ext : null;
   const bare = x => String((x && x.id) || '').replace(/^builtin:/, '');
   const shown = (allow == null) ? list : list.filter(x => allow.includes(bare(x)));
-  if (!shown.length){ wrap.hidden = true; return; }
+  if (!shown.length){
+    // 空收藏也要给入口，否则「+ 添加」跟着整块一起消失，永远加不了第一条
+    wrap.hidden = false;
+    if (note) note.textContent = '还没有收藏';
+    box.innerHTML = '<div style="color:var(--tx3);font-size:13px">还没有收藏，点右上角「+ 添加」加一个。</div>';
+    BM_LIST = [];
+    return;
+  }
   wrap.hidden = false;
   if (note) note.textContent = shown.length + ' 项 · 点开新标签';
+  BM_LIST = shown;   // openBm(id) / delBm(id) 靠它按 id 找条目
   box.innerHTML = shown.map(b => {
     const mono = (b.mono || (b.name || '?').slice(0, 2)).slice(0, 2);
     const col = b.color || '#64748b';
     const host = String(b.url || '').replace(/^https?:\/\//, '').split('/')[0];
-    return `<a href="${esc(b.url)}" target="_blank" rel="noopener"
-      style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);text-decoration:none;overflow:hidden;min-height:46px">
-      <span style="flex:none;width:26px;height:26px;border-radius:6px;background:${esc(col)};color:#fff;display:grid;place-items:center;font-size:11px;font-weight:600">${esc(mono)}</span>
-      <span style="flex:1;min-width:0">
-        <span style="display:block;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.name || '')}</span>
-        <span style="display:block;font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(host)}</span>
-      </span></a>`;
+    return `<div class="sc ext">
+      <a class="ext-a" href="/go?url=${encodeURIComponent(b.url)}&name=${encodeURIComponent(b.name || '')}"
+         target="_blank" rel="noopener" title="${esc(b.url)}"
+         style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:var(--panel);text-decoration:none;overflow:hidden;min-height:46px">
+        <span style="flex:none;width:26px;height:26px;border-radius:6px;background:${esc(col)};color:#fff;display:grid;place-items:center;font-size:11px;font-weight:600">${esc(mono)}</span>
+        <span class="ext-t" style="flex:1;min-width:0">
+          <span style="display:block;font-size:12px;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(b.name || '')}</span>
+          <span class="ds" style="display:block;font-size:10.5px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="sum-${esc(b.id)}">${esc(b.summary || host)}</span>
+        </span>
+      </a>
+      ${b.builtin ? '' : `<button class="iconbtn bm-act bm-edit" title="编辑这条收藏" onclick="openBm('${jsq(b.id)}')">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>
+      </button>
+      <button class="iconbtn bm-act bm-del" title="删掉这条收藏" onclick="delBm('${jsq(b.id)}')">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M6 6l1 14h10l1-14"/></svg>
+      </button>`}
+    </div>`;
   }).join('');
+  // 摘要缺的那些按需去要一句（后端有缓存）
+  for (const b of shown){ if (!b.summary) ensureSummary(b); }
 }
 
 async function loadSvcBlock(){
@@ -2951,94 +2834,13 @@ rbSeek.addEventListener('change', () => {
   document.getElementById('rb-cur').textContent = fmtBarTime(absTor);
 });
 </script>
-<div class="notif" id="notifPanel" hidden></div>
 
 <script>
-/* 我的阅读：deck 侧 /api/reading 反代 seven-reader，任何失败都降级成静态卡 */
-(function () {
-  var CARD = document.getElementById('rdcard');
-  if (!CARD) return;   // 概览卡已在 2026-11-03 撤掉，函数留着不报错
-  var MORE = document.getElementById('rdmore');
-  var NOTE = document.getElementById('rdnote');
-  if (!CARD) return;
+/* 2026-11-29：页尾那段「我的阅读」IIFE 已删（0083）。
+   概览卡 #rdcard 在 11-03 就撤了，`if (!CARD) return` 只是让它静默不报错；
+   连带 #rdmore/#rdnote 与 `.rdcard/.rd-*` 样式一起清掉。
+   「看书」的入口仍在：正在进行的 → 看书、服务区的 reader 卡。 */
 
-  var BOOK = (location.hostname.indexOf('tinyseven.cc') >= 0)
-    ? 'https://book.tinyseven.cc:7777'
-    : (location.protocol + '//' + location.hostname + ':8398');
-
-  function ago(ts) {
-    if (!ts) return '未读';
-    var d = Math.floor(Date.now() / 1000) - ts;
-    if (d < 60) return '刚刚';
-    if (d < 3600) return Math.floor(d / 60) + ' 分钟前';
-    if (d < 86400) return Math.floor(d / 3600) + ' 小时前';
-    if (d < 86400 * 30) return Math.floor(d / 86400) + ' 天前';
-    return new Date(ts * 1000).toLocaleDateString();
-  }
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-    });
-  }
-  function item(b) {
-    var pct = Math.max(0, Math.min(100, b.percent || 0));
-    return '<a class="rd-item" data-noapp="1" href="' + BOOK + b.url + '" target="_blank" rel="noopener">' +
-      '<img loading="lazy" src="' + BOOK + b.cover + '" alt="">' +
-      '<div class="rd-i"><div class="rd-t">' + esc(b.title) + '</div>' +
-      '<div class="rd-bar"><i style="width:' + pct + '%"></i></div>' +
-      '<div class="rd-m">' + (b.status === 'finished' ? '已读完' : pct + '%') +
-      ' · ' + ago(b.updated_at) + '</div></div></a>';
-  }
-  function skeleton() {
-    CARD.innerHTML = '<div class="rd-sk"><span></span><span></span><span></span></div>';
-  }
-  function degraded(reason) {
-    CARD.innerHTML = '<div class="rd-empty">阅读器暂时连不上（' + esc(reason || '超时') +
-      '）。<a href="' + BOOK + '/reader/" target="_blank" rel="noopener">直接打开阅读器 →</a></div>';
-  }
-  function render(d) {
-    /* ME_KNOWN_GUARD：卡片结果不再决定登录按钮，身份只认 /api/me */
-    if (!d || d.ok === false) return degraded(d && d.reason);
-    if (!d.authenticated) {
-      var back = encodeURIComponent(location.href);
-      CARD.innerHTML = '<div class="rd-empty">登录后查看我的阅读 · ' +
-        '<a href="' + BOOK + '/reader/login?next=' + back + '">去登录 →</a>' +
-        '<div style="margin-top:7px;font-size:11.5px;color:var(--tx3)">' +
-        '没有书库账号？<a href="' + BOOK + '/reader/login" style="color:var(--acc);text-decoration:none">用本地账号登录阅读器</a></div>' +
-        '</div>';
-      return;
-    }
-    var c = d.counts || {};
-    MORE.href = BOOK + (d.library_url || '/reader/library');
-    NOTE.textContent = '在读 ' + (c.reading || 0) + ' · 读完 ' + (c.finished || 0) +
-      ' · 收藏 ' + (c.favorites || 0);
-    var recent = d.recent || [], favs = d.favorites || [];
-    var first = recent[0];
-    var html = '<div class="rd-top">' +
-      '<div class="rd-num"><b>' + (c.reading || 0) + '</b><span>在读</span></div>' +
-      '<div class="rd-num"><b>' + (c.finished || 0) + '</b><span>读完</span></div>' +
-      '<div class="rd-num"><b>' + (c.favorites || 0) + '</b><span>收藏</span></div>' +
-      (first ? '<a class="btn ok rd-go" data-noapp="1" href="' + BOOK + first.url + '" target="_blank" rel="noopener">继续阅读 · ' +
-        esc((first.title || '').slice(0, 14)) + '</a>' : '') +
-      '</div>';
-    html += recent.length ? '<div class="rd-list">' + recent.map(item).join('') + '</div>'
-      : '<div class="rd-empty">还没有在读的书 · <a href="' + BOOK + '/reader/library" target="_blank" rel="noopener">去书库挑一本 →</a></div>';
-    if (favs.length) {
-      html += '<div class="rd-fav">收藏：' + favs.map(function (b) {
-        return '<a data-noapp="1" href="' + BOOK + b.url + '" target="_blank" rel="noopener">' + esc(b.title) + '</a>';
-      }).join('、') + '</div>';
-    }
-    CARD.innerHTML = html;
-  }
-
-  skeleton();
-  var ctl = window.AbortController ? new AbortController() : null;
-  var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);
-  fetch('/api/reading', { credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
-    .then(function (r) { return r.json(); })
-    .then(function (d) { clearTimeout(timer); render(d); })
-    .catch(function (e) { clearTimeout(timer); degraded(e && e.name === 'AbortError' ? '超时' : '错误'); });
-})();
 // ── 模块可见性（2026-11-05，decisions/0076）─────────────────────────
 // 管理员在 /admin/users 关掉的模块，这里**整块从 DOM 移除**（不是 CSS 隐藏）。
 // 键：now(正在进行) services(服务与工具) music(音乐播放器/tab) ask(AI问一句) brief(简报)

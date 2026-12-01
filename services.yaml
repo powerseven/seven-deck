@@ -22,6 +22,9 @@
 
 # 音乐页（decisions/0072/0075）：deck 自己的页面，url 用站内相对路径；
 # 健康点借 deck 自己的 /api/health（/music 要登录，未登录恒 307）。
+# 2026-11-29：以前这里和下面还有一条 `emby-music`，两条显示名都叫「音乐」、
+# 落点都是 /music，首页因此出现两张同名卡（0083 去重）。保留这一条：
+# 它才是「在 deck 内播放」的那张，emby-music 指向的同一个落点纯属重复。
 - id: music
   name: 音乐
   desc: 专辑 · 歌单 · 播放
@@ -30,18 +33,6 @@
   mono: ♪
   color: "#8b6cff"
   health: http://127.0.0.1:9100/api/health
-  external: true
-
-# 音乐：同一个 Emby，落点是音乐分区。health 复用同一条（别让探活翻倍）。
-- id: emby-music
-  internal: http://192.168.31.231:8396
-  name: 音乐
-  desc: 专辑 · 歌单 · 继续听
-  # 2026-11-05：音乐在 deck 内播放（有自己的播放条），不跳 Emby 网页。
-  url: /music
-  group: 媒体
-  mono: 音
-  color: "#e8793a"
   external: true
 
 - id: moviepilot

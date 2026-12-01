@@ -1,4 +1,13 @@
-# 0073 · Emby 免登走 OIDC（Authelia + bridge）：试过，不采用
+> **改名说明（2026-11-29）**：本记录原编号 `0073`，与音乐线记录重号（同一编号下两份文件，
+> 唯一事实源失效）。按「已在线上跑过的决策不改写历史」，正文一字不动，只把编号顺延到 `0080`。
+> 同批改名的还有 [0079](0079-emby-web-sso-not-pursued.md) / [0081](0081-subpath-app-host-matching.md) / [0082](0082-service-address-policy.md)。
+> 音乐线原名保留：[0072](0072-music-page.md)、[0073](0073-music-playlists.md)、
+> [0074](0074-favorites-recent.md)、[0075](0075-music-page-auth.md)。
+
+> **2026-11-29 补充（[0083](0083-normalization-cleanup.md)）**：本文正文里原本写着一个明文口令，
+> 已替换成「本人密码」，理由同 0079。
+
+# 0080 · Emby 免登走 OIDC（Authelia + bridge）：试过，不采用
 
 - 日期：2026-11-05
 - 状态：**已放弃并完全清理**（容器、目录、Lucky 规则、nginx 中转全部撤除）
@@ -31,7 +40,7 @@
 
 ## 结论
 
-**不做。** 现状：`emby.tinyseven.cc` 首次点 `ghost` 输 `cute1030`，之后浏览器自己记住；卡片文案已写明「首次需登录一次」。
+**不做。** 现状：`emby.tinyseven.cc` 首次点 `ghost` 输本人密码（口令见 `.env`，不写进仓库），之后浏览器自己记住；卡片文案已写明「首次需登录一次」。
 
 ## 以后若要做，从这里入手（含踩过的坑）
 

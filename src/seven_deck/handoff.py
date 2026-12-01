@@ -22,19 +22,20 @@ import secrets
 import time
 from typing import Any
 
-# 票据里的 then 只允许落回它自己的应用，防「签出去的链接被改去别处」
-# "/" 是各家应用的根（点服务卡进来的就是这个），允许。
-#: 落点白名单按表走（sso.py）：加应用时只改那张表
-def _prefixes() -> dict[str, tuple[str, ...]]:
-    from . import sso
-
-    return {a.key: (a.then_prefix,) for a in sso.APPS}
-
-
+# 票据里的 then 只允许落回它自己的应用，防「签出去的链接被改去别处」。
+# 落点白名单按表走（sso.py）：加应用时只改那张表。
+#: 2026-11-29：以前拿 `then_prefix` 当白名单，而多数应用的 `then_prefix="/"`，
+#: 于是 `/api/users`、`//evil.example/x` 都能被签成跳转目标（0083 记了这次修正）。
 def _defaults() -> dict[str, str]:
     from . import sso
 
     return {a.key: a.default_then for a in sso.APPS}
+
+
+def _allowed() -> dict[str, tuple[str, ...]]:
+    from . import sso
+
+    return {a.key: tuple(a.allow_then) for a in sso.APPS}
 
 
 TTL = 30.0
@@ -54,30 +55,45 @@ def _key() -> bytes:
 
 
 def check_then(svc: str, then: str) -> str:
-    """校验并规范化跳转目标：只许回到本应用，长度封顶。"""
+    """校验跳转目标：只许落到本应用的白名单里，长度封顶。
+
+    白名单是 `sso.AppSpec.allow_then`（显式前缀），不再由 `then_prefix` 推出。
+    先过三条硬拒绝——协议相对 URL（`//host/x`）、路径穿越（含 `%2e`）、
+    控制字符——再按前缀逐条比对。
+    """
     then = (then or "").strip()
-    prefixes = _prefixes().get(svc)
-    if prefixes is None:
+    allowed = _allowed().get(svc)
+    if allowed is None:
         raise ValueError(f"不认识的应用：{svc}")
     if not then:
         return _defaults()[svc]
     if len(then) > _MAX_THEN or "://" in then or "\n" in then or "\r" in then:
         raise ValueError("跳转目标不对")
-    from . import sso
+    if not then.startswith("/") or then.startswith("//"):
+        raise ValueError("跳转目标不属于这个应用")
+    # 编码穿越：%2e%2e、%2f%2f 解码后若含 ".." 或 "//" 一律拒（浏览器会再解一次）
+    from urllib.parse import unquote
 
-    spec = sso.get(svc)
-    allowed = prefixes[0]
-    p = allowed.rstrip("/")
-    # "/" = 应用自己的根（点服务卡进来就是它）；其余只许落在白名单前缀下
-    # hash 路由的应用（MoviePilot）白名单是 "/#"，落点形如 "/#/dashboard"
-    ok = then == "/" or then == p or then.startswith(p + "/") or then.startswith(p + "?")
-    if not ok and allowed.startswith("/#"):
-        ok = then.startswith(allowed)
-    if not ok and not (spec and spec.allow_root):
-        raise ValueError("跳转目标不属于这个应用")
-    if not ok:
-        raise ValueError("跳转目标不属于这个应用")
-    return then
+    if ".." in then or ".." in unquote(then) or "//" in unquote(then):
+        raise ValueError("跳转目标不对")
+
+    for a in allowed:
+        if not a:
+            continue
+        if a == "/":
+            # 应用根只放行根本身，**不是**「所有以 / 开头的路径」——
+            # 那正是这次修掉的白名单失效形状。
+            if then == "/" or then.startswith("/?"):
+                return then
+            continue
+        if a.endswith("/"):
+            # 前缀也认「不带尾斜杠」的形态（/reader 与 /reader/ 都是那个应用的家）
+            if then == a.rstrip("/") or then.startswith(a):
+                return then
+            continue
+        if then == a or then.startswith(a + "/") or then.startswith(a + "?"):
+            return then
+    raise ValueError("跳转目标不属于这个应用")
 
 
 def issue(svc: str, uid: str, then: str, host: str = "") -> str:

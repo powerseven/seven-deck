@@ -107,10 +107,31 @@ def test_seed_from_env_gives_admin_only():
 # ── 票据 ────────────────────────────────────────────────────────────────
 
 def test_check_then_guard():
+    """落点白名单只认本应用的前缀（decisions/0083）。
+
+    这条守的是 2026-11-29 修掉的那次退化：`then_prefix="/"` 被当白名单，
+    于是 `/api/users`、`//evil.example/x`、`/%2e%2e/...` 都能签成跳转目标。
+    """
     assert handoff.check_then("abs", "/audiobookshelf/item/9") == "/audiobookshelf/item/9"
-    assert handoff.check_then("abs", "") == "/audiobookshelf/"
+    assert handoff.check_then("abs", "") == "/"
+    assert handoff.check_then("abs", "/") == "/"
+    assert handoff.check_then("abs", "/item/9") == "/item/9"
+    assert handoff.check_then("calibre", "/reader/read/484") == "/reader/read/484"
+    assert handoff.check_then("calibre", "/book/44") == "/book/44"
     assert handoff.check_then("emby", "/web/index.html?appstart=item-1_srv") == "/web/index.html?appstart=item-1_srv"
-    for bad in ("https://evil.example/x", "/api/users", "/etc/passwd", "/audiobookshelf_evil", "x" * 300):
+    assert (
+        handoff.check_then("emby", "/web/index.html#!/item?id=1&serverId=s")
+        == "/web/index.html#!/item?id=1&serverId=s"
+    )
+    for bad in (
+        "https://evil.example/x",
+        "//evil.example/x",          # 协议相对 URL：浏览器会当跨站
+        "/%2e%2e/api/users",         # 编码穿越
+        "/api/users",
+        "/etc/passwd",
+        "/audiobookshelf_evil",       # 前缀必须按「路径段」比，不能按字符串前缀
+        "x" * 300,
+    ):
         with pytest.raises(ValueError):
             handoff.check_then("abs", bad)
     with pytest.raises(ValueError):
@@ -123,8 +144,10 @@ def test_ticket_roundtrip_and_replay_and_expiry():
     t = handoff.issue("abs", uid, "/audiobookshelf/item/9", host="deck.tinyseven.cc:7777")
     pay = handoff.consume(t, host="deck.tinyseven.cc:7777")
     assert pay["svc"] == "abs" and pay["uid"] == uid and pay["then"] == "/audiobookshelf/item/9"
-    with pytest.raises(ValueError):
-        handoff.consume(t)  # 用过一次就作废
+    # 2026-11-01 起是**幂等**不是一次性（REUSE_WINDOW=60）：预取/重试/刷新都算同一张票。
+    # 2026-11-29 把这条断言改回现状（0083），过期/签名/域名不匹配仍然要拒。
+    again = handoff.consume(t, host="deck.tinyseven.cc:7777")
+    assert again["jti"] == pay["jti"]
     with pytest.raises(ValueError):
         handoff.consume(t + "x", host="deck.tinyseven.cc:7777")  # 签名毁了
 
@@ -255,13 +278,15 @@ def bound_client(monkeypatch):
 
 def test_bind_lifecycle(bound_client):
     c = bound_client
+    # 2026-11-29：vault.status() 一直返回 {svc: {"username": …} | None}，
+    # 测试却断言成 bool（0083）。这里按真实契约断言——「有没有」看 None / 非 None。
     assert c.get("/api/bind").json()["bind"] == {svc: None for svc in vault.SERVICES}
-    assert c.get("/api/me").json()["user"]["vault"] == {svc: False for svc in vault.SERVICES}
+    assert c.get("/api/me").json()["user"]["vault"] == {svc: None for svc in vault.SERVICES}
 
     r = c.post("/api/bind/emby", json={"username": "kiwi", "password": "pw"})
     assert r.status_code == 200
     assert r.json()["bind"]["emby"] == {"username": "kiwi"}
-    assert c.get("/api/me").json()["user"]["vault"]["emby"] is True
+    assert c.get("/api/me").json()["user"]["vault"]["emby"] == {"username": "kiwi"}
 
     bad = c.post("/api/bind/abs", json={"username": "kiwi", "password": "wrong"})
     assert bad.status_code == 401
@@ -280,7 +305,7 @@ def test_bind_calibre_and_handoff(bound_client, monkeypatch):
     r = c.post("/api/bind/calibre", json={"username": "kiwi", "password": "pw"})
     assert r.status_code == 200
     assert r.json()["bind"]["calibre"] == {"username": "kiwi"}
-    assert c.get("/api/me").json()["user"]["vault"]["calibre"] is True
+    assert c.get("/api/me").json()["user"]["vault"]["calibre"] == {"username": "kiwi"}
 
     async def ensured(svc, user_id):
         assert svc == "calibre" and user_id == uid
@@ -332,7 +357,10 @@ def test_handoff_ticket_flow(bound_client, monkeypatch):
     r = c.post("/api/handoff/abs", json={"then": "/audiobookshelf/item/9"})
     assert r.status_code == 200
     url = r.json()["url"]
-    assert url.startswith("https://testserver/deck-go?ticket=")
+    # 2026-11-03 起 ABS 是独立域（audiobook.tinyseven.cc）；票据的基址读表，不写死 testserver
+    from seven_deck import sso
+
+    assert url.startswith(sso.get("abs").public_url + "/deck-go?ticket=")
 
     page = c.get(url)
     assert page.status_code == 200
@@ -342,9 +370,9 @@ def test_handoff_ticket_flow(bound_client, monkeypatch):
     assert "location.replace(then)" in body
     assert "no-store" in page.headers["cache-control"]
 
-    # 一次性：同一张票再来一次就是被拒
+    # 幂等（REUSE_WINDOW=60）：预取/重试拿到的同一张票要能继续走完
     again = c.get(url)
-    assert again.status_code == 200 and "跳转失败" in again.text
+    assert again.status_code == 200 and "跳转失败" not in again.text
 
 
 def test_handoff_emby_helper_writes_credentials_blob(bound_client, monkeypatch):
@@ -365,7 +393,10 @@ def test_handoff_emby_helper_writes_credentials_blob(bound_client, monkeypatch):
     assert page.status_code == 200
     body = page.text
     assert "servercredentials3" in body and '"srv1"' in body and '"e111"' in body
-    assert '"etok"' in body and "e.ConnectionMode=1" in body
+    assert '"etok"' in body
+    # 2026-11-03：字段名是 LastConnectionMode，旧名 ConnectionMode Emby 4.9.3 不认（0083 勘误）
+    assert "e.LastConnectionMode=1" in body
+    assert "e.ConnectionMode=1" not in body
     assert 'var then="/web/index.html?appstart=item-9_srv1"' in body
     assert "location.replace(then)" in body
 

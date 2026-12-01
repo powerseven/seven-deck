@@ -41,18 +41,25 @@ def test_manifest_route_and_content():
 
 
 def test_sw_route_no_cache_and_conservative():
+    """`/sw.js` 是「自毁版」：不预缓存、不拦请求，只负责卸载（0025 勘误 / 0083）。
+
+    原来这条断言的是「预缓存图标 + manifest、页面不缓存」。11-05 之后 SW 改成
+    自毁版（历史 SW 反而让用户卡在旧页面），断言跟着改，但**粒度不降**：
+    「不注册 / 不缓存 / 会自我注销」三件事都要钉住。
+    """
     client = TestClient(create_app(mcp_token="t0k"))
     r = client.get("/sw.js")
     assert r.status_code == 200
     assert "javascript" in r.headers["content-type"]
-    assert r.headers["cache-control"] == "no-cache"
+    # 更严比更松好：no-store 也满足「不许被启发式缓存」，所以用包含而不是全等
+    assert "no-cache" in r.headers["cache-control"]
 
     body = r.text
-    # SW 只许碰图标和 manifest；页面 / API 必须走网络（HTML 不缓存是硬规则）
-    assert "'/manifest.webmanifest'" in body
-    assert "startsWith('/icons/')" in body
-    for path in ("/api/", "/login", "'/'"):
-        assert path not in body.split("addEventListener('fetch'")[1], path
+    assert "ASSETS = [" not in body, "自毁版 SW 不该再预缓存清单"
+    assert "skipWaiting" in body
+    assert "caches.delete" in body and "unregister" in body
+    # 不拦请求：fetch 监听器存在但什么都不做
+    assert "addEventListener('fetch'" in body
 
 
 def test_icons_exist_and_are_png():
@@ -77,8 +84,11 @@ def test_index_head_has_pwa_tags():
     assert 'apple-touch-icon' in head
     assert 'apple-mobile-web-app-capable' in head
     assert "viewport-fit=cover" in head
-    # SW 注册在页面尾部
-    assert "serviceWorker.register('/sw.js')" in html
+    # 2026-11-05：页面不再注册 SW，改为注销历史 SW + 清 cache（0025 勘误 / 0083）。
+    # 「不注册」本身是契约，别让旧的 register 悄悄回来——那会让用户重新卡在旧页面。
+    assert "serviceWorker.register('/sw.js')" not in html
+    assert "getRegistrations" in html
+    assert "unregister" in html
 
 
 def test_no_orphan_icon_reference():
@@ -89,10 +99,15 @@ def test_no_orphan_icon_reference():
         assert (ROOT / "web" / src).exists(), src
 
 
-def test_sw_icons_match_manifest():
-    """SW 预缓存清单 = manifest 里的图标 + manifest 自己，别漏也别多。"""
+def test_sw_is_self_destructing_and_manifest_icons_all_exist():
+    """自毁版 SW 不再有预缓存清单；manifest 指的图标仍必须一个个真实存在。
+
+    原来这条比对「SW 预缓存清单 == manifest 图标」。清单没了，比对对象换成
+    「manifest 图标 vs 磁盘文件」——防的还是「manifest 指了一张不存在的图」。
+    """
     sw = (WEB / "sw.js").read_text(encoding="utf-8")
-    cached = set(re.findall(r"'(/[^']+)'", sw.split("ASSETS = [")[1].split("];")[0]))
+    assert "ASSETS" not in sw
+
     m = json.loads((WEB / "manifest.webmanifest").read_text(encoding="utf-8"))
-    expected = {icon["src"] for icon in m["icons"]} | {"/manifest.webmanifest"}
-    assert cached == expected
+    for icon in m["icons"]:
+        assert (WEB / icon["src"].lstrip("/")).exists(), icon["src"]

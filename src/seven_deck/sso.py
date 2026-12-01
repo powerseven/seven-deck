@@ -37,10 +37,14 @@ class AppSpec:
     internal_url: str
     #: 注入方式：localstorage / cookie / browser_login
     kind: str
-    #: 落点白名单前缀（票据只许落回它自己的应用）
+    #: 落点白名单前缀（票据只许落回它自己的应用；**仅供展示**，校验看 allow_then）
     then_prefix: str
     #: 没指定落点时的默认
     default_then: str
+    #: 显式落点白名单（票据只许落到这些前缀下）。
+    #: 空 = 只许默认落点与应用根，**不**等于「整个站随便落」——`then_prefix="/"`
+    #: 曾经把白名单放成「全站放行」，`/api/users` 都能当跳转目标（0083）。
+    allow_then: tuple[str, ...] = ()
     #: 帮手页注入的 JS 模板（localstorage/cookie 用）。可用占位：
     #: {token} {username} {password} {server_id} {user_id} {extra}
     inject: str = ""
@@ -212,30 +216,35 @@ APPS: tuple[AppSpec, ...] = (
         key="emby", label="Emby", host="emby",
         public_url="https://emby.tinyseven.cc:7777", internal_url="http://192.168.31.231:8396",
         kind="localstorage", then_prefix="/web", default_then="/web/index.html",
+        allow_then=("/web/",),
         inject=_emby_inject(), auth="emby:authenticate", check="emby:check_token",
     ),
     AppSpec(
         key="abs", label="Audiobookshelf", host="audiobook",
         public_url="https://audiobook.tinyseven.cc:7777", internal_url="http://192.168.31.231:13378",
         kind="localstorage", then_prefix="/", default_then="/",   # 2026-11-03：ABS 现在是独立域（audiobook.tinyseven.cc）挂在根路径，   # 旧的 /audiobookshelf/ 前缀是当年"ABS 住在 deck 域下"的遗留——   # 落到那个路径只会拿到 SPA 外壳，前端路由不认，表现为"ABS 打不开"。
+        allow_then=("/", "/item/", "/library/", "/audiobookshelf/", "/collections/", "/series/"),
         inject=_abs_inject(), auth="abs:authenticate", check="abs:check_token",
     ),
     AppSpec(
         key="calibre", label="Calibre-Web", host="book",
         public_url="https://book.tinyseven.cc:7777", internal_url="http://192.168.31.231:8083",
         kind="browser_login", then_prefix="/", default_then="/",   # 2026-11-04：/book 是 Calibre-Web 住在 deck 子路径时代的前缀。   # book 域现在同时住着 CW（根）和 seven-reader（/reader/），   # 前缀卡死在 /book 会让 handoff 拒绝 then=/reader/ —— 点「看书」就被改道进 CW。
+        allow_then=("/", "/book/", "/reader/", "/opds/", "/folio/"),
         login_js=_calibre_login_js(), auth="calibre:authenticate", check="calibre:check_session",
     ),
     AppSpec(
         key="moviepilot", label="MoviePilot", host="mp.",
         public_url="https://mp.tinyseven.cc:7777", internal_url="http://192.168.31.231:3000",
         kind="localstorage", then_prefix="/#", default_then="/#/dashboard",
+        allow_then=("/#/dashboard", "/#/subscribe", "/#/discover", "/#/recommend"),
         inject=_moviepilot_inject(), auth="moviepilot:authenticate", check="moviepilot:check_token",
     ),
     AppSpec(
         key="qbittorrent", label="qBittorrent", host="qb.",
         public_url="https://qb.tinyseven.cc:7777", internal_url="http://192.168.31.231:8085",
         kind="cookie", then_prefix="/", default_then="/",
+        allow_then=("/",),
         inject=_qb_cookie_inject(), cookie_name="SID",
         auth="qbittorrent:authenticate", check="qbittorrent:check_session",
     ),
@@ -243,12 +252,14 @@ APPS: tuple[AppSpec, ...] = (
         key="stirling", label="Stirling PDF", host="pdf.",
         public_url="https://pdf.tinyseven.cc:7777", internal_url="http://192.168.31.231:9075",
         kind="localstorage", then_prefix="/", default_then="/",
+        allow_then=("/",),
         inject=_stirling_inject(), auth="stirling:authenticate", check="stirling:check_token",
     ),
     AppSpec(
         key="lucky", label="Lucky", host="lucky",
         public_url="https://lucky.tinyseven.cc:7777", internal_url="http://192.168.31.231:16601",
         kind="localstorage", then_prefix="/", default_then="/",
+        allow_then=("/",),
         inject=_lucky_inject(), auth="lucky:authenticate", check="lucky:check_token",
     ),
     AppSpec(
@@ -256,43 +267,48 @@ APPS: tuple[AppSpec, ...] = (
         public_url="https://file.tinyseven.cc:7777", internal_url="http://192.168.31.231:7071",
         kind="browser_login", then_prefix="/", default_then="/",
         login_js=_dsm_login_js(), auth="dsm:authenticate", check="dsm:check_session",
+        allow_then=("/", "/?launchApp="),
     ),
     AppSpec(
         key="photos", label="Synology Photos", host="photo.",
         public_url="https://photo.tinyseven.cc:7777", internal_url="http://192.168.31.231:7076",
         kind="browser_login", then_prefix="/", default_then="/",
         login_js=_dsm_login_js(), auth="dsm:authenticate", check="dsm:check_session",
-        session="Photos",
+        session="Photos", allow_then=("/", "/?launchApp="),
     ),
     AppSpec(
         key="drive", label="Synology Drive", host="drive.",
         public_url="https://drive.tinyseven.cc:7777", internal_url="http://192.168.31.231:7072",
         kind="browser_login", then_prefix="/", default_then="/",
         login_js=_dsm_login_js(), auth="dsm:authenticate", check="dsm:check_session",
-        session="SynologyDrive",
+        session="SynologyDrive", allow_then=("/", "/?launchApp="),
     ),
     AppSpec(
         key="dockge", label="Dockge", host="docker.",
         public_url="https://docker.tinyseven.cc:7777", internal_url="http://192.168.31.231:8765",
         kind="browser_login", then_prefix="/", default_then="/",
+        allow_then=("/",),
         login_js=_dockge_login_js(), auth="dockge:authenticate", check="dockge:check_token",
     ),
     AppSpec(
         key="octop", label="Octop", host="octop.",
         public_url="https://octop.tinyseven.cc:7777", internal_url="http://192.168.31.231:8088",
         kind="localstorage", then_prefix="/", default_then="/",
+        allow_then=("/",),
         inject=_octop_inject(), auth="octop:authenticate", check="octop:check_token",
     ),
     AppSpec(
         key="weknora", label="WeKnora", host="weknora.",
         public_url="https://weknora.tinyseven.cc:7777", internal_url="http://192.168.31.231:18800",
         kind="localstorage", then_prefix="/", default_then="/",
+        allow_then=("/",),
         inject=_weknora_inject(), auth="weknora:authenticate", check="weknora:check_token",
     ),
     AppSpec(
         key="hermes", label="Hermes", host="hermes.",
         public_url="https://hermes.tinyseven.cc:7777", internal_url="http://192.168.31.231:6060",
         kind="localstorage", then_prefix="/hermes/", default_then="/hermes/chat",
+        allow_then=("/hermes/",),
         inject=_hermes_inject(), auth="hermes:authenticate", check="hermes:check_token",
     ),
 )

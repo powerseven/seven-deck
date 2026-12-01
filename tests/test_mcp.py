@@ -188,8 +188,15 @@ def test_check_health_tool_uses_display_names(monkeypatch):
     data = result.structured_content
 
     assert data["ok"] is True
-    assert data["up"]["Emby"] is True
-    assert data["up"]["Calibre-Web"] is False
+    # 显示名以 services.yaml 为唯一事实源（不是测试里写死「Emby」）：
+    # 2026-11-29 起 emby 的显示名是「视频」、calibre 是「家庭书库」（0083）。
+    # 同时守住「显示名不许撞 key」——同名两条会互相覆盖探测结果。
+    from seven_deck.registry import load_services
+
+    names = {c.id: c.name for c in load_services()}
+    assert len(set(names.values())) == len(names), f"显示名有重复，探测结果会互相覆盖：{names}"
+    assert data["up"][names["emby"]] is True
+    assert data["up"][names["calibre"]] is False
     assert "在线" in data["summary"]
 
 

@@ -76,7 +76,12 @@ MODULES = ["now", "services", "music", "ask", "brief"]
 DEFAULT_MODULES = ["now", "services", "music", "ask"]
 
 # member 默认可见的服务（5 个内容入口）
-MEMBER_DEFAULT_SERVICES = ["emby", "emby-music", "tingshu", "podcast", "reader"]
+# 2026-11-29：`emby-music` 已并入 `music`（services.yaml 去重，0083）。
+MEMBER_DEFAULT_SERVICES = ["emby", "music", "tingshu", "podcast", "reader"]
+
+#: 已删除的服务 id → 现在的 id。老用户的 visibility.services 里存着旧 id，
+#: 不映射的话过滤后一张卡都不剩（成员首页空掉）。
+RENAMED_SERVICES = {"emby-music": "music"}
 
 
 def default_visibility(role: str = "member") -> dict[str, Any]:
@@ -93,9 +98,19 @@ def visibility_of(user: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(vis, dict):
         return default_visibility(role)
     base = default_visibility(role)
+    services = vis.get("services") if isinstance(vis.get("services"), list) else base["services"]
+    if isinstance(services, list):
+        # 读取时把已改名的旧 id 映射到新 id（幂等，不落盘）：
+        # `{"emby-music": "music"}`，去重且保持原顺序。
+        mapped: list[str] = []
+        for sid in services:
+            new_sid = RENAMED_SERVICES.get(str(sid), str(sid))
+            if new_sid not in mapped:
+                mapped.append(new_sid)
+        services = mapped
     out = {
         "modules": vis.get("modules") if isinstance(vis.get("modules"), list) else base["modules"],
-        "services": vis.get("services") if isinstance(vis.get("services"), list) else base["services"],
+        "services": services,
         "ext": vis.get("ext") if isinstance(vis.get("ext"), list) else base["ext"],
     }
     return out

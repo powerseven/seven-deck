@@ -201,9 +201,13 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             # ABS 代管的常驻连接池随进程收摊（decisions/0012）
             await abs_proxy.close_client()
 
+    from . import __version__ as deck_version
+
     app = FastAPI(
         title="七小站",
-        version="0.3.0",
+        # 版本只有一个事实源：src/seven_deck/__init__.py（0083）。
+        # 以前这里、pyproject、__init__ 三处各写一个数，/api/health 说的是哪个没人知道。
+        version=deck_version,
         docs_url=None,
         redoc_url=None,
         lifespan=lifespan,
@@ -679,6 +683,51 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
     # ── 应用绑定（2026-11-05：收进 /settings 与 /admin/users，旧的散装面板撤掉）──
 
+    async def _bind_user_svc(uid: str, svc: str, username: str, password: str) -> None:
+        """把某个用户的某应用账号绑进 vault：**先真登一次拿 token，再落库**。
+
+        `/api/me/bindings/{svc}` 与 `/api/admin/users/{uid}/bindings/{svc}` 共用这一条，
+        与 `/api/bind/{svc}` 的「真登一次」同路。以前这两条直接 `set_credential(...)`，
+        少传必填的 `token`，于是「应用绑定」整条链路**必定 400**
+        `set_credential() missing 1 required positional argument: 'token'`（0083）。
+        认证失败抛 `AuthError`、上游不可用抛 `WriteError`，由调用方翻成状态码。
+        """
+        from . import sso
+        from .adapters.base import WriteError
+
+        spec = sso.get(svc)
+        if spec is None or not spec.auth:
+            # 调用方传了个不认识/不可绑定的应用 → 400，不是上游 502
+            raise ValueError("这个应用暂时不能在这里绑定")
+        info = await sso.resolve(spec.auth)(settings, username, password)
+        vault.set_credential(
+            uid, svc, username, password,
+            token=info["token"],
+            token_user_id=info.get("user_id", ""),
+            server_id=info.get("server_id", ""),
+            refresh=info.get("refresh", ""),
+            extra=info.get("extra", ""),
+        )
+        if svc == "emby" and not info.get("server_id"):
+            try:
+                from .adapters.emby import get_server_id as emby_server_id
+
+                sid = await emby_server_id(settings)
+                if sid:
+                    vault.update_token(uid, "emby", info["token"], info["user_id"], sid)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _bind_error(exc: Exception) -> JSONResponse:
+        from .adapters.base import AuthError, WriteError
+
+        if isinstance(exc, ValueError):
+            return JSONResponse({"ok": False, "error": "bad_request", "hint": str(exc)}, status_code=400)
+        if isinstance(exc, AuthError):
+            return JSONResponse({"ok": False, "error": "auth_failed", "hint": str(exc)}, status_code=401)
+        hint = str(exc) if isinstance(exc, WriteError) else f"应用暂时联系不上：{exc}"
+        return JSONResponse({"ok": False, "error": "upstream_failed", "hint": hint}, status_code=502)
+
     def _bindings_snapshot(uid: str) -> list[dict]:
         """列出该用户在 14 个服务上的绑定状态（不测活，只读 vault）。"""
         from .sso import APPS
@@ -716,9 +765,9 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         if not username or not password:
             return JSONResponse({"ok": False, "error": "账号和密码都要填"}, status_code=400)
         try:
-            vault.set_credential(u.get("id") or "", svc, username, password)
+            await _bind_user_svc(u.get("id") or "", svc, username, password)
         except Exception as exc:  # noqa: BLE001
-            return JSONResponse({"ok": False, "error": str(exc)[:80]}, status_code=400)
+            return _bind_error(exc)
         return JSONResponse({"ok": True, "bindings": _bindings_snapshot(u.get("id") or "")})
 
     @app.delete("/api/me/bindings/{svc}")
@@ -758,9 +807,9 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         if not username or not password:
             return JSONResponse({"ok": False, "error": "账号和密码都要填"}, status_code=400)
         try:
-            vault.set_credential(u.get("id") or "", svc, username, password)
+            await _bind_user_svc(u.get("id") or "", svc, username, password)
         except Exception as exc:  # noqa: BLE001
-            return JSONResponse({"ok": False, "error": str(exc)[:80]}, status_code=400)
+            return _bind_error(exc)
         return JSONResponse({"ok": True, "bindings": _bindings_snapshot(u.get("id") or "")})
 
     @app.delete("/api/admin/users/{uid}/bindings/{svc}")
@@ -931,19 +980,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
     @app.get("/settings")
     async def settings_page(request: Request):
-        # 2026-11-05：设置并入 /admin/users，老链接 302 过去（页面文件留着不删）
+        # 2026-11-05：设置并入 /admin/users，老链接 302 过去。
+        # 2026-11-29：遗留的旧设置页与其路由一起删掉（0083）。
         from fastapi.responses import RedirectResponse
 
         return RedirectResponse("/admin/users#me", status_code=302)
-
-    @app.get("/settings_legacy")
-    async def settings_page_legacy(request: Request):
-        from fastapi.responses import HTMLResponse
-
-        f = Path(__file__).resolve().parent.parent.parent / "web" / "settings.html"
-        if not f.exists():
-            return HTMLResponse("<h1>settings.html 缺失</h1>", status_code=500)
-        return HTMLResponse(f.read_text(encoding="utf-8"))
 
     # ── 2026-11-05：账号信息 / 改角色 / 重置密码 ─────────────────────
 
@@ -1227,13 +1268,14 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     # SW 要 no-cache（否则浏览器按启发式缓存，改了 sw.js 不生效）
     @app.get("/go")
     async def go_page(
-        request: Request, url: str = Query(""), name: str = Query(""), sec: int = Query(1)
+        request: Request, url: str = Query(""), name: str = Query(""), sec: int = Query(5)
     ) -> object:
         """外链启动页（decisions/0047）：倒数自动打开目标站，可停住、可立即去。
 
         外网收藏 / 外网服务全走这里——人先看到「要开去哪儿」，再数 5 秒；
         AI 打开外站也同人一样给这页（倒计时是给扫码登录等动作留时间的）。
-        `sec=1..60` 定倒计时长度（页内自动打开走 sec=1 的快版，不双重倒数）。
+        `sec=1..60` 定倒计时长度，默认 5 秒（0047 勘误；2026-11-29 起代码与文案一致，
+        页内自动打开走 sec=1 的快版，不双重倒数）。
         只跳 http(s) 外部域名；内网地址 / 纯 IP / 非网页 scheme 一律拒绝。
         """
         import ipaddress

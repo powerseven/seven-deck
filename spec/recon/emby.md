@@ -2,7 +2,7 @@
 
 > 侦察时间：2026-10-20
 > 基址：`https://emby.tinyseven.cc:7777`（自签证书，必须 `curl -k`）
-> 认证：`?api_key=0f9c33794a5d4461afb8b363f8618935` 查询参数
+> 认证：`?api_key=<EMBY_API_KEY>` 查询参数
 > 服务端：Emby `4.9.3.0`，`ServerId` = `d318095040d94e2898f5127eac8fa349`，ServerName `amilys-embyserver`
 > 说明：本文件只记录实测事实。所有 curl 均在本机直连公网域名执行。响应样例中的长文本已截断，字段名与类型保持原样。
 

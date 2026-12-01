@@ -65,7 +65,7 @@ def test_single_column_grids_allow_the_track_to_shrink():
     assert "minmax(0,1fr)" in _rule(css, ".svcgrid.stack")
     for sel in (".nowbar", ".u-grid"):
         assert "minmax(0,1fr)" in _rule(mobile, sel), sel
-    for sel in ("#groups .svcgrid", "#ext"):
+    for sel in ("#groups .svcgrid", "#extbody"):
         assert "repeat(3,minmax(0,1fr))" in _rule(mobile, sel), sel
     wide = css.split("@media(max-width:980px)", 1)[1].split("@media(max-width:680px)", 1)[0]
     for sel in (".split", ".front"):
@@ -78,14 +78,16 @@ def test_mobile_services_and_bookmarks_go_three_up():
     横排的图标 + 名字塞不进三分之一宽，改成竖排小格：图标在上、名字最多两行、
     说明不显示。收藏的编辑/删除钮必须还在，与图标同排靠右并缩到 26px。
     """
+    # 2026-11-29：选择器改成活节点 #extbody。原来断言的是 #ext——那个壳 11-05
+    # 就删了，于是**测试绿、规则从未生效**，0062 的三列版式在线上一直没落地（0083）。
     mobile = _mobile_block()
-    for sel in ("#groups .svcgrid", "#ext"):
+    for sel in ("#groups .svcgrid", "#extbody"):
         grid = _rule(mobile, sel)
         assert "repeat(3,minmax(0,1fr))" in grid and "gap:0 10px" in grid, sel
     assert "flex-direction:column" in _rule(mobile, "#groups .sc")
-    assert "flex-direction:column" in _rule(mobile, "#ext .sc")
-    assert "display:none" in _rule(mobile, "#ext .ds")
-    act = _rule(mobile, "#ext .bm-act")
+    assert "flex-direction:column" in _rule(mobile, "#extbody .sc")
+    assert "display:none" in _rule(mobile, "#extbody .ds")
+    act = _rule(mobile, "#extbody .bm-act")
     assert "top:8px" in act and "width:26px" in act
 
 
