@@ -15,7 +15,7 @@
 
 | 项 | 结论 |
 |---|---|
-| 24 条的主分类计数 | 缺依赖/环境不可达 **3**、断言与实现不符 **14**、测试自身缺陷 **1**、代码真 bug **5**、其他（需拍板）**1**；合计 **24** |
+| 24 条的主分类计数 | 缺依赖/环境不可达 **3**、断言与实现不符 **14**、测试自身缺陷 **1**、代码真 bug **5**、其他（需拍板）**1**（现状：#16 已裁决 A，见 §5.3）；合计 **24** |
 | 当前基线是否全绿 | **是**。`a0236c6` 干净 checkout：`359 passed / 0 failed`（implement 节点复跑，§7.2）；`91a18cc` 亦为 `359 passed` |
 | 历史 24 条是否已消项 | 24 条中 **23 条同名用例在 `a0236c6` 全通过**；第 10 条被重命名为 `test_sw_is_self_destructing_and_manifest_icons_all_exist` 并继续守图标完整性 |
 | 已确认独立代码缺陷 | **5 个**（BUG-01…05）：4 个是失败主因，1 个由失败输出暴露；均已在 `a0236c6` 修复，见 §5 |
@@ -117,15 +117,15 @@ $ PYTHONPATH="$PWD/src" TZ=UTC /workspace/seven-deck/.venv/bin/python -m pytest 
 | 10 | `tests/test_pwa.py` | `test_sw_icons_match_manifest` | `IndexError: list index out of range` | 断言与实现不符 | 测试自身缺陷 | 自毁版 SW 已无 `ASSETS = […]`；`609b4e6:tests/test_pwa.py:95` 直接 `sw.split("ASSETS = ")[1]`，结构不存在就 IndexError（不是断言失败而是取下标崩） | 修测试 | B |
 | 11 | `tests/test_reminders.py` | `test_parse_relative_minutes` | `AssertionError: ... '+08:00' in '2026-10-24T12:10:00+00:00'` | 缺依赖/环境不可达 | 测试自身缺陷 | 测试写死东八区；UTC 机器上 `now` 是 `+00:00`。实跑 `TZ=Asia/Shanghai` 时该条转绿、失败数 24→23 | 修测试 | D |
 | 12 | `tests/test_search.py` | `test_emby_search_hit_movie` | `assert '...#!/item?id=37875&serverId=d31809' == '...?appstart=item-37875_d31809'` | 断言与实现不符 | —— | `609b4e6:src/seven_deck/adapters/emby.py:122` 与 `src/seven_deck/search.py:70` 都产出详情页深链；测试仍是旧的 `?appstart=item-_sid` 形态 | 修测试 | B |
-| 13 | `tests/test_search.py` | `test_emby_search_raises_on_auth_failure` | `Failed: DID NOT RAISE <class 'seven_deck.adapters.base.SearchError'>` | 缺依赖/环境不可达 | 测试自身缺陷 | `609b4e6:src/seven_deck/adapters/emby.py:266` 在 `emby_key` 为空时提前 `return []`，走不到 401 分支；测试没有自己补 key（依赖 shell/`.env`） | 修测试 | D |
-| 14 | `tests/test_search.py` | `test_abs_search_raises_when_every_library_fails` | `Failed: DID NOT RAISE <class 'seven_deck.adapters.base.SearchError'>` | 缺依赖/环境不可达 | 测试自身缺陷 | 同 #13：`609b4e6:src/seven_deck/adapters/abs.py:285` 在 `abs_key` 为空时提前 `return []` | 修测试 | D |
+| 13 | `tests/test_search.py` | `test_emby_search_raises_on_auth_failure` | `Failed: DID NOT RAISE <class 'seven_deck.adapters.base.SearchError'>` | 缺依赖/环境不可达 | 测试自身缺陷 | `609b4e6:src/seven_deck/adapters/emby.py:224`（`search()` 的早退；`:266` 是 `list_items()` 的同形早退）在 `emby_key` 为空时提前 `return []`，走不到 401 分支；测试没有自己补 key（依赖 shell/`.env`） | 修测试 | D |
+| 14 | `tests/test_search.py` | `test_abs_search_raises_when_every_library_fails` | `Failed: DID NOT RAISE <class 'seven_deck.adapters.base.SearchError'>` | 缺依赖/环境不可达 | 测试自身缺陷 | 同 #13：`609b4e6:src/seven_deck/adapters/abs.py:366`（`search()` 的早退；`:285` 是 `list_items()`）在 `abs_key` 为空时提前 `return []` | 修测试 | D |
 | 15 | `tests/test_sso.py` | `test_check_then_guard` | `AssertionError: assert '/' == '/audiobookshelf/'` | 代码真 bug | 断言与实现不符（默认落点已变） | `609b4e6:src/seven_deck/handoff.py:69-73`：`allowed = prefixes[0]`、`p = allowed.rstrip("/")`，当 `then_prefix="/"` 时 `p=""`，`then.startswith("/")` 放行一切站内路径。实测 `check_then("abs","/api/users")`、`"/etc/passwd"`、`"//evil.example/x"`、`"/%2e%2e/api/users"` 全部放行（BUG-03）。测试同时期望 ABS 旧前缀 `/audiobookshelf/`，但 `609b4e6:src/seven_deck/sso.py:220` 已按独立域改为 `/` | 修代码 | C |
-| 16 | `tests/test_sso.py` | `test_ticket_roundtrip_and_replay_and_expiry` | `Failed: DID NOT RAISE <class 'ValueError'>` | 其他（需拍板） | 断言与实现不符 | `0012` 正文第 43/46 行写“TTL 30 秒、单次使用”；`609b4e6:src/seven_deck/handoff.py:7-10` 注释写 2026-11-01 起改为 `REUSE_WINDOW=60` 幂等，但 `609b4e6` 的 `0012` 里**没有**对应勘误（HEAD 的 `0012:142` 才有，是随 `91a18cc` 补的） | 补决策记录后修测试 | E |
-| 17 | `tests/test_sso.py` | `test_bind_lifecycle` | `AssertionError: assert {'abs': None,...} == {'abs': False,...}` | 断言与实现不符 | —— | 同 #5：`vault.status()` 一直是 `{svc: {"username": …} 或 None}`（`609b4e6:src/seven_deck/vault.py:218`），`/api/me` 的 `vault` 也由它派生（`609b4e6:src/seven_deck/main.py:1717`） | 修测试 | B |
+| 16 | `tests/test_sso.py` | `test_ticket_roundtrip_and_replay_and_expiry` | `Failed: DID NOT RAISE <class 'ValueError'>` | 其他（需拍板） | 断言与实现不符 | `0012` 正文第 43/46 行写“TTL 30 秒、单次使用”；`609b4e6:src/seven_deck/handoff.py:7-10` 注释写 2026-11-01 起改为 `REUSE_WINDOW=60` 幂等，但 `609b4e6` 的 `0012` 里**没有**对应勘误（HEAD 的 `0012:142` 才有，是随 `91a18cc` 补的）。**已裁决：A（30 秒单次）；代码改动不在本工作项范围，已另开工单**（#14 / `issue-1796131441688241699`），见 §5.3 | 补决策记录后修测试 | E |
+| 17 | `tests/test_sso.py` | `test_bind_lifecycle` | `AssertionError: assert {'abs': None,...} == {'abs': False,...}` | 断言与实现不符 | —— | 同 #5：`vault.status()` 一直是 `{svc: {"username": …} 或 None}`（`609b4e6:src/seven_deck/vault.py:218`），`/api/me` 的 `vault` 也由它派生（`609b4e6:src/seven_deck/main.py:1675`；`:1666` 是 `@app.get("/api/me")`，`:1717` 已落在 `/api/tokens` 里） | 修测试 | B |
 | 18 | `tests/test_sso.py` | `test_bind_calibre_and_handoff` | `AssertionError: assert {'username': 'kiwi'} is True` | 断言与实现不符 | —— | 同 #5/#17：`/api/me` 的 `vault` 返回对象而非 bool | 修测试 | B |
 | 19 | `tests/test_sso.py` | `test_handoff_ticket_flow` | `assert url.startswith("https://testserver/deck-go?ticket=")` | 断言与实现不符 | —— | `609b4e6:src/seven_deck/sso.py:219` 的 ABS `public_url` 已是 `https://audiobook.tinyseven.cc:7777`；票据基址读表，测试仍按 `testserver` 断言 | 修测试 | E→B |
 | 20 | `tests/test_sso.py` | `test_handoff_emby_helper_writes_credentials_blob` | `assert ('"etok"' in body and 'e.ConnectionMode=1' in body)` | 断言与实现不符 | —— | `609b4e6:src/seven_deck/sso.py:77-82` 明确“字段名必须是 `LastConnectionMode`（Emby 4.9.3 的 `credentials.js` 只认这个）”；代码已改，测试仍断言旧字段 | 修测试 | E→B |
-| 21 | `tests/test_web_dom.py` | `test_every_getelementbyid_target_exists` | `AssertionError: JS 在取页面上没有的 id：['accMsg', 'bellBadge', ...]` | 断言与实现不符 | 代码真 bug（铃铛） | 报错列出的 20 个 id（`accMsg`/`bindList`/`bmWho`/`bov`/`btnAdmin`/`btnLogin`/`btnUsers`/`ext`/`groups`/`me`/`meName`/`pagenote`/`pages`/`pwNew`/`pwOld`/`rdcard`/`rdmore`/`rdnote`/`snote`）里，19 个是 11-05 改版后有意撤掉的旧壳（0083 §2 判“删引用”）；**只有 `bellBadge` 是 0026 仍生效却被删的真回归**（`btnBell` 不在该列表里，但同样缺失且被 `paintBell`/`closest('#btnBell')` 引用，见 BUG-02）。因为“补回铃铛”也消不掉另外 19 个旧壳断言，失败主因仍是测试过期，故建议动作取“修测试”；铃铛修复见 BUG-02 与 §6.4 | 修测试 | A |
+| 21 | `tests/test_web_dom.py` | `test_every_getelementbyid_target_exists` | `AssertionError: JS 在取页面上没有的 id：['accMsg', 'bellBadge', ...]` | 断言与实现不符 | 代码真 bug（铃铛） | 报错列出 **20** 个 id（含 `bellBadge`），完整集合见下：`accMsg`/`bellBadge`/`bindList`/`bmWho`/`bov`/`btnAdmin`/`btnLogin`/`btnUsers`/`ext`/`groups`/`me`/`meName`/`pagenote`/`pages`/`pwNew`/`pwOld`/`rdcard`/`rdmore`/`rdnote`/`snote`。其中 **18 个**是 11-05 改版后有意撤掉的旧壳、有 0083 §2 判“删引用”的依据（`accMsg`/`bindList`/`bmWho`/`bov`/`btnAdmin`/`btnLogin`/`btnUsers`/`ext`/`groups`/`meName`/`pagenote`/`pages`/`pwNew`/`pwOld`/`rdcard`/`rdmore`/`rdnote`/`snote`）；`me` **不在 0083 §2 的枚举里**，是 `syncLoginButton()` 里对 `me` 做空值判断（`if (!me ...) return`）保护住的历史残留（HEAD 已改取 `#btnAccount`），单列、不算“0083 判删引用”；**只有 `bellBadge` 是 0026 仍生效却被删的真回归**（`btnBell` 不在该列表里，但同样缺失且被 `paintBell`/`closest('#btnBell')` 引用，见 BUG-02）。因为“补回铃铛”也消不掉另外 19 个（18 个旧壳 + `me`）断言，失败主因仍是测试过期，故建议动作取“修测试”；铃铛修复见 BUG-02 与 §6.4 | 修测试 | A |
 | 22 | `tests/test_web_dom.py` | `test_token_panels_do_not_share_elements` | `AssertionError: 找不到函数 loadTokens` | 断言与实现不符 | —— | 个人令牌面板 `myTok*` 随 11-05 改版整体下线；`609b4e6:src/seven_deck/main.py:1707-1729` 的 `/api/tokens` 增删查接口保留（0030 的 `HEAD` 勘误才写明“接口保留”）；测试仍要求 `loadTokens` 函数存在 | 修测试 | A→B |
 | 23 | `tests/test_web_dom.py` | `test_no_html_only_escaper_in_js_string_slot` | `AssertionError: 内联事件属性里用 esc() 喂 JS 串……` | 代码真 bug | —— | `609b4e6:web/index.html:2194` 的 `onclick="delPage('${esc(slug)}','${esc(title).replace(...)}')"` 共 2 处用 `esc()` 喂 JS 串；`esc()` 不转单引号，可截断 JS 串执行；0055 明确要求 `jsq()`（BUG-04） | 修代码 | A |
 | 24 | `tests/test_web_dom.py` | `test_brief_sits_at_the_page_end` | `ValueError: substring not found`（`class="split"`） | 测试自身缺陷 | —— | 失败发生在 `609b4e6:tests/test_web_dom.py:173` 的 `html.index('class="split"')`；当时 `.split` 容器已删，但简报顺序实际正确：`id="svcblock"`(502) < `class="front"`(531) < `class="foot"`(542)，`#lead`/`#blist` 都在 `front` 段内（0059 要的顺序成立，坏的只是锚点） | 修测试 | A→测试缺陷 |
@@ -160,7 +160,7 @@ $ PYTHONPATH="$PWD/src" TZ=UTC /workspace/seven-deck/.venv/bin/python -m pytest 
 | 断言与实现不符 | 14 | #1、#4、#5、#6、#8、#9、#10、#12、#17、#18、#19、#20、#21、#22 |
 | 测试自身缺陷 | 1 | #24 |
 | 代码真 bug | 5 | #2、#3、#7、#15、#23 |
-| 其他（需拍板） | 1 | #16 |
+| 其他（需拍板） | 1 | #16（现状：#16 已裁决 A，见 §5.3；此处保留历史主分类口径） |
 | **合计** | **24** | —— |
 
 > 说明：#10 还有“测试自身缺陷”的次分类；#1、#21 还有“代码真 bug”的次分类。
@@ -217,10 +217,12 @@ $ PYTHONPATH="$PWD/src" TZ=UTC /workspace/seven-deck/.venv/bin/python -m pytest 
 - **#24** 0083 记在 A（真实回归），但实测失败只是 `html.index('class="split"')`
   找不到锚点；页面顺序 `svcblock`(502) < `front`(531) < `foot`(542) 当时是对的，
   故改判“测试自身缺陷”。
-- **#21** 0083 整条记在 A，但报错里的 20 个缺失 id 有 19 个是有意撤除、只有
+- **#21** 0083 整条记在 A，但报错里的 20 个缺失 id（含 `bellBadge`）中，
+  18 个有 0083 §2 的“删引用”依据，`me` 在 0083 §2 的枚举里**没有**（属被
+  `if (!me || !me.parentNode) return` 空值保护住的历史残留），只有
   `bellBadge` 是真回归（`btnBell` 未被 `getElementById` 取，故不在列表里，但同样缺失）。
   本报告主分类取“断言与实现不符”，次分类标“代码真 bug（铃铛）”，避免把
-  “19 个旧壳断言”也当成必须改代码。
+  “旧壳断言”也当成必须改代码。
 
 ---
 
@@ -234,7 +236,7 @@ $ PYTHONPATH="$PWD/src" TZ=UTC /workspace/seven-deck/.venv/bin/python -m pytest 
 | bug | 关联失败 | `609b4e6` 代码位置 | 契约依据 | 影响 | 当前 HEAD 状态 | 最小修法 | 回归护栏 |
 |---|---|---|---|---|---|---|---|
 | BUG-01 `/go` 默认倒计时 1 秒 | #2、#3 | `src/seven_deck/main.py:1230`（`sec: int = Query(1)`） | 0047 勘误 3（`0047-go-launcher.md:59-63`）：“倒数从 10 秒改 5 秒……`/go` 页默认倒计时都改成 5 秒；`sec` 参数仍可 1–60 覆盖” | 用户从收藏/外链进入时只看到 1 秒倒数，来不及看清目标站 | **已修**：`a0236c6` 的 `src/seven_deck/main.py:1271` 为 `Query(5)` | 缺省值改 5；`sec` 仍 1–60 覆盖 | `test_go_renders_countdown`、`test_go_sec_param_clamps` |
-| BUG-02 通知铃铛入口被删 | #7、#21 | `web/index.html:1957-1961`：`paintBell()` 仍在轮询（`:1992` 每 60 秒调一次），但全文 0 处 `id="btnBell"`、0 处 `id="bellBadge"`；`b.hidden` 直接裸用无 null 保护 | 0026 第 36 行（页面内通知中心仍是现行决策）：“页面开着就有铃铛和红点……顶栏铃铛 + 未读红点” | 通知面板永远打不开；`paintBell()` 每 60 秒抛一次 TypeError 被 `catch` 吞掉，问题不可见 | **已修**：`a0236c6` 的 `web/index.html:443-445` 补回按钮，`:1817` 加 `if (!b) return` | 补回 `#btnBell` + `#bellBadge`，并保留 `onclick="openNotif()"` | `test_page_has_notification_ui`、`test_every_getelementbyid_target_exists` |
+| BUG-02 通知铃铛入口被删 | #7、#21 | `web/index.html:1957-1961`：`paintBell()` 仍在轮询（`:1992` 每 60 秒调一次），但全文 0 处 `id="btnBell"`、0 处 `id="bellBadge"`；`b.hidden` 直接裸用无 null 保护 | 0026 第 36 行（页面内通知中心仍是现行决策）：“页面开着就有铃铛和红点……顶栏铃铛 + 未读红点” | 通知面板永远打不开；`paintBell()` 每 60 秒抛一次 TypeError 被 `catch` 吞掉，问题不可见 | **已修**：`a0236c6` 的 `web/index.html:443-445` 补回按钮，`:1817-1818` 是 `const b = document.getElementById('bellBadge');` 后接 `if (!b) return;`（空值保护在 `:1818`） | 补回 `#btnBell` + `#bellBadge`，并保留 `onclick="openNotif()"` | `test_page_has_notification_ui`、`test_every_getelementbyid_target_exists` |
 | BUG-03 `check_then` 白名单越权 | #15 | `src/seven_deck/handoff.py:69-73`：`allowed = prefixes[0]` → `p = allowed.rstrip("/")`（`"/"` → `""`）→ `ok = … or then.startswith(p + "/")`，等价于放行一切 `/` 开头 | 0012 第 44 行“`then` 有白名单”；安全边界“票据只许落回本应用” | 实测放行 `/api/users`、`/etc/passwd`、`//evil.example/x`（协议相对，浏览器当跨站）、`/%2e%2e/api/users`（编码穿越）；属开放跳转/越权读取面 | **已修**：`a0236c6` 改读 `sso.AppSpec.allow_then`（`sso.py:47`），`handoff.py:35` 的 `_allowed()`，并加三条硬拒绝 | 用 `allow_then` 显式前缀；根前缀只放行根本身 | `test_check_then_guard` 的拒绝段 |
 | BUG-04 内联事件属性用 `esc()` 喂 JS 串 | #23 | `web/index.html:2194`：`delPage('${esc(slug)}','${esc(title).replace(/'/g,"&#39;")}')`，共 2 处 `'${esc(` 命中同一行 | 0055：“HTML 文本位用 `esc()`，内联事件属性里的 JS 串必须用 `jsq()`” | 成员名/页面标题里的单引号可截断 JS 串，执行注入脚本；CSP 因内联脚本留 `'unsafe-inline'` 拦不住 | **已修**：`a0236c6` 的 `web/index.html:2057` 已改为 `delPage('${jsq(slug)}','${jsq(title)}')` | 把该位置的 `esc()` 换成 `jsq()`；`jsq` 先 JS 转义再过 `esc` | `test_no_html_only_escaper_in_js_string_slot`、`test_jsq_escapes_the_three_js_string_breakers` |
 
@@ -251,11 +253,17 @@ $ PYTHONPATH="$PWD/src" TZ=UTC /workspace/seven-deck/.venv/bin/python -m pytest 
 `tingshu` 仍会让写死 4 张卡的断言失败。因此 #1 的主分类仍是“断言与实现不符”，
 BUG-05 只算“失败输出暴露的独立缺陷”。
 
-### 5.3 待拍板：不算已确认 bug
+### 5.3 #16 已裁决（A：30 秒单次）——不算已确认 bug、本轮不改代码
 
-| 项 | 关联失败 | 冲突（含 609b4e6 行号） | 需要谁定 | 两个选项 |
+> **已裁决：A（30 秒单次）。** 代码改动**不在本工作项范围，已另开工单**
+> #14 / `issue-1796131441688241699`（「票据重放窗口改为 30 秒单次 + 解决夸克预取白屏」，
+> 状态 backlog，决策级别 review），走正常的 clarify→design→implement 流程；
+> 本工作项不修改 `handoff.py`，也不修改任何测试。
+> 下表保留拍板前的两选项原文作为**背景**，现状以「裁决结果」列为准。
+
+| 项 | 关联失败 | 冲突（含 609b4e6 行号） | 裁决结果 | 两个选项（背景，选 A） |
 |---|---|---|---|---|
-| 票据重放是否允许 | #16 | `spec/decisions/0012-sso-handoff.md:43,46` 写“TTL 30 秒、单次使用”；`src/seven_deck/handoff.py:7-10` 注释写 2026-11-01 起改 60 秒幂等（防夸克预取/重试白屏），`handoff.py:42` 是 `REUSE_WINDOW = 60.0`。`609b4e6` 上的 0012 **没有**这条勘误（HEAD 的 `0012:142` 才有，随 `91a18cc` 补入） | 产品/安全负责人 | A. 保持单次：改代码 + 测试不动（需解决预取白屏）；B. 保持幂等：补决策记录 + 改测试（需接受 60 秒重放窗口） |
+| 票据重放是否允许 | #16 | `spec/decisions/0012-sso-handoff.md:43,46` 写“TTL 30 秒、单次使用”；`src/seven_deck/handoff.py:7-10` 注释写 2026-11-01 起改 60 秒幂等（防夸克预取/重试白屏），`handoff.py:42` 是 `REUSE_WINDOW = 60.0`。`609b4e6` 上的 0012 **没有**这条勘误（HEAD 的 `0012:142` 才有，随 `91a18cc` 补入） | **已裁决：A（30 秒单次）**——按 `0012` 的原始意图改回 30 秒**单次**、非幂等，并需解决夸克预取白屏；代码改动已另开工单 #14 / `issue-1796131441688241699`，**不在本工作项范围** | **A（选此）** 保持单次：改代码 + 测试不动（需解决预取白屏）；B. 保持幂等：补决策记录 + 改测试（需接受 60 秒重放窗口） |
 
 ---
 
@@ -297,13 +305,18 @@ BUG-05 只算“失败输出暴露的独立缺陷”。
   - BUG-04：`esc()` → `jsq()`。
 - #15 修完代码后，测试里“ABS 默认落点 `/audiobookshelf/`”的旧断言也要按
   ABS 独立域更新；这是同一失败里的“契约变更”部分，不是放宽安全断言。
-- #21 修完铃铛后，测试仍需拆掉其余 19 个有意撤除的旧 id 断言；不能因为补了铃铛
-  就把整条测试删掉。
+- #21 修完铃铛后，测试仍需拆掉其余 19 个（18 个有 0083 §2 依据的旧壳 + `me`）
+  有意撤除的旧 id 断言；不能因为补了铃铛就把整条测试删掉。
 
-### 6.5 其他（1 条）
+### 6.5 其他（1 条）——#16 已裁决（A：30 秒单次）
 
-- #16：先补决策记录（票据是否幂等、窗口多大、预取怎么处理），再决定
-  修代码还是修测试。**在拍板前不要改测试，也不要直接改代码。**
+- #16：**已裁决 A（30 秒单次）**。按 `decisions/0012` 的原始意图改回 30 秒**单次**、
+  非幂等语义，并需解决夸克预取白屏。
+  **代码改动不在本工作项范围，已另开工单**（#14 / `issue-1796131441688241699`，
+  含夸克预取白屏的处理），走 clarify→design→implement。
+  **本工作项不改 `handoff.py` / 不改测试**，代码改动已另开工单。
+  第 16 行的主分类仍保留“其他（需拍板）”，那是 `609b4e6` 历史基线的主分类口径，
+  不随裁决回改（回改会让 §0/§4 的 3/14/1/5/1 汇总与 §10 全部失配）。
 
 ### 6.6 防复发建议（不要求本任务实施）
 
@@ -394,6 +407,9 @@ $ .venv/bin/python -m pytest -q
 .......................................................................  [100%]
 359 passed, 10 warnings in 33.43s
 ```
+
+> **test 节点复跑（本轮修订后）**：同一命令、同一解释器，`359 passed, 10 warnings in 29.72s`，
+> 0 failed；本轮只改了本报告文字，未触碰任何被测试代码。
 
 ### 7.3 环境
 
@@ -569,7 +585,7 @@ total 0
 1. **24 failed 是历史数字（`609b4e6`），当前基线全绿，不是当前回归判据。**
    `a0236c6` 干净 checkout 为 `359 passed / 0 failed`；`91a18cc` 起这批失败已转绿。
 2. 24 条的主分类：环境 3、断言与实现不符 14、测试自身缺陷 1、代码真 bug 5、
-   需拍板 1（合计 24）。
+   需拍板 1（合计 24；现状：#16 已裁决 A（30 秒单次），见 §5.3）。
 3. 已确认代码缺陷 5 个：4 个是失败主因（`/go` 默认秒数、通知铃铛缺失、
    `check_then` 白名单越权、内联 JS 串 `esc()`），1 个由失败输出暴露
    （`emby-music` 重复卡）；全部已在 HEAD 修复并有行级佐证（§5）。
@@ -579,6 +595,19 @@ total 0
    导致的误报（§9），不是代码回归；2 条 skip 是容器里没有 `node`。
 6. 不要让“24 failed”继续作为当前回归判据；要作为判据，必须同时记录
    `commit + 命令 + 环境 + 失败集合`，并且只在干净 checkout/CI 里跑。
+
+---
+
+## 11. 修订记录
+
+| 版本 | 提交 | 变更 |
+|---|---|---|
+| v1 | `8682bda` | 首版：24 条逐条归因、五类分类、代码真 bug 单列、当前基线转绿核对、§9 部署目录误报 |
+| v2 | 本提交 | 按 review REJECT 的 §8 六条最小修改：①第 16 行补「已裁决 A / 已另开工单」；②§5.3 标题与表改为裁决口径并写明另开工单 #14 / `issue-1796131441688241699`；③§6.5 删除旧的「先定契约再动代码/测试」表述，改为「本工作项不改 handoff.py / 不改测试，代码改动已另开工单」；④行号更正 `emby.py:266→224`、`abs.py:285→366`、`main.py:1717→1675`、`index.html:1817→1818`；⑤`20/19 个 id` 对齐为「20 个（含 `bellBadge`）= 18 个有 0083 §2 依据 + `me` 单列 + `bellBadge` 真回归」；⑥`me` 从「0083 判删引用」中单列。主分类计数与 24 行集合**未改**；`tests/`、`src/`、`web/`、配置、决策记录零改动 |
+
+> 说明：#16 的代码改动（`handoff.py` 的 `REUSE_WINDOW` 60 → 30 秒单次 + 夸克预取白屏）
+> 已另开工单 #14 / `issue-1796131441688241699`，**不在本工作项范围**，本工作项未改
+> `handoff.py` 或任何测试。
 
 ---
 
