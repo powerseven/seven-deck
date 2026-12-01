@@ -998,8 +998,8 @@ $ G git diff --stat main...HEAD -- src web tests infra
 $ G git diff --name-status main...HEAD
 A	spec/recon/dead-code-duplication-audit.md
 $ G git diff --stat main...HEAD
- spec/recon/dead-code-duplication-audit.md | 1100 +++++++++++++++++++++++++++++
- 1 file changed, 1100 insertions(+)
+ spec/recon/dead-code-duplication-audit.md | 1111 +++++++++++++++++++++++++++++
+ 1 file changed, 1111 insertions(+)
 $ G git status --porcelain
 （空输出）
 ```
