@@ -24,6 +24,7 @@ import httpx
 import websockets
 
 from ..config import settings
+from .base import make_client
 
 #: 登录令牌缓存（Octop 的 token 有 TTL，提前 60 秒换新的）
 _token: dict[str, Any] = {"value": "", "exp": 0.0}
@@ -52,7 +53,7 @@ async def _login() -> str:
     now = time.time()
     if _token["value"] and float(_token["exp"]) > now:
         return str(_token["value"])
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    async with make_client(settings, timeout=10.0, follow_redirects=False) as client:
         resp = await client.post(
             f"{settings.octop_url}/api/auth/login",
             json={"username": settings.octop_user, "password": settings.octop_password},
@@ -69,7 +70,7 @@ async def _login() -> str:
 
 
 async def _fetch_agents(token: str) -> list[dict[str, Any]]:
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    async with make_client(settings, timeout=10.0, follow_redirects=False) as client:
         resp = await client.get(
             f"{settings.octop_url}/api/agents",
             headers={"Authorization": f"Bearer {token}"},

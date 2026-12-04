@@ -282,9 +282,9 @@ def test_player_route_body_carries_no_upstream_key(monkeypatch):
         }
 
     monkeypatch.setattr(player.abs_audio, "audio_item", fake)
-    users.add_user("七七", "pass1234", role="admin")
+    users.add_user("七七", "pass123456", role="admin")
     c = TestClient(create_app(mcp_token=""))
-    assert c.post("/api/login", json={"name": "七七", "password": "pass1234"}).status_code == 200
+    assert c.post("/api/login", json={"name": "七七", "password": "pass123456"}).status_code == 200
 
     r = c.get("/api/player/abs/i-abc")
     assert r.status_code == 200

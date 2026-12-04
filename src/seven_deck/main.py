@@ -27,16 +27,21 @@ from starlette.types import ASGIApp
 
 from . import proxy as abs_proxy
 from . import users, vault, handoff as sso
+from . import audit
 from . import bookmarks as bm
 from . import annotations as anns
+from . import downloads
+from . import netutil
 from . import summaries as sums
 from . import watcher
 from .adapters import hermes_agents, octop_chat
 from .adapters.abs import AbsAdapter
+from .adapters.base import make_client
 from .adapters.emby import EmbyAdapter
 from .adapters import emby as emby_media
 from .ask import ask, confirm
 from .config import ROOT, settings
+from .login_limit import limiter as login_limiter, login_key
 from .mcp_http import McpHttpMiddleware
 from .mcp_tools import build_mcp_server
 from . import player
@@ -50,6 +55,7 @@ from .probe import probe_health
 from .registry import health_targets
 from .snapshot import get_snapshot
 from .users import COOKIE_NAME, SESSION_TTL, binding_of
+from .websec import BodyLimitMiddleware, CsrfMiddleware
 
 log = logging.getLogger(__name__)
 
@@ -87,63 +93,27 @@ _NO_SEC_HEADERS = ("/audiobookshelf",)
 
 
 def _public_hosts() -> set[str]:
-    """配置里写明的公网域名（小写、去端口）。这些域名只能从 Lucky 的 TLS 进。
-
-    每次调用现算，不缓存：测试会改 `settings.*_public`，缓存会让改完不生效。
-    """
-    urls = (
-        settings.deck_public,
-        settings.emby_public,
-        settings.abs_public,
-        settings.mp_public,
-        settings.calibre_public,
-    )
-    hosts = set()
-    for url in urls:
-        if not url.startswith("https://"):
-            continue
-        hosts.add(url[len("https://"):].split("/")[0].split(":")[0].lower())
-    return hosts
-
+    """配置里写明的公网域名（小写、去端口）。每次现算，测试改 settings 立刻生效。"""
+    return netutil.public_hosts()
 
 
 def _header_safe(name: str) -> str:
-    """用户名要放进 HTTP 头：只留字母数字和 _- .，其他一律丢掉（防头注入）。"""
-    return "".join(ch for ch in (name or "") if ch.isalnum() or ch in "_-.")
+    """用户名要放进 HTTP 头：只留 ASCII 字母数字和 _- .，其他一律丢掉（防头注入）。"""
+    return "".join(
+        ch for ch in (name or "") if ch.isascii() and (ch.isalnum() or ch in "_-.")
+    )
+
 
 def _is_https(scope_or_headers) -> bool:
-    """这次请求走没走 TLS。
+    """这次请求走没走 TLS（口径集中在 netutil，见 decisions/0056/0084）。
 
     判错的代价不对称：LAN 上还有 `http://<nas-ip>:9100` 的用法，给明文请求发
-    `secure` cookie 等于**当场把人登不出去**，所以宁可漏判成明文。
-
-    两个来源，**按这个顺序**（decisions/0056，2026-10-26 部署后实测改的）：
-
-    1. ASGI 的 `scheme` 是 https —— 直连场景，最硬；
-    2. 请求的 `Host` 是配置里写明的公网域名 —— 那些域名只能从 Lucky 的 7777
-       用 TLS 进来，所以「Host 对了」就说明穿过了 TLS。
-
-    `X-Forwarded-Proto` 只作最后一条参考，**不再当真凭据**：实测 Lucky 终结
-    TLS 后根本不往上游传这个头；而 deck 在应用域名下还要过一层 nginx，
-    那一层会按自己收到的 http 老老实实写成 `http`。只认它的话，HSTS 和
-    `Secure` 在公网上永远不出现（首日部署就是这么漏的）。
+    `secure` cookie 等于当场把人登不出去，所以宁可漏判成明文。
     """
     if isinstance(scope_or_headers, dict):
-        if scope_or_headers.get("scheme") == "https":
-            return True
-        pairs = scope_or_headers.get("headers") or []
-    else:
-        pairs = scope_or_headers
-    host = ""
-    forwarded = ""
-    for key, value in pairs:
-        if key == b"host" and not host:
-            host = value.decode("latin-1").strip().lower().split(":")[0]
-        elif key == b"x-forwarded-proto" and not forwarded:
-            forwarded = value.decode("latin-1").split(",")[0].strip().lower()
-    if host and host in _public_hosts():
-        return True
-    return forwarded == "https"
+        return netutil.is_https(scope_or_headers)
+    pairs = scope_or_headers or []
+    return netutil.is_https({"headers": pairs})
 
 
 def _is_public_request(request: Request) -> bool:
@@ -160,9 +130,81 @@ def _is_public_request(request: Request) -> bool:
     return bool(host) and host in _public_hosts()
 
 
+def _sso_cookie_domain(request: Request) -> str | None:
+    """父域（tinyseven.cc）。用 IP/LAN 访问时不要带 domain，否则清不掉也种不下。"""
+    host = netutil.host_only(request.headers.get("host", ""))
+    if host.endswith(".tinyseven.cc"):
+        return "tinyseven.cc"
+    return None
+
+
+def _is_deck_host(request: Request) -> bool:
+    """这次请求是不是 deck 自己的入口（只有它才配拿可写 deck_session）。
+
+    评审 H-2：以前对任意未知 host 都兜底 True，于是配置里的 emby/abs/calibre/mp
+    公网 host 也能登录并拿到 host-only `deck_session`。现在先把配置的公网 host
+    当作「应用域」排除，只对 deck 自己的 host、`*.tinyseven.cc` 之外的 LAN/IP/
+    localhost 兜底；未知公网域名一律不是 deck。
+    """
+    host = netutil.host_only(request.headers.get("host", ""))
+    if not host:
+        # 测试客户端/极老的 HTTP/1.0 可能没有 Host；保持原行为。
+        return True
+    public = (settings.deck_public or "").strip()
+    deck_host = ""
+    if public:
+        deck_host = netutil.host_only(public.split("://", 1)[-1].split("/", 1)[0])
+    if deck_host and host == deck_host:
+        return True
+    if host in netutil.public_hosts():
+        # 配置里写明的其他应用公网 host（emby/abs/calibre/mp）不是 deck。
+        return False
+    if not deck_host and host == "deck.tinyseven.cc":
+        return True
+    if host.endswith(".tinyseven.cc"):
+        return False
+    return netutil.is_lan_host(host)
+
+
+def _issue_session_cookies(resp, request: Request, session: str, sso: str = "") -> None:
+    """按 host 下发两枚 Cookie（decisions/0084）。
+
+    - `deck_session`：host-only，唯一可写；只在 deck 入口下发；
+    - `deck_sso`：父域、短命、只读；只给 whoami / dl-auth；
+    - 先清历史父域 `deck_session`，避免旧 30 天凭据继续被浏览器带着；
+    - `DECK_COOKIE_SPLIT=0` 时回滚为旧的父域 `deck_session`，不发 sso。
+    """
+    domain = _sso_cookie_domain(request)
+    secure = _is_https(request.scope)
+    if domain:
+        resp.delete_cookie(
+            COOKIE_NAME, path="/", domain=domain,
+            httponly=True, secure=secure, samesite="lax",
+        )
+    if settings.cookie_split:
+        if _is_deck_host(request):
+            resp.set_cookie(
+                COOKIE_NAME, session, max_age=SESSION_TTL,
+                httponly=True, secure=secure, samesite="lax", path="/",
+            )
+        if sso and domain:
+            resp.set_cookie(
+                users.SSO_COOKIE, sso, max_age=settings.sso_ttl, domain=domain,
+                httponly=True, secure=secure, samesite="lax", path="/",
+            )
+    else:
+        resp.set_cookie(
+            COOKIE_NAME, session, max_age=SESSION_TTL, domain=domain,
+            httponly=True, secure=secure, samesite="lax", path="/",
+        )
+
+
 def create_app(mcp_token: str | None = None) -> FastAPI:
     """应用工厂。`mcp_token` 允许测试覆盖；生产走 `settings.mcp_token`。"""
     token = settings.mcp_token if mcp_token is None else mcp_token
+    if settings.insecure:
+        # 显式开启才告警；默认是校验证书。不得包含任何密钥/地址。
+        log.warning("DECK_INSECURE=1：证书校验已关闭（仅限自签内网，公网必须为 0）")
 
     mcp_manager = None
     mcp_app = None
@@ -185,6 +227,16 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 log.warning("vault %s seed failed: %s", label, exc)
         # 主动巡检（decisions/0026）：一个进程里跑，不引 cron；挂了只影响铃铛
         watch_task = asyncio.create_task(watcher.loop(settings)) if watcher.enabled() else None
+        # 下载目录过期清理（decisions/0084）：启动跑一次，之后每 24 小时一次。
+        async def _dl_loop() -> None:
+            while True:
+                try:
+                    await asyncio.to_thread(downloads.cleanup)
+                except Exception as exc:  # noqa: BLE001 - 清理失败不能拖垮整站
+                    log.warning("dl.cleanup failed: %s", type(exc).__name__)
+                await asyncio.sleep(24 * 3600)
+
+        dl_task = asyncio.create_task(_dl_loop()) if settings.dl_ttl_days > 0 else None
         try:
             if mcp_manager is None:
                 yield
@@ -192,10 +244,12 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 async with mcp_manager.run():
                     yield
         finally:
-            if watch_task is not None:
-                watch_task.cancel()
+            for task in (watch_task, dl_task):
+                if task is None:
+                    continue
+                task.cancel()
                 try:
-                    await watch_task
+                    await task
                 except (asyncio.CancelledError, Exception):  # noqa: BLE001 - 收摊时不报错
                     pass
             # ABS 代管的常驻连接池随进程收摊（decisions/0012）
@@ -210,6 +264,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         version=deck_version,
         docs_url=None,
         redoc_url=None,
+        # 公开 schema 会暴露全部路径与 docstring 内部说明（decisions/0084，P0）。
+        openapi_url=None,
         lifespan=lifespan,
     )
 
@@ -242,8 +298,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return ""
         base = (os.environ.get("CW_URL") or spec.internal_url).rstrip("/")
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=2.0),
-                                         follow_redirects=False) as client:
+            async with make_client(settings, timeout=httpx.Timeout(4.0, connect=2.0),
+                                   follow_redirects=False) as client:
                 r1 = await client.get(base + "/login")
                 import re as _re
                 m = _re.search(r'name="csrf_token"[^>]*value="([^"]+)"', r1.text)
@@ -280,15 +336,22 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             # 刚点过退出：60 秒内不做任何 SSO 自动登录，让登录页真的出现
             if request.cookies.get("deck_logged_out"):
                 return await call_next(request)
-            has_deck = bool(request.cookies.get(users.COOKIE_NAME))
+            # 评审 C-1：只看 Cookie 名会把伪造/旧 epoch 的 token 当成已登录，
+            # 再用未验签 uid 去换 Calibre-Web 会话。这里必须用验签后的可写会话；
+            # sso / v1 / 伪造 / 旧 epoch / 已删用户一律不算。
+            _deck_user = users.from_request(dict(request.cookies))
+            has_deck = _deck_user is not None
             # ⚠️ 同名 session 可能来两个（父域化之前遗留的 host-only + 新的 Domain=.tinyseven.cc）。
             # Starlette 的 cookies 是 dict，只会留下一个——如果留的是失效的那个，SSO 就永远不成立。
-            # 所以这里看原始头，并把**整条 Cookie 头**原样转给 reader（reader 会逐个验签）。
+            # 所以这里看原始头，并把**剥离 deck_* 后的 Cookie 头**转给 reader（reader 会逐个验签）。
             _raw_cookie = request.headers.get("cookie", "")
+            # 评审 H-3：host-only 是浏览器边界，服务端把整串 Cookie 转给兄弟应用
+            # 等于把可写凭据送出 deck 主机。转发前统一剥离 deck_*。
+            _upstream_cookie = netutil.strip_deck_cookies(_raw_cookie)
             # ⚠️ 别用子串判断：deck_session= 里也含 "session="，会误判成"有 CW 会话"，
             # 于是服务端代登永远不触发（这个 bug 让我们白折腾了三轮）。
             import re as _re2
-            has_cw = bool(_re2.search(r"(?:^|;\s*)session=", _raw_cookie))
+            has_cw = bool(_re2.search(r"(?:^|;\s*)session=", _upstream_cookie))
             # 只在「页面导航」时做 SSO：API 请求即使签了会话也来不及被本次 handler 读到，
             # 浏览器先加载页面拿到 cookie 后，后续 /api/* 自然就带上了。
             # ② deck 已登录，但浏览器没有 CW 会话 —— 或者**有一个但已经失效**
@@ -300,8 +363,9 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 _u = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/") + "/reader/api/home"
                 _owner = ""
                 try:
-                    async with httpx.AsyncClient(timeout=httpx.Timeout(1.2, connect=0.6)) as client:
-                        _r = await client.get(_u, headers={"cookie": _raw_cookie, "accept": "application/json"})
+                    async with make_client(settings, timeout=httpx.Timeout(1.2, connect=0.6),
+                                           follow_redirects=False) as client:
+                        _r = await client.get(_u, headers={"cookie": _upstream_cookie, "accept": "application/json"})
                     _d = _r.json() if _r.status_code == 200 else {}
                     has_cw = bool(_d.get("authenticated"))
                     _owner = str((_d.get("user") or {}).get("name") or "")
@@ -314,11 +378,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 # （2026-11-03 用户截图报的越权）。这里必须核对「这个会话属于谁」，
                 # 对不上就当作没有 → 走下面的代登分支重种成本人的。
                 if has_cw and _owner:
-                    _deck_name = ""
-                    _cur_uid = users.session_uid(request.cookies.get(users.COOKIE_NAME, ""))
-                    if _cur_uid:
-                        _du = users.find_user_by_id(_cur_uid)
-                        _deck_name = str((_du or {}).get("name") or "")
+                    # 用验签后的身份比较，不再用未验签的 session_uid。
+                    _deck_name = str((_deck_user or {}).get("name") or "")
                     if _deck_name and _owner.strip().lower() != _deck_name.strip().lower():
                         print("[deck] CW 会话属于 %s，与 deck 当前用户 %s 不一致：作废并重种"
                               % (_owner, _deck_name), flush=True)
@@ -326,7 +387,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
             if has_deck and not has_cw and not path.startswith("/api/"):
                 try:
-                    _uid = users.session_uid(request.cookies.get(users.COOKIE_NAME, ""))
+                    _uid = str((_deck_user or {}).get("id") or "")
                     if _uid:
                         _cw = await _cw_silent_login(_uid)
                         if _cw:
@@ -358,9 +419,10 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 url = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/") + "/reader/api/home"
                 who = None
                 try:
-                    async with httpx.AsyncClient(timeout=httpx.Timeout(1.2, connect=0.6)) as client:
+                    async with make_client(settings, timeout=httpx.Timeout(1.2, connect=0.6),
+                                           follow_redirects=False) as client:
                         r = await client.get(url, headers={
-                            "cookie": _raw_cookie,
+                            "cookie": _upstream_cookie,
                             "accept": "application/json"})
                     if r.status_code == 200:
                         data = r.json()
@@ -388,11 +450,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                             user = None
                     if user is not None:
                         sess = users.make_session(user["id"], users.session_epoch(user))
+                        sso = users.make_sso_session(
+                            user["id"], users.session_epoch(user), settings.sso_ttl
+                        )
                         response = await call_next(request)
-                        response.set_cookie(users.COOKIE_NAME, sess, max_age=users.SESSION_TTL,
-                                            domain=_sso_cookie_domain(request),
-                                            httponly=True, secure=_is_https(request.scope),
-                                            samesite="lax", path="/")
+                        _issue_session_cookies(response, request, sess, sso)
                         return response
         except Exception:  # noqa: BLE001 - 中间件绝不能把请求搞挂
             pass
@@ -408,10 +470,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         """
         import httpx
 
-        cookie = request.headers.get("cookie", "")
+        cookie = netutil.strip_deck_cookies(request.headers.get("cookie", ""))
         url = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/") + "/reader/api/home"
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(1.5, connect=0.8)) as client:
+            async with make_client(settings, timeout=httpx.Timeout(1.5, connect=0.8),
+                                   follow_redirects=False) as client:
                 r = await client.get(url, headers={"cookie": cookie, "accept": "application/json"})
             if r.status_code != 200:
                 return JSONResponse({"ok": False, "reason": f"reader {r.status_code}"},
@@ -1029,9 +1092,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     @app.put("/api/admin/users/{uid}/password")
     async def api_set_password(uid: str, request: Request) -> Response:
         body = await request.json()
-        pw = body.get("password") or ""
-        if len(pw) < 6:
-            return JSONResponse({"ok": False, "error": "密码至少 6 位"}, status_code=400)
+        pw = str(body.get("password") or "")
         me = _current_user(request)
         if me is None:
             return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
@@ -1040,6 +1101,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return JSONResponse({"ok": False, "error": "用户不存在"}, status_code=404)
         if (me.get("role") != "admin") and (target.get("id") != me.get("id")):
             return JSONResponse({"ok": False, "error": "只能改自己的密码"}, status_code=403)
+        # P0（decisions/0084）：不再保留 6 位特例，按目标账号角色统一 8/10 位。
+        try:
+            users.validate_new_password(pw, target.get("role") or "member")
+        except ValueError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         # 2026-11-05 修 bug：字段名是 password_hash（不是 pw / pw_hash）。
         # 之前写错字段 → 接口回 200 但密码根本没变。
         target["password_hash"] = users.hash_password(pw)
@@ -1178,13 +1244,26 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         return JSONResponse({"ok": True, "user": got})
 
     @app.get("/api/health/services")
-    async def service_health() -> dict:
-        """健康点单独一个接口，避免内网不可达的服务拖慢首屏（见 decisions/0001 风险项）。"""
+    async def service_health(request: Request) -> Response:
+        """健康点单独一个接口，避免内网不可达的服务拖慢首屏（见 decisions/0001 风险项）。
+
+        P0（decisions/0084）：未登录不得读到上游清单；登录成员可见，保持首页健康点。
+        """
+        user = _current_user(request)
+        if user is None:
+            return JSONResponse(
+                {"error": "unauthorized", "hint": "先登录（/login）"},
+                status_code=401,
+                headers={"Cache-Control": "no-store"},
+            )
         try:
             result = await probe_health(settings, health_targets())
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc), "up": {}}
-        return {"ok": True, "up": result}
+            return JSONResponse(
+                {"ok": False, "error": str(exc), "up": {}},
+                headers={"Cache-Control": "no-store"},
+            )
+        return JSONResponse({"ok": True, "up": result}, headers={"Cache-Control": "no-store"})
 
     # ── 账号与会话（decisions/0011）─────────────────────────────────────
 
@@ -1378,6 +1457,8 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         )
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Cache-Control"] = "no-cache"
+        # 公开分享是产品能力，但不应被搜索引擎索引（decisions/0084）。
+        resp.headers["X-Robots-Tag"] = "noindex, nofollow"
         return resp
 
     @app.get("/api/pages")
@@ -1480,6 +1561,13 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         if err is not None:
             return err
         body = body or {}
+        # P0（decisions/0084）：公开发布只给管理员；成员/发布令牌/普通个人令牌
+        # 只能发私有页，且在写盘之前拒绝，绝不覆盖旧页。
+        if bool(body.get("public")) and (user.get("role") or "") != "admin":
+            return JSONResponse(
+                {"error": "forbidden", "hint": "公开发布仅管理员"},
+                status_code=403,
+            )
         title = str(body.get("title") or "").strip()
         slug = str(body.get("slug") or "").strip().lower() or pages.suggest_slug(title)
         out = pages.publish(
@@ -1560,61 +1648,66 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         name = str(body.get("name", "")).strip()
         password = str(body.get("password", ""))
 
+        # 防御性 fail-closed：Cookie 拆分后，可写会话只允许在 deck 主入口签发。
+        # 当前 nginx 本来没把 /api/login 暴露到 book/ting/pod；这条防的是将来配错。
+        if settings.cookie_split and not _is_deck_host(request):
+            return JSONResponse(
+                {"error": "wrong_host", "hint": "请在 deck 主入口登录"}, status_code=403
+            )
+
+        ip = netutil.client_ip(request.scope)
+        key = login_key(name, ip)
+        allowed, retry_after = login_limiter.check(key)
+        if not allowed:
+            # 被限流时不验密码、不建首账号，也不区分用户是否存在。
+            audit.record(
+                "auth.login.blocked",
+                {"ip": ip, "name": name[:64]},
+                {"ok": False, "reason": "rate_limit", "retry_after": retry_after},
+            )
+            return JSONResponse(
+                {"error": "rate_limited", "retry_after": retry_after},
+                status_code=429,
+                headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
+            )
+
         if users.count_users() == 0:
-            # 第一次启用：创建的人自动成为管理员
+            # 第一次启用：创建的人自动成为管理员（密码下限按管理员 10 位）
             try:
                 user = users.add_user(name, password, role="admin")
             except ValueError as exc:
                 return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+            login_limiter.reset(key)
         else:
             user = users.check_login(name, password)
             if user is None:
+                login_limiter.consume(key)
                 return JSONResponse(
                     {"error": "unauthorized", "hint": "姓名或密码不对"}, status_code=401
                 )
+            login_limiter.reset(key)
 
         session = users.make_session(user["id"], users.session_epoch(user))
+        sso = users.make_sso_session(user["id"], users.session_epoch(user), settings.sso_ttl)
         saved = users.parse_saved(request.cookies.get(users.SAVED_COOKIE, ""))
         saved = [v for v in saved if users.session_uid(v) != user["id"]] + [session]
 
         resp = JSONResponse({"ok": True, "user": users.public_view(user)})
-        # `secure` 跟着这次请求的协议走，不写死（decisions/0055）：
-        # 公网是 https（Lucky 终结 TLS，靠 X-Forwarded-Proto 认），
-        # LAN 上还有 http://<nas-ip>:9100——写死 True 会把那条路当场登不出去。
-        secure = _is_https(request.scope)
-        # 2026-11-03：deck_session 在**域名入口**下发到父域 .tinyseven.cc。
-        # 为什么：ting./pod. 这些门户要反查 deck「现在是谁」，浏览器在它们域上
-        # 只有拿到这份 cookie 才问得动；host-only 的话跨不过来（门户只能显示未登录）。
-        # IP 入口（http://192.168.31.231:9100）保持 host-only —— 浏览器本来就拒收
-        # 非本域后缀的 Domain，写死会把人当场登不出去。
-        resp.set_cookie(
-            COOKIE_NAME,
-            session,
-            max_age=SESSION_TTL,
-            domain=_sso_cookie_domain(request),
-            httponly=True,
-            secure=secure,
-            samesite="lax",
-            path="/",
-        )
-        # 这台设备记住这个人，之后「谁在用」可以直接切（decisions/0031）
+        # 两枚 Cookie 的 domain/secure/生命周期统一收敛到 helper（decisions/0084）：
+        # deck_session host-only，deck_sso 父域短命只读；`secure` 跟着协议走。
+        _issue_session_cookies(resp, request, session, sso)
+        # 这台设备记住这个人，之后「谁在用」可以直接切（decisions/0031）。
+        # deck_saved 保持 host-only（不放 Domain），只存 v2 aud=session。
         resp.set_cookie(
             users.SAVED_COOKIE,
             ",".join(saved),
             max_age=SESSION_TTL,
             httponly=True,
-            secure=secure,
+            secure=_is_https(request.scope),
             samesite="lax",
             path="/",
         )
         return resp
-
-    def _sso_cookie_domain(request: Request) -> str | None:
-        """CW 会话放在父域（.tinyseven.cc）。用 IP 访问时不要带 domain，否则清不掉。"""
-        host = (request.headers.get("host") or "").split(":")[0].lower()
-        if host.endswith(".tinyseven.cc"):
-            return "tinyseven.cc"
-        return None
 
     @app.post("/api/logout")
     async def api_logout(request: Request) -> JSONResponse:
@@ -1627,6 +1720,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         # 只删一种，另一份还在 -> 中间件看到「有 CW 会话、没 deck 会话」就自动代登。
         for _dom in (None, _sso_cookie_domain(request)):
             resp.delete_cookie(COOKIE_NAME, path="/", domain=_dom)
+            resp.delete_cookie(users.SSO_COOKIE, path="/", domain=_dom)
             resp.delete_cookie("session", path="/", domain=_dom)
         for _n in ("reader_sid", "ts_abs", "ts_user"):
             resp.delete_cookie(_n, path="/")
@@ -1649,6 +1743,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         resp = JSONResponse({"ok": True})
         for _dom in (None, _sso_cookie_domain(request)):
             resp.delete_cookie(COOKIE_NAME, path="/", domain=_dom)
+            resp.delete_cookie(users.SSO_COOKIE, path="/", domain=_dom)
             resp.delete_cookie("session", path="/", domain=_dom)
         resp.delete_cookie(users.SAVED_COOKIE, path="/")
         for _n in ("reader_sid", "ts_abs", "ts_user"):
@@ -1693,12 +1788,8 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             if not user or not users.session_ok(user, value):
                 continue
             resp = JSONResponse({"ok": True, "user": users.public_view(user)})
-            resp.set_cookie(
-                COOKIE_NAME, value,
-                max_age=SESSION_TTL, domain=_sso_cookie_domain(request),
-                httponly=True, secure=_is_https(request.scope),
-                samesite="lax", path="/",
-            )
+            sso = users.make_sso_session(user["id"], users.session_epoch(user), settings.sso_ttl)
+            _issue_session_cookies(resp, request, value, sso)
             return resp
         return JSONResponse(
             {"error": "not_saved", "hint": "这个人还没在这台设备上登录过，先点「添加成员」"},
@@ -1808,7 +1899,11 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         except Exception:
             return JSONResponse({"error": "bad_request"}, status_code=400)
         try:
-            user = users.add_user(str(body.get("name", "")), str(body.get("password", "")))
+            user = users.add_user(
+                str(body.get("name", "")),
+                str(body.get("password", "")),
+                role=str(body.get("role") or "member"),
+            )
         except ValueError as exc:
             return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
         return JSONResponse({"ok": True, "user": user})
@@ -2082,6 +2177,17 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
         return JSONResponse({"ok": True, "url": f"{base}/deck-go?ticket={ticket}"})
 
+    @app.get("/api/dl-auth")
+    async def api_dl_auth(request: Request) -> Response:
+        """`/dl/` 的 nginx auth_request 专用只读门（decisions/0084）。
+
+        接受 v2 `deck_session`（deck 域）或 v2 `deck_sso`（应用域，父域 Cookie）；
+        v1 旧会话不再为下载开门。返回 204/401，不写数据、不签发 Cookie。
+        """
+        if users.dl_auth_from_request(dict(request.cookies)) is None:
+            return Response(status_code=401, headers={"Cache-Control": "no-store"})
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/whoami")
     async def api_whoami(request: Request) -> Response:
         """给 nginx 的 auth_request 用：永远 200，用响应头 X-User 说"我是谁"。
@@ -2091,7 +2197,16 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         这样即使 deck 挂了，nginx 的 auth_request 读不到头，也只会退化成"要登录"，
         而不是把请求放行成匿名可写。
         """
-        user = _current_user(request)
+        user = users.whoami_from_request(dict(request.cookies))
+        if user is None:
+            # 保留现有 Bearer 本域回退（个人令牌/脚本调 whoami），不扩大权限。
+            header = request.headers.get("authorization", "")
+            scheme, _, value = header.partition(" ")
+            if scheme.lower() == "bearer":
+                try:
+                    user = users.token_user(value.strip())
+                except Exception:  # noqa: BLE001 - 令牌文件坏了也不该 500
+                    user = None
         name = (user or {}).get("name") or ""
         # 2026-11-03：除了 nginx 要的 X-User 头，**body 也要给一份 JSON**。
         # 听课/播客门户那侧的反查是 `json.loads(r.read())` 然后找 user/name 字段——
@@ -2101,11 +2216,41 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             {"ok": True, "user": name},
             headers={"X-User": _header_safe(name), "Cache-Control": "no-store"})
 
+        # 评审 H-1：只读凭据（父域 sso / v1）只能展示身份，不能换完整 CW 会话。
+        # 只有验签通过、受众为 session、代数和用户都对得上的 host-only v2 会话
+        # 才算可写身份；sso/v1 不刷新、不代登。
+        raw_session = request.cookies.get(COOKIE_NAME, "")
+        claims = users.read_session_claims(raw_session)
+        session_user = users.from_request(dict(request.cookies))
+        writable = bool(
+            session_user
+            and claims
+            and not claims.legacy
+            and claims.aud == "session"
+            and claims.uid == session_user.get("id")
+        )
+
+        # 只有有效 host-only v2 session 时才滑动刷新父域 sso；只带 sso 不续期。
+        if writable:
+            domain = _sso_cookie_domain(request)
+            if domain:
+                out.set_cookie(
+                    users.SSO_COOKIE,
+                    users.make_sso_session(claims.uid, claims.epoch, settings.sso_ttl),
+                    max_age=settings.sso_ttl,
+                    domain=domain,
+                    httponly=True,
+                    secure=_is_https(request.scope),
+                    samesite="lax",
+                    path="/",
+                )
+
         # 2026-11-05：顺带保证「浏览器里的 CW 会话属于当前用户」。
         # 为什么并在这里：nginx 一个 location 只能一个 auth_request，
         # 没法再加第二个子请求；所以让这个"我是谁"顺便把会话也修好。
         # 只在**不匹配**时才登录（避免每次请求都登一次 CW）。
-        if name:
+        # 评审 H-1：这段必须挂在 writable 上；只读 sso/v1 不能把身份升级成 CW 会话。
+        if writable and name:
             try:
                 from . import book_session
 
@@ -2113,7 +2258,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                 have = book_session._cw_session_of(raw)
                 cur = book_session._who_is(raw) if have else ""
                 if not (cur and cur.lower() == name.lower()):
-                    cred = vault.get_credential((user or {}).get("id") or "", "calibre") or {}
+                    cred = vault.get_credential((session_user or {}).get("id") or "", "calibre") or {}
                     uname = (cred.get("username") or "").strip()
                     upass = cred.get("password") or ""
                     if uname and upass:
@@ -2162,7 +2307,8 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         import httpx
         url = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/") + "/reader/api/home"
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=1.0)) as client:
+            async with make_client(settings, timeout=httpx.Timeout(2.0, connect=1.0),
+                                   follow_redirects=False) as client:
                 r = await client.get(url, headers={"cookie": "session=" + cw, "accept": "application/json"})
             ok = r.status_code == 200 and bool(r.json().get("authenticated"))
             out["steps"].append({"step": "reader 认这个会话", "ok": ok,
@@ -2403,6 +2549,10 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         """整本覆盖（前端发当前全集），重复执行结果一样。"""
         if not await _calibre_ok(request):
             return JSONResponse({"ok": False, "error": "need-calibre-login"}, status_code=401)
+        # Calibre-Web 的 `session` 也是 Cookie 凭据：非安全方法必须过同源校验，
+        # 不能只靠 SameSite（decisions/0084 G6）。Bearer 路径本来就不走这里。
+        if not netutil.origin_ok(request.scope):
+            return JSONResponse({"ok": False, "error": "csrf_rejected"}, status_code=403)
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
@@ -2925,7 +3075,8 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         }
         url = "%s/Users/%s/Items" % (st.emby_url.rstrip("/"), uid)
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=2.0)) as client:
+            async with make_client(settings, timeout=httpx.Timeout(8.0, connect=2.0),
+                                   follow_redirects=False) as client:
                 r = await client.get(url, params=params, headers={"X-Emby-Token": st.emby_key})
                 data = r.json() if r.status_code == 200 else {}
         except Exception as exc:  # noqa: BLE001
@@ -3119,6 +3270,9 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                         return
             await self.app(scope, receive, send)
 
+    # P0（decisions/0084）：请求体上限在内、CSRF 在外——跨源请求先 403，不读大 body。
+    app.add_middleware(BodyLimitMiddleware)
+    app.add_middleware(CsrfMiddleware)
     app.add_middleware(_MusicGate)
     app.add_middleware(_SecurityHeaders)
 

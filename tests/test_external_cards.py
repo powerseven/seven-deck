@@ -18,10 +18,10 @@ PUBLIC_HOST = "deck.tinyseven.cc"
 
 
 def _client() -> TestClient:
-    users.add_user("七七", "pass1234")
+    users.add_user("七七", "pass123456")
     client = TestClient(create_app(mcp_token=""))
     client.__enter__()
-    resp = client.post("/api/login", json={"name": "七七", "password": "pass1234"})
+    resp = client.post("/api/login", json={"name": "七七", "password": "pass123456"})
     assert resp.status_code == 200
     return client
 

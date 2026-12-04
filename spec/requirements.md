@@ -1,6 +1,10 @@
 # 当前需求 · Phase 2：只读 MCP 工具层
 
 > 状态：**进行中**。本文件只描述「现在要做什么」，不放历史。
+>
+> **当前优先级**：P0 安全边界整改（`spec/decisions/0084-security-boundaries.md`）优先于
+> 任何功能开发。整改包含 Cookie 拆分、ABS 代理鉴权、登录限流、TLS 默认校验、
+> CSRF 同源校验与公开面收敛；功能开发在 P0 人工验收通过后再继续。
 > Phase 1（每日简报 + 继续卡）已上线，公网可用：`https://deck.tinyseven.cc:7777/`。
 > 简报与继续卡的规则分别归 `decisions/0002`、`decisions/0003`。
 

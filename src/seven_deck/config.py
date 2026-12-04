@@ -45,7 +45,18 @@ class Settings:
         load_env()
         self.port = int(os.getenv("DECK_PORT", "9100"))
         self.cache_ttl = int(os.getenv("DECK_CACHE_TTL", "600"))
-        self.insecure = _flag("DECK_INSECURE", True)
+        # 默认**校验证书**。自签内网才显式 DECK_INSECURE=1，启动时会打 WARNING；
+        # 公网必须保持 0（decisions/0084，P0 安全边界整改）。
+        self.insecure = _flag("DECK_INSECURE", False)
+        # Cookie 拆分总开关：1 = deck_session host-only + deck_sso 父域只读；
+        # 0 = 回滚到旧的父域 deck_session（仍是 v2 token，写接口仍只认 aud=session）。
+        self.cookie_split = _flag("DECK_COOKIE_SPLIT", True)
+        # deck_sso 的寿命夹在 5–15 分钟，避免把只读凭据又做成 30 天。
+        self.sso_ttl = max(300, min(900, int(os.getenv("DECK_SSO_TTL", "900") or 900)))
+        # 下载目录的过期清理：<=0 表示停用（运维回滚口），默认 7 天。
+        _dl_raw = os.getenv("DECK_DL_TTL_DAYS", "").strip()
+        self.dl_ttl_days = int(_dl_raw) if _dl_raw else 7
+        self.dl_dir = os.getenv("DECK_DL_DIR", "").strip()
         # 本页自己的公网地址。除了拼绝对链接，还用来判断「这条请求是不是
         # 穿过 Lucky 的 TLS 进来的」（decisions/0056）——Lucky 不往上传达
         # 不到这一点的任何头。

@@ -127,6 +127,7 @@
 | 公网只下发对外放开的服务卡 | `spec/decisions/0071-*.md` |
 | 音乐页、歌单、收藏与最近播放、页面登录门、首页音乐卡 | `spec/decisions/0072-*.md` … `0078-*.md` |
 | 规范化整修（测试基线、DOM/转义、落点白名单、服务卡去重、遗留页、凭据占位符） | `spec/decisions/0083-*.md` |
+| P0 安全边界（Cookie 拆分、ABS 鉴权、登录限流、TLS 默认、CSRF、公开面） | `spec/decisions/0084-*.md` |
 | Emby Web 免登 / OIDC / 子路径识别 / 服务地址规则（2026-11-05 的 SSO 线，已顺延编号） | `spec/decisions/0079-*.md` … `0082-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |

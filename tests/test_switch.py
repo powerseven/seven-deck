@@ -19,11 +19,11 @@ def _login(client: TestClient, name: str, password: str) -> dict:
 
 
 def test_switch_between_saved_members():
-    a = users.add_user("七七", "pass1234", role="admin")
+    a = users.add_user("七七", "pass123456", role="admin")
     b = users.add_user("kiwi", "pass5678")
 
     client = _client()
-    _login(client, "七七", "pass1234")
+    _login(client, "七七", "pass123456")
     rows = client.get("/api/sessions").json()["sessions"]
     assert [(u["name"], u["active"]) for u in rows] == [("七七", True)]
 
@@ -45,9 +45,9 @@ def test_switch_between_saved_members():
 
 
 def test_switch_rejects_unknown_member():
-    users.add_user("七七", "pass1234", role="admin")
+    users.add_user("七七", "pass123456", role="admin")
     client = _client()
-    _login(client, "七七", "pass1234")
+    _login(client, "七七", "pass123456")
     r = client.post("/api/switch", json={"id": "u_nobody"})
     assert r.status_code == 404
     assert r.json()["error"] == "not_saved"
@@ -55,10 +55,10 @@ def test_switch_rejects_unknown_member():
 
 def test_logout_keeps_others_switchable():
     """退出当前 ≠ 把设备清空：其他人还在名单里，点一下就能切回去。"""
-    a = users.add_user("七七", "pass1234", role="admin")
+    a = users.add_user("七七", "pass123456", role="admin")
     users.add_user("kiwi", "pass5678")
     client = _client()
-    _login(client, "七七", "pass1234")
+    _login(client, "七七", "pass123456")
     _login(client, "kiwi", "pass5678")
 
     client.post("/api/logout")  # 退出 kiwi

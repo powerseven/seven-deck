@@ -21,8 +21,10 @@ from typing import Any
 
 import httpx
 
-from . import resumes
+from . import netutil, resumes
 from .adapters import qbittorrent
+from .adapters.base import make_client
+from .config import settings
 from .snapshot import get_snapshot
 
 log = logging.getLogger(__name__)
@@ -78,7 +80,7 @@ async def _abs_now(binding: dict[str, str] | None, limit: int = 4) -> list[dict[
     base = (getattr(st, "abs_public", "") or api).rstrip("/")
     headers = {"Authorization": f"Bearer {st.abs_key}"}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=1.5)) as client:
+        async with make_client(settings, timeout=httpx.Timeout(4.0, connect=1.5), follow_redirects=False) as client:
             r = await client.get(f"{api}/api/users/{uid}", headers=headers)
             if r.status_code != 200:
                 return []
@@ -145,12 +147,14 @@ async def _abs_now(binding: dict[str, str] | None, limit: int = 4) -> list[dict[
 
 async def _reading_now(cookie: str, limit: int = 2) -> list[dict[str, Any]]:
     """「看书」这条泳道。reader 认 Calibre-Web 的会话 cookie，所以把浏览器的 cookie
-    原样转过去（与 /api/reading 同一手法）。超时 1.2s，拿不到就空着。"""
+    转过去（与 /api/reading 同一手法）。评审 H-3：deck_* 是可写凭据，转发前剥离。
+    超时 1.2s，拿不到就空着。"""
+    cookie = netutil.strip_deck_cookies(cookie)
     if not cookie:
         return []
     base = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/")
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(1.2, connect=0.6)) as client:
+        async with make_client(settings, timeout=httpx.Timeout(1.2, connect=0.6), follow_redirects=False) as client:
             r = await client.get(base + "/reader/api/home",
                                  headers={"cookie": cookie, "accept": "application/json"})
         if r.status_code != 200:
@@ -192,7 +196,7 @@ async def library_items(lane: str, offset: int = 0, limit: int = 24) -> dict[str
     headers = {"Authorization": f"Bearer {st.abs_key}"}
     want = "podcast" if lane == "podcast" else "book"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=2.0)) as client:
+        async with make_client(settings, timeout=httpx.Timeout(8.0, connect=2.0), follow_redirects=False) as client:
             lr = await client.get(f"{api}/api/libraries", headers=headers)
             libs = [l for l in ((lr.json() or {}).get("libraries") or []) if l.get("mediaType") == want]
             rows: list[dict[str, Any]] = []
