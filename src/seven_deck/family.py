@@ -29,7 +29,7 @@ import httpx
 
 from . import users, vault
 from .adapters import abs as abs_adapter, emby as emby_adapter
-from .adapters.base import WriteError
+from .adapters.base import WriteError, make_client
 from .config import settings
 
 log = logging.getLogger(__name__)
@@ -72,7 +72,7 @@ async def _emby_create(admin_uid: str, username: str, password: str) -> dict[str
     token = await _emby_admin_token(admin_uid)
     base = settings.emby_url.rstrip("/")
     hdr = {"X-Emby-Token": token, "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0)) as c:
+    async with make_client(settings, timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as c:
         r = await c.post(f"{base}/Users/New", headers=hdr, json={"Name": username})
         if r.status_code not in (200, 201):
             raise WriteError(f"Emby 建号 HTTP {r.status_code}: {r.text[:140]}")
@@ -109,7 +109,7 @@ async def _emby_create(admin_uid: str, username: str, password: str) -> dict[str
 async def _emby_delete(remote_uid: str, admin_uid: str) -> None:
     token = await _emby_admin_token(admin_uid)
     base = settings.emby_url.rstrip("/")
-    async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as c:
+    async with make_client(settings, timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as c:
         r = await c.delete(f"{base}/Users/{remote_uid}", headers={"X-Emby-Token": token})
     if r.status_code not in (200, 204):
         raise WriteError(f"Emby 删号 HTTP {r.status_code}")
@@ -130,7 +130,7 @@ async def _abs_create(username: str, password: str) -> dict[str, Any]:
     hdr = {"Authorization": f"Bearer {settings.abs_key}", "Content-Type": "application/json"}
     body = {"username": username, "password": password, "type": "user",
             "permissions": dict(_ABS_PERMS), "libraries": []}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0)) as c:
+    async with make_client(settings, timeout=httpx.Timeout(20.0, connect=5.0), follow_redirects=False) as c:
         r = await c.post(f"{base}/api/users", headers=hdr, json=body)
         if r.status_code not in (200, 201):
             raise WriteError(f"ABS 建号 HTTP {r.status_code}: {r.text[:140]}")
@@ -161,7 +161,7 @@ async def _abs_create(username: str, password: str) -> dict[str, Any]:
 async def _abs_delete(remote_uid: str) -> None:
     base = settings.abs_url.rstrip("/")
     hdr = {"Authorization": f"Bearer {settings.abs_key}"}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=5.0)) as c:
+    async with make_client(settings, timeout=httpx.Timeout(15.0, connect=5.0), follow_redirects=False) as c:
         r = await c.delete(f"{base}/api/users/{remote_uid}", headers=hdr)
     if r.status_code not in (200, 204):
         raise WriteError(f"ABS 删号 HTTP {r.status_code}")
@@ -173,7 +173,7 @@ async def _reader_create(username: str, password: str, cw_session: str) -> dict[
     if not cw_session:
         raise WriteError("拿不到管理员的 Calibre-Web 会话，reader 建号需要它")
     base = _reader_base()
-    async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0),
+    async with make_client(settings, timeout=httpx.Timeout(20.0, connect=5.0),
                                 follow_redirects=False) as c:
         r = await c.post(f"{base}/reader/admin/user",
                          data={"username": username, "password": password, "role": "user"},
@@ -182,7 +182,7 @@ async def _reader_create(username: str, password: str, cw_session: str) -> dict[
         raise WriteError(f"reader 建号 HTTP {r.status_code}")
     # 回读确认（reader 建号是 insert or ignore，重名也返回 302——必须查一次）
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=3.0)) as c:
+        async with make_client(settings, timeout=httpx.Timeout(8.0, connect=3.0), follow_redirects=False) as c:
             home = await c.get(f"{base}/reader/api/home",
                                headers={"cookie": "session=" + cw_session,
                                         "accept": "application/json"})

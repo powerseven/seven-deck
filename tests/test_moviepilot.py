@@ -23,7 +23,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(vault, "_KEY_FILE", tmp_path / "vault.key")
     monkeypatch.setattr(vault.settings, "mp_user", "", raising=False)
     monkeypatch.setattr(vault.settings, "mp_pass", "", raising=False)
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     yield
 
 
@@ -41,7 +41,7 @@ def client(monkeypatch):
     monkeypatch.setattr(vault.settings, "mp_public", "https://mp.tinyseven.cc:7777", raising=False)
     c = TestClient(create_app(mcp_token=""))
     with c:
-        c.post("/api/login", json={"name": "kiwi", "password": "pass1234"})
+        c.post("/api/login", json={"name": "kiwi", "password": "pass123456"})
         yield c
 
 

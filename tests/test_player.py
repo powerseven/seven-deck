@@ -282,9 +282,9 @@ def test_player_route_body_carries_no_upstream_key(monkeypatch):
         }
 
     monkeypatch.setattr(player.abs_audio, "audio_item", fake)
-    users.add_user("七七", "pass1234", role="admin")
+    users.add_user("七七", "pass123456", role="admin")
     c = TestClient(create_app(mcp_token=""))
-    assert c.post("/api/login", json={"name": "七七", "password": "pass1234"}).status_code == 200
+    assert c.post("/api/login", json={"name": "七七", "password": "pass123456"}).status_code == 200
 
     r = c.get("/api/player/abs/i-abc")
     assert r.status_code == 200
@@ -612,12 +612,9 @@ def test_player_history_and_lyrics_routes_gate():
     from fastapi.testclient import TestClient
 
     from seven_deck.main import create_app
-    from seven_deck import plays as pl
 
     import tempfile
     monkeydir = tempfile.mkdtemp()
-
-    import seven_deck.config as cfg
 
     old = os.environ.get("DECK_DATA_DIR")
     os.environ["DECK_DATA_DIR"] = monkeydir
@@ -694,7 +691,6 @@ def test_resume_and_position_routes_gate():
 def test_inprogress_merges_and_dedupes(monkeypatch, tmp_path):
     from seven_deck import inprogress as ip
     from seven_deck import resumes as rs
-    from seven_deck import inprogress as _
 
     monkeypatch.setattr(rs, "data_dir", lambda: tmp_path)
 

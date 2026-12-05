@@ -15,17 +15,34 @@ tab 用的就是 `lens` 字段。每条泳道独立取数、独立失败：
 from __future__ import annotations
 
 import asyncio
+import copy
+import hashlib
 import logging
 import os
+import time
 from typing import Any
 
 import httpx
 
-from . import resumes
+from . import netutil, resumes
 from .adapters import qbittorrent
-from .snapshot import get_snapshot
+from .adapters.base import make_client
+from .config import settings
+from .snapshot import binding_key, get_snapshot
 
 log = logging.getLogger(__name__)
+
+#: 「正在进行」的短缓存窗口（decisions/0086）。10～15 秒是用户定的区间：
+#: 足够让一次刷新里的 /api/deck 与重复 reload 共用同一份上游采集，
+#: 又短到播放器暂停/写回后的 12 秒内一定能看到新状态（写路径另有 invalidate）。
+NOW_CACHE_TTL_SECONDS = 12.0
+
+#: 测试注入 fake clock 用；生产就是 monotonic。不要 patch 全局 time。
+_now_clock = time.monotonic
+
+#: key = binding 指纹 + uid + is_admin + cookie 哈希 + limit。
+#: cookie 只以 sha256 进 key，原值不落日志、不进错误信息。
+_now_cache: dict[str, dict[str, Any]] = {}
 
 _KIND_TAG = {"video": "影视", "audio": "有声书", "book": "电子书"}
 
@@ -78,7 +95,7 @@ async def _abs_now(binding: dict[str, str] | None, limit: int = 4) -> list[dict[
     base = (getattr(st, "abs_public", "") or api).rstrip("/")
     headers = {"Authorization": f"Bearer {st.abs_key}"}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(4.0, connect=1.5)) as client:
+        async with make_client(settings, timeout=httpx.Timeout(4.0, connect=1.5), follow_redirects=False) as client:
             r = await client.get(f"{api}/api/users/{uid}", headers=headers)
             if r.status_code != 200:
                 return []
@@ -145,12 +162,14 @@ async def _abs_now(binding: dict[str, str] | None, limit: int = 4) -> list[dict[
 
 async def _reading_now(cookie: str, limit: int = 2) -> list[dict[str, Any]]:
     """「看书」这条泳道。reader 认 Calibre-Web 的会话 cookie，所以把浏览器的 cookie
-    原样转过去（与 /api/reading 同一手法）。超时 1.2s，拿不到就空着。"""
+    转过去（与 /api/reading 同一手法）。评审 H-3：deck_* 是可写凭据，转发前剥离。
+    超时 1.2s，拿不到就空着。"""
+    cookie = netutil.strip_deck_cookies(cookie)
     if not cookie:
         return []
     base = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/")
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(1.2, connect=0.6)) as client:
+        async with make_client(settings, timeout=httpx.Timeout(1.2, connect=0.6), follow_redirects=False) as client:
             r = await client.get(base + "/reader/api/home",
                                  headers={"cookie": cookie, "accept": "application/json"})
         if r.status_code != 200:
@@ -192,7 +211,7 @@ async def library_items(lane: str, offset: int = 0, limit: int = 24) -> dict[str
     headers = {"Authorization": f"Bearer {st.abs_key}"}
     want = "podcast" if lane == "podcast" else "book"
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=2.0)) as client:
+        async with make_client(settings, timeout=httpx.Timeout(8.0, connect=2.0), follow_redirects=False) as client:
             lr = await client.get(f"{api}/api/libraries", headers=headers)
             libs = [l for l in ((lr.json() or {}).get("libraries") or []) if l.get("mediaType") == want]
             rows: list[dict[str, Any]] = []
@@ -399,3 +418,131 @@ async def now_items(
         taken[lane] = taken.get(lane, 0) + 1
         final.append(x)
     return final[:max(1, limit)]
+
+
+def _now_cache_key(
+    binding: dict[str, str] | None,
+    uid: str,
+    is_admin: bool,
+    cookie: str,
+    limit: int,
+) -> str:
+    cookie_hash = hashlib.sha256(cookie.encode("utf-8")).hexdigest() if cookie else ""
+    return "|".join(
+        (binding_key(binding), str(uid or ""), "1" if is_admin else "0", cookie_hash, str(int(limit)))
+    )
+
+
+async def _refresh_now_cache(key: str, entry: dict[str, Any], **kwargs: Any) -> None:
+    """后台重算一份 stale 的缓存；失败保留旧值，只记 warning。"""
+    try:
+        rows = await now_items(**kwargs)
+        entry["items"] = rows
+    except Exception as exc:  # noqa: BLE001 - 上游失败不能把请求打 500
+        log.warning("正在进行的：后台刷新失败，继续用上一次结果（%s）：%s", type(exc).__name__, exc)
+    finally:
+        entry["at"] = _now_clock()
+        entry["refreshing"] = False
+        entry["task"] = None
+
+
+def _spawn_refresh(key: str, entry: dict[str, Any], **kwargs: Any) -> None:
+    # pending>0 表示已经有 miss/force 的同步采集在排队或执行；此时再起后台任务
+    # 会重复打上游，还可能和 force 的结果互相覆盖。
+    if entry.get("refreshing") or entry.get("pending"):
+        return
+    entry["refreshing"] = True
+    try:
+        entry["task"] = asyncio.create_task(_refresh_now_cache(key, entry, **kwargs))
+    except RuntimeError:  # 没有运行中的 loop（理论上不会走到）——退回同步语义
+        entry["refreshing"] = False
+        entry["task"] = None
+
+
+async def now_items_cached(
+    binding: dict[str, str] | None = None,
+    limit: int = 12,
+    cookie: str = "",
+    uid: str = "",
+    is_admin: bool = True,
+    force: bool = False,
+) -> list[dict[str, Any]]:
+    """`now_items()` 的 12 秒 stale-while-revalidate 包装。
+
+    - fresh：直接返回副本，不碰 ABS / 阅读器 / qBittorrent；
+    - stale：立刻返回旧副本，同时 single-flight 后台刷新；
+    - miss：同步采集（并发 miss 用 per-key lock 合并）；
+    - force：绕过 fresh/stale，同步重算。
+    """
+    key = _now_cache_key(binding, uid, is_admin, cookie, limit)
+    kwargs = {
+        "binding": binding,
+        "limit": limit,
+        "cookie": cookie,
+        "uid": uid,
+        "is_admin": is_admin,
+    }
+    entry = _now_cache.get(key)
+    now = _now_clock()
+
+    # `at is None` = 从未成功采集（包括 miss 正在采集）。这种 entry 不能走
+    # stale 分支，否则第二个并发请求会拿到空列表并再起一个上游采集。
+    if entry is not None and not force and entry.get("at") is not None:
+        age = now - entry["at"]
+        if age < NOW_CACHE_TTL_SECONDS:
+            return copy.deepcopy(entry["items"])
+        # stale：先给用户旧值，再在后台刷新；同一 key 只跑一个刷新任务。
+        _spawn_refresh(key, entry, **kwargs)
+        return copy.deepcopy(entry["items"])
+
+    if entry is None:
+        entry = {
+            "items": [],
+            "at": None,
+            "lock": asyncio.Lock(),
+            "refreshing": False,
+            "task": None,
+            "pending": 0,
+            "uid": str(uid or ""),
+        }
+        _now_cache[key] = entry
+
+    # 在拿锁之前就登记 pending：这样并发 miss 会排队等同一次采集，
+    # 同时把 stale 的 _spawn_refresh 挡在外面，避免 force 与后台刷新互相覆盖。
+    entry["pending"] = int(entry.get("pending") or 0) + 1
+    try:
+        async with entry["lock"]:
+            # 等后台刷新落地，避免 force 与 stale 刷新互相覆盖。
+            task = entry.get("task")
+            if task is not None:
+                try:
+                    await task
+                except Exception:  # noqa: BLE001 - 后台任务自己已记日志
+                    pass
+            if (
+                not force
+                and entry.get("at") is not None
+                and _now_clock() - entry["at"] < NOW_CACHE_TTL_SECONDS
+            ):
+                return copy.deepcopy(entry["items"])
+            rows = await now_items(**kwargs)
+            entry["items"] = rows
+            entry["at"] = _now_clock()
+            return copy.deepcopy(rows)
+    finally:
+        entry["pending"] = max(0, int(entry.get("pending") or 0) - 1)
+
+
+def invalidate_now(uid: str | None = None) -> None:
+    """写路径之后让 now 缓存立刻失效；uid=None 清全部。"""
+    if uid is None:
+        _now_cache.clear()
+        return
+    target = str(uid)
+    for key in [k for k, v in _now_cache.items() if v.get("uid") == target]:
+        _now_cache.pop(key, None)
+
+
+def reset_now_cache() -> None:
+    """测试用：清空缓存与计时器，不改变生产语义。"""
+    _now_cache.clear()

@@ -39,10 +39,10 @@ async def fake_abs_auth(st, username, password):
 def client(monkeypatch):
     monkeypatch.setattr(emby_mod, "authenticate", fake_emby_auth)
     monkeypatch.setattr(abs_mod, "authenticate", fake_abs_auth)
-    users.add_user("kiwi", "pass1234")  # 第一个账号 = 管理员
+    users.add_user("kiwi", "pass123456")  # 第一个账号 = 管理员
     c = TestClient(create_app(mcp_token=""))
     with c:
-        c.post("/api/login", json={"name": "kiwi", "password": "pass1234"})
+        c.post("/api/login", json={"name": "kiwi", "password": "pass123456"})
         yield c
 
 
@@ -69,7 +69,7 @@ def test_me_binding_wrong_password_is_401_and_does_not_store(client):
 
 def test_admin_can_bind_on_behalf_of_a_member(client):
     """管理员「帮他绑」走的是另一条接口，以前同样少传 token。"""
-    member = users.add_user("lily", "pass1234")
+    member = users.add_user("lily", "pass123456")
     r = client.post(
         f"/api/admin/users/{member['id']}/bindings/emby",
         json={"username": "lily", "password": "pw"},

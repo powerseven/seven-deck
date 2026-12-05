@@ -22,6 +22,7 @@ from urllib.parse import quote
 import httpx
 
 from ..config import settings
+from .base import make_client
 
 #: 给 bot 的展示偏好（decisions/0023）。实测网关会把客户端 system 消息一起算进去：
 #: 不加时 bot 习惯写散文，加了之后「多个数据项」会自己用表格。不能编数据凑格式。
@@ -109,7 +110,7 @@ async def chat_stream(agent: str, text: str, session_key: str) -> AsyncIterator[
         "X-Hermes-Session-Key": session_key,
         "Accept": "text/event-stream",
     }
-    async with httpx.AsyncClient(timeout=_TIMEOUT, verify=False) as client:
+    async with make_client(settings, timeout=_TIMEOUT, follow_redirects=False) as client:
         async with client.stream("POST", url, json=payload, headers=headers) as resp:
             if resp.status_code == 401:
                 raise AgentError("网关不认这把钥匙（HERMES_API_KEY）")

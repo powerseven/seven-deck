@@ -28,7 +28,6 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
-from .config import settings
 from .repository import activity as act_repo
 
 #: 兼容旧测试 monkeypatch；真实存储在 SQLite。
@@ -166,7 +165,6 @@ async def _fetch_meta(url: str) -> dict[str, str]:
     async with httpx.AsyncClient(
         timeout=httpx.Timeout(TIMEOUT, connect=3.5),
         follow_redirects=False,
-        verify=settings.verify_tls,
         headers={
             # 有些站（热榜类）会挡掉一看就是脚本的 UA；用个常规的
             "User-Agent": (

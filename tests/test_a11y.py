@@ -18,7 +18,10 @@ import re
 from html.parser import HTMLParser
 from pathlib import Path
 
-PAGE = Path(__file__).resolve().parent.parent / "web" / "index.html"
+WEB = Path(__file__).resolve().parent.parent / "web"
+PAGE = WEB / "index.html"
+JS = WEB / "js"
+CSS = WEB / "css" / "index.css"
 
 #: 有名字（或已显式豁免）的控件数下限，防「一个都没扫到」也绿。
 #: 现状 = 15 个静态（含 1 个 hidden 豁免、1 个隐式 label）+ 3 个模板
@@ -74,6 +77,14 @@ def _page() -> str:
     return PAGE.read_text(encoding="utf-8")
 
 
+def _js_sources() -> str:
+    return "\n".join(f.read_text(encoding="utf-8") for f in sorted(JS.glob("*.js")))
+
+
+def _css() -> str:
+    return CSS.read_text(encoding="utf-8")
+
+
 def _static_controls() -> list[dict]:
     p = _Controls()
     p.feed(_page())
@@ -123,7 +134,7 @@ def test_control_count_is_high_enough_to_be_meaningful():
     """
     static = _static_controls()
     named_static = [r for r in static if not _needs_name(r) or r["aria"]]
-    templates = _template_controls(_page())
+    templates = _template_controls(_js_sources())
     assert len(named_static) + len(templates) >= MIN_NAMED_CONTROLS, (
         f"只扫到 {len(named_static)} 静态 + {len(templates)} 模板个有名字的控件，"
         f"低于 {MIN_NAMED_CONTROLS}——校验器本身可能失效了"
@@ -132,7 +143,7 @@ def test_control_count_is_high_enough_to_be_meaningful():
 
 def test_dynamic_controls_carry_their_name_at_the_generation_site():
     """动态控件必须在**生成点**带 aria-label，不能指望运行时再补。"""
-    html = _page()
+    html = _js_sources()
     for cid in ("b-emby-${esc(u.id)}", "b-abs-${esc(u.id)}", "p-${esc(u.id)}"):
         idx = html.find(f'id="{cid}"')
         assert idx != -1, f"找不到动态控件 {cid}"
@@ -150,7 +161,7 @@ def test_hidden_and_implicitly_labelled_controls_are_exempt():
 
 
 def test_focus_visible_exists_and_covers_interactive_elements():
-    html = _page()
+    html = _css()
     assert html.count("focus-visible") >= 1
     m = re.search(r"[^{}]*:focus-visible[^{}]*\{", html)
     assert m, "找不到 :focus-visible 规则"
@@ -161,11 +172,12 @@ def test_focus_visible_exists_and_covers_interactive_elements():
 
 def test_no_rule_that_swallows_the_focus_ring():
     """`outline:none` / `outline:0` 会把 :focus-visible 盖掉——加了等于没加。"""
-    html = _page()
-    assert "outline:none" not in html, "还有 outline:none：键盘焦点仍然不可见（假绿）"
-    assert "outline: none" not in html
-    assert re.search(r"outline\s*:\s*0(?![.\d])", html) is None, "别用 outline:0 绕过"
+    css = _css()
+    sources = _page() + "\n" + _js_sources()
+    assert "outline:none" not in css, "还有 outline:none：键盘焦点仍然不可见（假绿）"
+    assert "outline: none" not in css
+    assert re.search(r"outline\s*:\s*0(?![.\d])", css) is None, "别用 outline:0 绕过"
     # 行内样式里也不许再出现 outline 声明（它们权重最高，会盖掉样式表）
-    inline = re.findall(r'style="([^"]*)"', html)
+    inline = re.findall(r'style="([^"]*)"', sources)
     bad = [s for s in inline if re.search(r"outline\s*:", s)]
     assert not bad, f"行内样式里还有 outline 声明：{bad[:3]}"

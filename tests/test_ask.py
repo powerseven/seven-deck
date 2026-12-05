@@ -330,7 +330,6 @@ def test_llm_write_tool_only_previews(monkeypatch):
 # ── 任务链（decisions/0027）─────────────────────────────────────────
 
 def test_chain_confirm_runs_steps_in_order(monkeypatch):
-    from seven_deck.writes import WriteError
 
     calls: list[tuple] = []
 
@@ -400,7 +399,6 @@ def test_chain_stops_at_failure_and_reports_partial(monkeypatch):
 
 def test_llm_multiple_writes_merge_into_one_confirm(monkeypatch):
     """模型一轮点出两个写工具 → 页面只出现一个 pending，确认后一起执行。"""
-    from seven_deck.writes import WriteError
 
     from seven_deck import mcp_tools
 
