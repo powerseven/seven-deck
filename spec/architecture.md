@@ -17,7 +17,11 @@
 
 | 层 | 路径 | 职责 | 相关 ADR |
 |---|---|---|---|
-| 入口 | `src/seven_deck/main.py`、`__main__.py` | FastAPI app、API 路由、静态挂载、中间件、lifespan | 0001、0013、0055、0056 |
+| 装配 | `src/seven_deck/main.py`、`__main__.py` | 只做 `create_app()` + lifespan、router 装配、静态挂载、中间件顺序 | 0001、0085、0087 |
+| HTTP | `api/*.py` | 8 个业务 router、`deps`、`contracts`、`middleware`、`mcp`；每个 router 可独立挂载 | 0085、0087 |
+| 契约 | `schemas/*.py` | Pydantic `RequestModel` / 具名 `ResponseModel` / 错误信封 | 0087 |
+| 服务 | `services/*.py` | 账号、SSO、首页规则、维护循环；向下调用旧业务模块/repository/adapters | 0087 |
+| 基础 | `core/*.py` | config、security、errors、logging、db re-export（不含 SQL 实现） | 0085、0087 |
 | 配置与模型 | `config.py`、`models.py` | 环境 / URL 分离、内部数据模型 | 0001、0003、0005 |
 | 简报与快照 | `brief.py`、`snapshot.py`、`probe.py`、`inprogress.py` | 规则简报、TTL 快照、健康探测、进行中 | 0002、0003、0045、0052 |
 | MCP / 问答 | `mcp_http.py`、`mcp_server.py`、`mcp_tools.py`、`ask.py`、`llm.py`、`family.py`、`chatlog.py` | MCP HTTP/stdio、工具层、意图路由、LLM 兜底、对话记忆 | 0006、0007、0009、0010、0020–0024、0033、0034、0036、0037 |
@@ -27,28 +31,16 @@
 | 播放器 / 音乐 | `player.py`、`plays.py`、`resumes.py`、`music_playlists.py`、`favorites.py`、`library.py`、`search.py` | 页内播放、歌词、队列、续播、歌单、搜索 | 0020、0021、0039–0044、0050、0072–0078 |
 | 前端 | `web/` | 原生 HTML/CSS/JS、PWA、静态页 | 0022、0025、0045、0055、0057–0062、0071 |
 | 部署辅助 | `infra/`、`compose.yaml`、`services.yaml` | nginx、容器、服务清单 | 0004、0013、0014、0016、0019、0082 |
-| 测试 | `tests/` | 359 条 pytest，`conftest.py` 隔离外部服务 | 0083、0084 |
+| 测试 | `tests/` | 591 条 pytest（基线 534 + 分层/契约安全网），`conftest.py` 隔离外部服务 | 0083、0084、0087 |
 
 ## 3. 数据与状态
 
 | 文件 / 目录 | 写入者 | 读取者 | 说明 | 相关 ADR |
 |---|---|---|---|---|
-| `.data/users.json` | `users.py` | `users.py` | 家庭账号；不进 git | 0011 |
-| `.data/session.key` | `users.py` | `users.py` | 会话签名密钥；不进 git | 0011、0031 |
-| `.data/tokens.json` | `users.py` | `users.py` | 个人令牌；不进 git | 0030 |
-| `.data/vault.json` / `.data/vault.key` | `vault.py` | `vault.py`、`handoff.py` | 应用凭据密文与密钥；不进 git | 0012、0017 |
-| `.data/writes.log` | `audit.py` | `audit.py`、`mcp_tools.py` | 写操作审计，一行一条 JSON | 0008 |
-| `.data/plays.log` | `plays.py` | `plays.py` | 播放历史，最近 200 条 | 0043 |
-| `.data/resume.json` | `resumes.py` | `resumes.py` | deck 自己的续播账 | 0044 |
-| `.data/annotations.json` | `annotations.py` | `annotations.py` | 划线与批注 | 0070 |
-| `.data/bookmarks.json` | `bookmarks.py` | `bookmarks.py` | 外网收藏 | 0015 |
-| `.data/favorites.json` | `favorites.py` | `favorites.py` | 音乐收藏与最近播放 | 0074 |
-| `.data/chat.json` | `chatlog.py` | `chatlog.py` | 对话短记忆 | 0033 |
-| `.data/summaries.json` | `summaries.py` | `summaries.py` | 收藏摘要缓存 | 0015 |
-| `.data/notifications.json` / `watch_state.json` / `notify_read.json` | `watcher.py` | `watcher.py` | 通知、巡检状态、已读 | 0026 |
-| `.data/reminders.json` | `reminders.py` | `reminders.py` | 提醒 | 0029 |
-| `.data/publish_tokens.json` | `publish_tokens.py` | `publish_tokens.py` | 发布专用令牌 | 0049 |
+| `.data/deck.db`（SQLite WAL） | `db.py`、`repository/*` | 同左 | 账号、令牌哈希、收藏、批注、播放流水、审计等状态数据；迁移在 `migrations/` | 0084-sqlite |
+| `.data/.backup/` | `backup.py` | `db_cli.py` | 每日状态库备份，保留 14 份 | 0084-sqlite |
 | `.data/pages/<slug>/` | `pages.py` | `pages.py`、静态发布 | 发布页 HTML 与元数据 | 0048 |
+| `.data/vault.json` / `.data/vault.key` | `vault.py` | `vault.py`、`handoff.py` | 应用凭据密文与密钥；不进 git | 0012、0017 |
 | `.data/`（整体） | 多个模块 | 多个模块 | 受 `DECK_DATA_DIR` 覆盖；`.gitignore` 排除 | 0011、0044 |
 
 > **简报快照不落盘**：`snapshot.py` 当前用进程内 `_state` 缓存（TTL 为 `settings.cache_ttl`），全仓没有 `.data/brief.json` 的读写代码。
@@ -64,7 +56,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084、0085、0086 = **85 条**，每条只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084、0085、0086、0087 = **86 条**，每条只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -200,6 +192,7 @@
 |---|---|---|---|
 | [0083](decisions/0083-normalization-cleanup.md) | 规范化整修：把「明显破的」修掉，并把测试基线拉回绿 | 已实施 | 修 24 个失败与九项不合规，测试基线回到绿；不改历史决策。 |
 | [0084](decisions/0084-ci-quality-gates.md) | CI 质量门禁：pytest + ruff + 覆盖率记录 | 已采纳 | GitHub Actions 跑 pytest + ruff，覆盖率只记录；main 要求 PR 且 test/lint 必绿。 |
+| [0087](decisions/0087-api-layering.md) | API 分层：routers / services / Pydantic 契约 / 统一错误信封 | 实施中（待人工验收） | main.py 只装配；api→services→repository/adapters→core；写请求模型、具名响应模型、统一错误信封与 OpenAPI 登录门。 |
 
 ## 6. 维护规则
 

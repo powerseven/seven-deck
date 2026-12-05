@@ -7,6 +7,9 @@
 > CSRF 同源校验与公开面收敛；功能开发在 P0 人工验收通过后再继续。
 > Phase 1（每日简报 + 继续卡）已上线，公网可用：`https://deck.tinyseven.cc:7777/`。
 > 简报与继续卡的规则分别归 `decisions/0002`、`decisions/0003`。
+>
+> **当前 P1 架构工作项**：`create_app()` 拆分、routers/services、Pydantic 契约与统一错误信封，
+> 见 `spec/decisions/0087-api-layering.md`；验收以 `main.py < 200`、路由冒烟与 591 条全量测试为准。
 
 ## 问题
 
