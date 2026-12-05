@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""前端工程化护栏（decisions/0084）：行数、无内联脚本/事件、无裸 fetch、相对 import。"""
+"""前端工程化护栏（decisions/0086）：行数、无内联脚本/事件、无裸 fetch、相对 import。"""
 from __future__ import annotations
 
 import re

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""首屏 bootstrap（decisions/0084）：Node 跑 boot.init()，只允许一次 /api/deck。"""
+"""首屏 bootstrap（decisions/0086）：Node 跑 boot.init()，只允许一次 /api/deck。"""
 from __future__ import annotations
 
 import json

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from seven_deck import users, vault
+from seven_deck import annotations, bookmarks, summaries, users, vault
 
 
 @pytest.fixture(autouse=True)
@@ -19,6 +19,54 @@ def isolated_users(tmp_path, monkeypatch):
     monkeypatch.setattr(users, "_TOKENS_FILE", tmp_path / "tokens.json")
     monkeypatch.setattr(vault, "_VAULT_FILE", tmp_path / "vault.json")
     monkeypatch.setattr(vault, "_KEY_FILE", tmp_path / "vault.key")
+    # 这几个模块在 import 时就把 data_dir() 固化成了模块级路径；不 patch 会写仓库 .data。
+    monkeypatch.setattr(bookmarks, "_FILE", tmp_path / "bookmarks.json")
+    monkeypatch.setattr(annotations, "_FILE", tmp_path / "annotations.json")
+    monkeypatch.setattr(summaries, "_FILE", tmp_path / "summaries.json")
+    yield
+
+
+@pytest.fixture(autouse=True)
+def default_csrf_origin(monkeypatch):
+    """P0（decisions/0085）：Cookie + 非安全方法缺 Origin 时 fail-closed。
+
+    现有用例大量是「已登录 client 直接 POST」。给 TestClient 统一带上同源
+    Origin，等价于浏览器行为；要测缺失头的用例显式删掉这个默认头。
+    不把生产逻辑改成「测试 Host 放行」。
+    """
+    from fastapi.testclient import TestClient
+
+    original = TestClient.__init__
+
+    def _init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        if "origin" not in self.headers:
+            self.headers["origin"] = "http://testserver"
+
+    monkeypatch.setattr(TestClient, "__init__", _init)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def reset_login_limiter():
+    """登录限流是进程内单例；每个测试清空，避免用例之间串桶。"""
+    from seven_deck.login_limit import limiter
+
+    limiter.clear()
+    yield
+    limiter.clear()
+
+
+@pytest.fixture(autouse=True)
+def secure_defaults(monkeypatch):
+    """测试默认口径：校验证书、Cookie 拆分开启、清理目录不指向仓库。"""
+    from seven_deck.config import settings
+
+    monkeypatch.setattr(settings, "insecure", False)
+    monkeypatch.setattr(settings, "cookie_split", True)
+    monkeypatch.setattr(settings, "sso_ttl", 900)
+    monkeypatch.setattr(settings, "dl_ttl_days", 7)
+    monkeypatch.setattr(settings, "dl_dir", "")
     yield
 
 

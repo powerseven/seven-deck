@@ -1,4 +1,4 @@
-# 0084 · 首页拆原生 ES modules，首屏合并为一次 bootstrap
+# 0086 · 首页拆原生 ES modules，首屏合并为一次 bootstrap
 
 日期：2026-12-05 状态：已实施
 前置：[0054](0054-token-panel-id-collision.md)（DOM 不变量）、[0055](0055-security-headers.md)（CSP/转义）、

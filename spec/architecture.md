@@ -64,7 +64,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084 = **83 条**，每条只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084、0085、0086 = **85 条**，每条只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -116,7 +116,7 @@
 | [0049](decisions/0049-publish-tokens.md) | 发布专用令牌：给外部 AI 一把只能传页面的钥匙 | 已实施 | pub_ 前缀的发布专用令牌，只认上传接口。 |
 | [0052](decisions/0052-inprogress-download-cards.md) | 「正在进行的」第三份账一直是死的：导入写错 + 异常被静默吞掉 | 已实施 | 修 from .config 为 from ..config，并让异常降级出声，恢复“正在进行的”第三份账。 |
 
-### E SSO、多用户与认证（15 条）
+### E SSO、多用户与认证（16 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
@@ -135,6 +135,7 @@
 | [0077](decisions/0077-music-per-emby-user.md) | 音乐页按 deck 登录人取 Emby 账号的视角 | 已实施 | 音乐浏览接口加 user_id，按 deck 登录人取对应 Emby 账号视角。 |
 | [0079](decisions/0079-emby-web-sso-not-pursued.md) | Emby Web 免登：查到底，决定不做 | 结论性放弃 | 查到底后结论性放弃 Emby Web 免登，保留首次输本人密码的兜底。 |
 | [0080](decisions/0080-oidc-sso-not-adopted.md) | Emby 免登走 OIDC（Authelia + bridge）：试过，不采用 | 已放弃并完全清理 | Authelia + bridge 方案试过不采用，容器/规则/nginx 中转全部撤除。 |
+| [0085](decisions/0085-security-boundaries.md) | P0 安全边界整改：Cookie 拆分、ABS 鉴权、登录限流、TLS 默认与公开面收敛 | 已实施（待人工验收） | deck_session 改 host-only，ABS 代理要登录，登录限流，DECK_INSECURE 默认关，/dl/ 与 OpenAPI 收敛。 |
 
 ### F 收藏、阅读与批注（9 条）
 
@@ -167,7 +168,7 @@
 | [0076](decisions/0076-homepage-music-card.md) | 首页加「音乐」卡片 | 已实施 | services.yaml 新增 music 卡片，指向 /music。 |
 | [0078](decisions/0078-karaoke-lyrics.md) | 全屏歌词「神火模式」+ 修歌词读不到 | 已实施 | 前端改用后端 r.lines 渲染全屏歌词，修歌词读不到。 |
 
-### H 前端、PWA、版式与安全出口（13 条）
+### H 前端、PWA、版式与安全出口（14 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
@@ -184,6 +185,7 @@
 | [0071](decisions/0071-public-only-external-cards.md) | 公网入口只下发对外放开的服务卡片 | 已上线 | services.yaml 用 external: true 标记对外应用，公网入口只下发这些卡片。 |
 | [0081](decisions/0081-subpath-app-host-matching.md) | 子路径应用被父应用吞掉：appOf 的域名匹配坑 | 已修 | appOf() 改为按完整主机名匹配，避免子路径应用被父应用吞掉。 |
 | [0082](decisions/0082-service-address-policy.md) | 服务地址规则：内容走公网，管理走 Tailscale | 已生效 | 内容类走公网地址，管理类走 Tailscale 地址，services.yaml 统一。 |
+| [0086](decisions/0086-frontend-es-modules.md) | 首页拆原生 ES modules，首屏合并为一次 bootstrap | 已实施 | index.html 拆出 web/js 模块，内联 onclick 改事件委托，首屏只打一次 /api/deck。 |
 
 ### I 通知与提醒（2 条）
 

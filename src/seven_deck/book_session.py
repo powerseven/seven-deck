@@ -11,12 +11,29 @@
   4) 本人没绑 calibre → 返回 403 + 明确文案
 """
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
+
+import httpx
+
+from . import netutil
+from .config import settings
 
 CW_BASE = "http://192.168.31.231:8083"
 TIMEOUT = 8
+
+
+def _http_client() -> httpx.Client:
+    """CW 客户端统一走 `settings.verify_tls`（评审 M-1）。
+
+    以前这里硬编码关闭证书校验；现在是否放宽只由 `DECK_INSECURE` 决定，
+    默认校验证书，自签场景显式开启。
+    """
+    return httpx.Client(
+        verify=settings.verify_tls,
+        timeout=TIMEOUT,
+        follow_redirects=False,
+        trust_env=False,
+    )
 
 
 def _cw_session_of(cookie_header: str) -> str:
@@ -27,12 +44,17 @@ def _cw_session_of(cookie_header: str) -> str:
 
 def _who_is(cookie_header: str) -> str:
     """拿浏览器那条 session 去问 CW「你是谁」。返回用户名，失败返回空串。"""
+    # 评审 H-3：CW 只该看到它自己的会话，deck_* 不能跟着转发。
+    cookie_header = netutil.strip_deck_cookies(cookie_header)
     if not cookie_header:
         return ""
     try:
-        rq = urllib.request.Request(CW_BASE + "/", headers={"Cookie": cookie_header, "User-Agent": "deck-verify"})
-        with urllib.request.urlopen(rq, timeout=TIMEOUT) as r:
-            html = r.read().decode("utf-8", "replace")
+        with _http_client() as client:
+            r = client.get(
+                CW_BASE + "/",
+                headers={"Cookie": cookie_header, "User-Agent": "deck-verify"},
+            )
+            html = r.text
     except Exception:  # noqa: BLE001
         return ""
     # CW 的用户区一般是 <a ... id="navbar-user">用户名</a> 或 <span>用户名</span>
@@ -58,55 +80,38 @@ def _cw_login(username: str, password: str) -> str:
 
     2026-11-05：照抄 reader（seven-reader/app/server.py:cw_auth）验证过的做法——
     CW 的会话 cookie 带 Domain=tinyseven.cc，而服务端拿内网 IP 访问，
-    Python 默认 CookieJar 会因「域 ≠ IP」丢掉它 → CSRF 校验失败 → POST 恒 400。
-    解法：自定义宽松 CookiePolicy + body 带 submit="" + next=""。
+    直接复用浏览器 CookieJar 会因「域 ≠ IP」丢掉它 → CSRF 校验失败 → POST 恒 400。
+    解法：手动把登录页的 Set-Cookie 带回 POST，body 带 submit="" + next=""。
+
+    评审 M-1：TLS 校验统一由 `settings.verify_tls` 决定，不再硬编码关闭。
     """
-    import http.cookiejar as _cj
-    import ssl as _ssl
-
-    class _AnyPolicy(_cj.DefaultCookiePolicy):
-        def set_ok(self, c, r): return True
-        def return_ok(self, c, r): return True
-        def domain_return_ok(self, d, r): return True
-        def return_ok_domain(self, c, r): return True
-        def set_ok_domain(self, c, r): return True
-
-    jar = _cj.CookieJar()
-    jar.set_policy(_AnyPolicy())
-    ctx = _ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = _ssl.CERT_NONE
-    op = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}),
-        urllib.request.HTTPSHandler(context=ctx),
-        urllib.request.HTTPCookieProcessor(jar),
-    )
     ua = {"User-Agent": "seven-deck/1.0"}
     try:
-        page = op.open(urllib.request.Request(CW_BASE + "/login", headers=ua),
-                       timeout=TIMEOUT).read().decode("utf-8", "replace")
-        m = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', page)
-        if not m:
+        with _http_client() as client:
+            page_resp = client.get(CW_BASE + "/login", headers=ua)
+            page = page_resp.text
+            m = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', page)
+            if not m:
+                return ""
+            cookies = "; ".join(
+                c.split(";", 1)[0]
+                for c in (page_resp.headers.get_list("set-cookie") or [])
+                if c.split(";", 1)[0].strip()
+            )
+            body = urllib.parse.urlencode({
+                "username": username, "password": password,
+                "csrf_token": m.group(1), "submit": "", "next": "",
+            })
+            headers = {"Content-Type": "application/x-www-form-urlencoded", **ua}
+            if cookies:
+                headers["Cookie"] = cookies
+            home = client.post(CW_BASE + "/login", content=body.encode(), headers=headers)
+            if 'name="password"' in home.text:
+                return ""                      # 还停在登录页 → 密码不对
+            for raw in home.headers.get_list("set-cookie") or []:
+                name, _, rest = raw.partition("=")
+                if name.strip() == "session":
+                    return rest.split(";", 1)[0]
             return ""
-        body = urllib.parse.urlencode({
-            "username": username, "password": password,
-            "csrf_token": m.group(1), "submit": "", "next": "",
-        }).encode()
-        home = op.open(urllib.request.Request(
-            CW_BASE + "/login", data=body, method="POST",
-            headers={"Content-Type": "application/x-www-form-urlencoded", **ua}),
-            timeout=TIMEOUT).read().decode("utf-8", "replace")
-        if 'name="password"' in home:
-            return ""                      # 还停在登录页 → 密码不对
-        for c in jar:
-            if c.name == "session":
-                return c.value
-    except urllib.error.HTTPError as e:
-        for sc in (e.headers.get_all("Set-Cookie") or []):
-            mm = re.search(r"session=([^;]+)", sc)
-            if mm:
-                return mm.group(1)
+    except Exception:  # noqa: BLE001 - 连不上 / 证书不过都当失败
         return ""
-    except Exception:  # noqa: BLE001
-        return ""
-    return ""
