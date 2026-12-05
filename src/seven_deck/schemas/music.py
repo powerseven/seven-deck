@@ -22,6 +22,7 @@ class MusicTrackModel(ResponseModel):
     ref: str = ""
     no: int | None = None
     disc: int | None = None
+    path: str = ""
     src: str = "emby"
     title: str = ""
     name: str = ""
