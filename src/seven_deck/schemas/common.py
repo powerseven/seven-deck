@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,8 +48,14 @@ class LegacyError(BaseModel):
     hint: str = ""
 
 
+class ValidationIssueModel(BaseModel):
+    loc: list[str | int] = Field(default_factory=list)
+    msg: str = ""
+    type: str = ""
+
+
 class LegacyValidationError(BaseModel):
-    detail: list[dict[str, Any]] = Field(default_factory=list)
+    detail: list[ValidationIssueModel] = Field(default_factory=list)
 
 
 class MyLinkModel(ResponseModel):
