@@ -150,3 +150,40 @@ def test_publish_token_revoke_and_verify():
     assert not publish_tokens.verify(made["token"])
     assert not publish_tokens.revoke(made["id"])
     assert publish_tokens.list_tokens() == []
+
+
+def test_ghost_page_rows_are_not_listed_and_get_does_not_write():
+    """评审 P2-2：没有 index.html 的 DB 行不列出；GET 不写库。"""
+    from seven_deck import pages
+    from seven_deck.repository import library as lib_repo
+
+    lib_repo.page_upsert(
+        {"slug": "ghost", "title": "幽灵", "public": False,
+         "created": 1, "bytes": 1, "updated": 1}
+    )
+    assert all(p["slug"] != "ghost" for p in pages.list_pages())
+
+    d = pages.pages_dir() / "legacy-dir"
+    d.mkdir(parents=True)
+    (d / "index.html").write_text("<div>old</div>", encoding="utf-8")
+    (d / "meta.json").write_text('{"title": "旧页", "public": true}', encoding="utf-8")
+    got = pages.get_page("legacy-dir")
+    assert got and got["title"] == "旧页"
+    # GET 不再顺手 page_upsert
+    assert lib_repo.page_get("legacy-dir") is None
+    # 有 HTML 的老页仍能从目录兜底出现在列表里
+    assert any(p["slug"] == "legacy-dir" for p in pages.list_pages())
+
+
+def test_pages_data_dir_matches_db_absolute_dir(tmp_path, monkeypatch):
+    """相对 DECK_DATA_DIR 下，pages/ 与 DB/备份必须落在同一绝对目录（评审 P2-2）。"""
+    from seven_deck import audit, db, pages
+
+    db.reset_cache()
+    monkeypatch.setenv("DECK_DATA_DIR", ".data")
+    monkeypatch.chdir(tmp_path)
+    expected = (tmp_path / ".data").resolve()
+    assert db.data_dir() == expected
+    assert audit.data_dir() == expected
+    assert pages.pages_dir() == expected / "pages"
+    assert pages.pages_dir().is_dir()

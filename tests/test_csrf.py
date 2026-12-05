@@ -101,12 +101,17 @@ def test_switch_saved_cookie_is_also_origin_checked():
 def test_cw_session_cookie_put_is_origin_checked(monkeypatch):
     """B-2：Calibre-Web `session` 也是 Cookie 凭据，PUT 不能绕过同源校验。"""
     import seven_deck.adapters.calibre as cal
-    from seven_deck import annotations
+    from seven_deck import annotations, users
 
     async def _ok(_settings, _token):
         return True
 
+    async def _name(_settings, _token):
+        return "kiwi"
+
     monkeypatch.setattr(cal, "check_session", _ok)
+    monkeypatch.setattr(cal, "session_username", _name)
+    kiwi = users.add_user("kiwi", "pass123456")
     c = TestClient(create_app(mcp_token=""))
     c.headers.pop("origin", None)
     item = {"id": "a1", "cfi": "epubcfi(/6/2!/4,/1:0,/1:5)", "text": "evil"}
@@ -115,7 +120,7 @@ def test_cw_session_cookie_put_is_origin_checked(monkeypatch):
     evil = c.put("/api/annotations/222", json={"items": [item]},
                  headers={**cookie, "Origin": "https://evil.example"})
     assert evil.status_code == 403
-    assert annotations.list_for("222") == []  # 没有落盘
+    assert annotations.list_for(kiwi["id"], "222") == []  # 没有落盘
 
     missing = c.put("/api/annotations/222", json={"items": [item]}, headers=cookie)
     assert missing.status_code == 403
@@ -123,7 +128,7 @@ def test_cw_session_cookie_put_is_origin_checked(monkeypatch):
     same = c.put("/api/annotations/222", json={"items": [item]},
                  headers={**cookie, "Origin": "http://testserver"})
     assert same.status_code == 200
-    assert annotations.list_for("222")[0]["text"] == "evil"
+    assert annotations.list_for(kiwi["id"], "222")[0]["text"] == "evil"
 
     # 无 CW 会话仍是原路由 401，不被 CSRF 改成 403
     anon = c.put("/api/annotations/222", json={"items": []},

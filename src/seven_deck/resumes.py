@@ -11,35 +11,17 @@ plays.log（0043）记的是「什么时间放过什么」——流水；这本�
 
 from __future__ import annotations
 
-import json
 import time
-from pathlib import Path
 
-from .audit import data_dir
+from .audit import data_dir as data_dir  # 兼容旧测试 monkeypatch；真实存储在 SQLite
+from .repository import activity as act_repo
 
 MAX_ITEMS = 200
 _KEYS = ("src", "ref", "ep")
 
 
-def _path() -> Path:
-    return data_dir() / "resume.json"
-
-
 def _items() -> list[dict[str, object]]:
-    p = _path()
-    if not p.exists():
-        return []
-    try:
-        rows = json.loads(p.read_text(encoding="utf-8"))
-        return [r for r in rows if isinstance(r, dict)]
-    except (ValueError, OSError):
-        return []
-
-
-def _write(items: list[dict[str, object]]) -> None:
-    _path().write_text(
-        json.dumps(items[:MAX_ITEMS], ensure_ascii=False, indent=1), encoding="utf-8"
-    )
+    return [dict(r) for r in act_repo.snapshots_all()]
 
 
 def _iv(row: dict[str, object]) -> tuple[str, str, str]:
@@ -47,6 +29,7 @@ def _iv(row: dict[str, object]) -> tuple[str, str, str]:
 
 
 def _rows() -> list[dict[str, object]]:
+    """给 inprogress 等模块读快照（旧的在前，最近动过的靠后）。"""
     return _items()
 
 
@@ -55,7 +38,6 @@ def upsert(
     duration: float = 0.0, title: str = "", sub: str = "", done: bool = False,
 ) -> dict[str, object]:
     """把一个条目的最后位置写进快照。播完（done）记 0，免得下次还主张「续播一首播完的歌」。"""
-    items = _items()
     now = time.time()
     entry = {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -63,27 +45,15 @@ def upsert(
         "src": str(src)[:20], "ref": str(ref)[:64], "ep": str(ep)[:64],
         "pos": 0 if done else round(float(position), 1),
         "dur": round(float(duration or 0), 1),
+        "title": str(title)[:200],
+        "sub": str(sub)[:200],
     }
-    for i, old in enumerate(items):
-        if _iv(old) == _iv(entry):
-            if not title:
-                title = str(old.get("title") or "")
-            if not sub:
-                sub = str(old.get("sub") or "")
-            items.pop(i)
-            break
-    entry["title"] = str(title)[:200]
-    entry["sub"] = str(sub)[:200]
-    items.insert(0, entry)
-    _write(items)
-    return entry
+    # 标题/副标题为空时由 repository 在同一事务里沿用旧值（评审 P2-3）。
+    return dict(act_repo.snapshot_upsert(entry))
 
 
 def get(src: str, ref: str, ep: str = "") -> dict[str, object]:
-    for row in _items():
-        if _iv(row) == (str(src), str(ref), str(ep)):
-            return row
-    return {}
+    return act_repo.snapshot_get(src, ref, ep) or {}
 
 
 def top() -> dict[str, object]:

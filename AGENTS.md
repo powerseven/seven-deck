@@ -26,7 +26,7 @@
    同样不许直连服务 API。`MCP_TOKEN` 没配置时 `/mcp` 必须返回 404。见 `spec/decisions/0006`、`0007`。
 8. **写操作要能预览、能复查、有记录**。写工具默认只返回「现在 → 会变成什么样」，
    加 `apply=true` 才真的写；写的是绝对值（重复执行结果一样）；写完要重读核对；
-   每次真写入记一行 `.data/writes.log`。**不做删除类操作。** 见 `spec/decisions/0008`。
+   每次真写入记一行到状态库 `audit` 表（原 `.data/writes.log`，见 `0084`）。**不做删除类操作。** 见 `spec/decisions/0008`。
 9. **页面上提问也要人点头**。`/api/ask` 认不出意图就直说，别猜；
    写操作一律先预览、页面点「确认执行」才写；提问要口令（`MCP_TOKEN`）。
    见 `spec/decisions/0009`。
@@ -133,6 +133,7 @@
 | Emby Web 免登 / OIDC / 子路径识别 / 服务地址规则（2026-11-05 的 SSO 线，已顺延编号） | `spec/decisions/0079-*.md` … `0082-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |
+| 状态存储（SQLite/WAL、迁移、备份恢复） | `spec/decisions/0084-sqlite-state.md`、`spec/runbooks/db-restore.md` |
 | 当前该做什么 | `spec/requirements.md` |
 | 怎么跑、怎么改 | 本文件 |
 
@@ -156,6 +157,9 @@ uv sync
 uv run python -m seven_deck            # 默认 :9100
 uv run python -m seven_deck.mcp_server # MCP stdio 入口（客户端拉起）
 uv run pytest -q
+uv run python -m seven_deck.db_cli verify          # 状态库健康检查
+uv run python -m seven_deck.db_cli migrate --dry-run  # 旧 JSON 迁移预演
+# 状态库/备份/恢复见 spec/decisions/0084-sqlite-state.md、spec/runbooks/db-restore.md
 ```
 
 ### MCP 接入（Phase 2）
@@ -172,7 +176,7 @@ uv run pytest -q
   `search_library` / `recent_writes`
 - **写**（只改状态，不删东西）：`set_emby_progress` / `mark_emby_watched` /
   `mark_emby_favorite` / `set_torrent_paused`
-  —— 默认只预览，加 `apply=true` 才真的写，写完会重读核对，每次写入记进 `.data/writes.log`。
+  —— 默认只预览，加 `apply=true` 才真的写，写完会重读核对，每次写入记进 `audit` 表。
 
 冷调用要等适配器（单请求超时 8s），客户端读取超时不要低于 30s。
 

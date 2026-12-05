@@ -5,9 +5,9 @@
 - `metadata.db` 是 calibre 自己的 schema，`calibredb` 会做完整性检查、
   升级时会改写结构 —— 往里塞自定义表迟早被冲掉或报错；
 - Calibre-Web 的 `app.db` 同理，且 deck 里是**只读挂载**；
-- 所以按仓库既有惯例（`bookmarks.py`）用一份 JSON：`.data/annotations.json`，
-  `{ 书号: [ {id, cfi, text, note, type, color, index, created, updated} ] }`，
-  原子写、0600。
+- 所以存 deck 自己的状态库 `annotations` 表（decisions/0084），主键
+  **`(user_id, book_id)`**：同一本书两个用户互不可见；每条是
+  `{id, cfi, text, note, type, color, index, created, updated}`。
 
 谁可以读写：只放行**带有效 Calibre-Web 会话**的请求（见 main.py 的 `_calibre_ok`），
 这样 annotation 跟书一样，是「登录了书库的人」才看得到。
@@ -15,14 +15,13 @@
 
 from __future__ import annotations
 
-import json
-import os
 import time
 from typing import Any
 
-from .audit import data_dir
+from .repository import library as lib_repo
 
-_FILE = data_dir() / "annotations.json"
+#: 兼容旧测试 monkeypatch；真实存储在 SQLite。
+_FILE = None
 
 MAX_PER_BOOK = 500
 MAX_TEXT = 2000
@@ -32,29 +31,6 @@ TYPES = ("highlight", "underline")
 
 class AnnotationError(ValueError):
     """条目字段不合法。"""
-
-
-# ── 存盘 ────────────────────────────────────────────────────────────────
-
-def _load() -> dict[str, list[dict[str, Any]]]:
-    if not _FILE.exists():
-        return {}
-    try:
-        raw = json.loads(_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
-
-
-def _save(data: dict[str, list[dict[str, Any]]]) -> None:
-    _FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = _FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_FILE)
-    try:
-        os.chmod(_FILE, 0o600)
-    except OSError:  # noqa: BLE001 - 某些挂载点改不了就别挡道
-        pass
 
 
 # ── 校验 ────────────────────────────────────────────────────────────────
@@ -96,12 +72,17 @@ def _clean_item(raw: Any, now: int) -> dict[str, Any]:
 
 # ── 对外 ────────────────────────────────────────────────────────────────
 
-def list_for(book_id: str) -> list[dict[str, Any]]:
-    return _load().get(_clean_book(book_id), [])
+def list_for(user_id: str, book_id: str) -> list[dict[str, Any]]:
+    """某个用户在某本书上的批注；别人的同一本书读不到。"""
+    if not user_id:
+        raise AnnotationError("缺少用户身份")
+    return lib_repo.annotations_get(str(user_id), _clean_book(book_id))
 
 
-def replace(book_id: str, items: list[Any]) -> list[dict[str, Any]]:
-    """整本覆盖。重复执行结果一样（幂等），前端只管发当前全集。"""
+def replace(user_id: str, book_id: str, items: list[Any]) -> list[dict[str, Any]]:
+    """整本覆盖（只影响这个用户）。重复执行结果一样（幂等）。"""
+    if not user_id:
+        raise AnnotationError("缺少用户身份")
     book = _clean_book(book_id)
     if not isinstance(items, list):
         raise AnnotationError("items 必须是数组")
@@ -115,16 +96,10 @@ def replace(book_id: str, items: list[Any]) -> list[dict[str, Any]]:
             continue
         seen.add(item["id"])
         cleaned.append(item)
-    data = _load()
-    if cleaned:
-        data[book] = cleaned
-    else:
-        data.pop(book, None)
-    _save(data)
+    lib_repo.annotations_replace(str(user_id), book, cleaned)
     return cleaned
 
 
-def stats() -> dict[str, int]:
+def stats(user_id: str | None = None) -> dict[str, int]:
     """给首页/健康检查用：多少本书有划线、总条数。"""
-    data = _load()
-    return {"books": len(data), "items": sum(len(v) for v in data.values())}
+    return lib_repo.annotations_stats(user_id)

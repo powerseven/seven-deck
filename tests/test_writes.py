@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
-
 import pytest
 
 from seven_deck import audit, writes
@@ -103,9 +101,9 @@ def test_apply_writes_and_audits(fake_adapters):
     assert emby.calls == [("progress", "123", 1200.0)]
     assert emby.state["position_sec"] == 1200.0
 
-    log = (audit.data_dir() / "writes.log").read_text(encoding="utf-8").strip().splitlines()
-    assert len(log) == 1
-    row = json.loads(log[0])
+    rows = audit.tail()
+    assert len(rows) == 1
+    row = rows[0]
     assert row["tool"] == "set_emby_progress"
     assert row["params"]["item_id"] == "123"
     assert row["result"]["position_sec"] == 1200.0
@@ -160,9 +158,17 @@ def test_unknown_torrent_fails_loudly(fake_adapters):
 
 
 def test_audit_tail_ignores_broken_lines(tmp_path, monkeypatch):
+    """运行时审计走 DB：磁盘上的坏行不会污染查询。"""
     monkeypatch.setenv("DECK_DATA_DIR", str(tmp_path))
+    from seven_deck import db
+
+    db.initialize()
+    # 标记连接已就绪，避免写 legacy 文件后触发一次性导入的启动守卫
+    with db.read_conn():
+        pass
     path = audit.data_dir() / "writes.log"
-    path.write_text('{"tool": "a"}\n坏行\n', encoding="utf-8")
+    path.write_text('{"tool": "legacy-bad"}\n坏行\n', encoding="utf-8")
+    audit.record("a", {}, {})
     rows = audit.tail()
     assert len(rows) == 1
     assert rows[0]["tool"] == "a"
@@ -205,20 +211,18 @@ def test_missing_user_data_is_not_treated_as_zero(monkeypatch):
 
 def test_chain_fields_in_writes_log(tmp_path, monkeypatch):
     """任务链的每一步在 writes.log 里共享 chain、区分 step（decisions/0027）。"""
-    import json
-
     from seven_deck import audit
 
     monkeypatch.setenv("DECK_DATA_DIR", str(tmp_path))
     audit.record("mark_emby_watched", {"item_id": "e1"}, {"played": True}, user="七七", chain="abc123", step=1)
     audit.record("set_torrent_paused", {"hash": "h1"}, {"state": "stopped"}, user="七七", chain="abc123", step=2)
 
-    lines = [json.loads(x) for x in (tmp_path / "writes.log").read_text(encoding="utf-8").splitlines()]
+    lines = audit.tail()
     assert [ln["chain"] for ln in lines] == ["abc123", "abc123"]
     assert [ln["step"] for ln in lines] == [1, 2]
     assert lines[0]["user"] == "七七"
 
     # 普通单次写入不写 chain 字段，日志形状保持兼容
     audit.record("mark_emby_favorite", {"item_id": "e1"}, {"favorite": True}, user="七七")
-    last = json.loads((tmp_path / "writes.log").read_text(encoding="utf-8").splitlines()[-1])
+    last = audit.tail()[-1]
     assert "chain" not in last

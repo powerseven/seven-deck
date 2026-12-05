@@ -440,7 +440,7 @@ def test_llm_multiple_writes_merge_into_one_confirm(monkeypatch):
 
     out = asyncio.run(ask_mod.ask_llm("把 e1 标记已看并收藏"))
     assert out["pending"]
-    item = ask_mod._pending[out["pending"]]
+    item = ask_mod.peek_pending(out["pending"])
     assert len(item["steps"]) == 2, "两个写操作合成一条链"
     assert all(s["tool"] in ("mark_emby_watched", "mark_emby_favorite") for s in item["steps"])
 

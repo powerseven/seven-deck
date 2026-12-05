@@ -105,6 +105,30 @@ async def authenticate(st: object, username: str, password: str) -> dict:
     return {"token": cookie, "user_id": username, "server_id": ""}
 
 
+async def session_username(st: object, token: str) -> str:
+    """带这条 CW 会话 GET /，从用户区抠出用户名（抠不到返回空串）。"""
+    url = getattr(st, "calibre_url", "")
+    if not (url and token):
+        return ""
+    try:
+        async with make_client(st) as client:
+            resp = await client.get(
+                f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={token}"}
+            )
+            html = resp.text if resp.status_code == 200 else ""
+    except Exception:  # noqa: BLE001 - 解析不了就当没身份
+        return ""
+    for pat in (
+        r'<a[^>]*href="[^"]*logout[^"]*"[^>]*>([^<]{1,40})</a>',
+        r'id="navbar-user"[^>]*>([^<]{1,40})<',
+        r'<span[^>]*class="[^"]*user[^"]*"[^>]*>([^<]{1,40})</span>',
+    ):
+        m = re.search(pat, html, re.I)
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
 async def check_session(st: object, token: str) -> bool:
     """这份会话 cookie 还认不认：带它 GET /，200 就是登录态（重定向到 /login 就是过期）。"""
     url = getattr(st, "calibre_url", "")

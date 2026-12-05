@@ -5,7 +5,7 @@
 1. **先预览再执行**：所有写工具默认只回报「会变成什么样」，真的写要加 `apply=true`。
 2. **写绝对值**：进度设成第几秒、已看设成 true/false、暂停设成 true/false——
    重复执行结果一样，不会像「往后加 10 分钟」那样越跑越歪。
-3. **写完留痕**：每次真的写入都记一行到 `.data/writes.log`。
+3. **写完留痕**：每次真的写入都记一行到 SQLite `audit` 表（原 `.data/writes.log`）。
 """
 
 from __future__ import annotations
