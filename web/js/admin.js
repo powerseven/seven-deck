@@ -35,7 +35,7 @@ export function closeSwitch() { closeModal("sov"); }
 
 export async function switchUser(id) {
   try {
-    await api("/api/switch", { method: "POST", body: { id } });
+    await api("/api/switch", { method: "POST", body: { id }, silent: true });
     location.reload();
   } catch (e) {
     toast("切不过去：这个人还没在这台设备上登录过", { tone: "bad" });
@@ -123,7 +123,7 @@ async function saveUser(uid) {
   const body = { bindings };
   if (pw) body.password = pw;
   try {
-    await api("/api/users/" + uid, { method: "PATCH", body });
+    await api("/api/users/" + uid, { method: "PATCH", body, silent: true });
   } catch (e) {
     toast("保存失败：" + (e.hint || e.code || "未知"), { tone: "bad" });
     return;
@@ -131,7 +131,7 @@ async function saveUser(uid) {
   toast(pw ? "已保存；此人的旧登录已全部退出" : "已保存");
   const p = document.getElementById("p-" + uid);
   if (p) p.value = "";
-  refresh();
+  refresh().then(() => renderUsers()).catch(() => {});
 }
 
 async function addMember() {
@@ -139,7 +139,7 @@ async function addMember() {
   const pass = document.getElementById("nuPass").value;
   if (!name || !pass) { toast("姓名和密码都要填", { tone: "warn" }); return; }
   try {
-    await api("/api/users", { method: "POST", body: { name, password: pass } });
+    await api("/api/users", { method: "POST", body: { name, password: pass }, silent: true });
   } catch (e) {
     toast("添加失败：" + (e.hint || e.code || "未知"), { tone: "bad" });
     return;
@@ -153,7 +153,7 @@ async function addMember() {
 async function delUser(uid, name) {
   if (!(await confirmDialog({ title: "删除成员", message: "删除成员「" + name + "」？这个人就登不进 deck 了（应用的账号不受影响）。", danger: true }))) return;
   try {
-    await api("/api/users/" + uid, { method: "DELETE" });
+    await api("/api/users/" + uid, { method: "DELETE", silent: true });
   } catch (e) {
     toast("删除失败：" + (e.hint || e.code || "未知"), { tone: "bad" });
     return;

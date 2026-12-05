@@ -25,7 +25,7 @@ export async function savePub() {
   msg.textContent = "发布中…";
   let d;
   try {
-    d = await api("/api/pages", { method: "POST", body });
+    d = await api("/api/pages", { method: "POST", body, silent: true });
   } catch (e) {
     msg.textContent = "没发上：" + (e.hint || e.code || "未知");
     return;
@@ -75,7 +75,7 @@ export async function newTok() {
   const label = document.getElementById("pubTokLabel").value.trim();
   let d;
   try {
-    d = await api("/api/publish-tokens", { method: "POST", body: { label } });
+    d = await api("/api/publish-tokens", { method: "POST", body: { label }, silent: true });
   } catch (e) {
     msg.textContent = "生成失败：" + (e.hint || e.code || "未知");
     return;
@@ -139,7 +139,7 @@ export async function paintPubBlock() {
 export async function delPage(slug, title) {
   if (!(await confirmDialog({ title: "删除页面", message: "删除「" + title + "」？\n\n/pub/" + slug + "/\n\n删除后不可恢复（会进回收站，可找回）。", danger: true }))) return;
   try {
-    const d = await api("/api/pages/" + encodeURIComponent(slug), { method: "DELETE" });
+    const d = await api("/api/pages/" + encodeURIComponent(slug), { method: "DELETE", silent: true });
     if (d.ok) { toast("已删除「" + title + "」，可在回收站恢复"); paintPubBlock(); }
     else toast("删除失败：" + (d.error || "未知"), { tone: "bad" });
   } catch (e) {
@@ -170,7 +170,7 @@ export async function showTrash() {
 
 export async function restorePage(trashed) {
   try {
-    const d = await api("/api/pages-trash/" + encodeURIComponent(trashed) + "/restore", { method: "POST" });
+    const d = await api("/api/pages-trash/" + encodeURIComponent(trashed) + "/restore", { method: "POST", silent: true });
     if (d.ok) { toast("已恢复 /pub/" + d.slug + "/"); closeModal("trashOv"); paintPubBlock(); }
     else toast("恢复失败：" + (d.error || "未知"), { tone: "bad" });
   } catch (e) {

@@ -49,7 +49,7 @@ export async function saveBm() {
   if (!body.name || !body.url) { msg.textContent = "名字和网址都要填"; return; }
   try {
     await api(id ? "/api/bookmarks/" + id : "/api/bookmarks", {
-      method: id ? "PATCH" : "POST", body,
+      method: id ? "PATCH" : "POST", body, silent: true,
     });
   } catch (e) {
     msg.textContent = "没存上：" + (e.hint || e.code || "未知");
