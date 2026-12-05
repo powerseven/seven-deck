@@ -218,8 +218,8 @@ def _decorate_operation(
     if path.startswith("/api") or path.startswith("/mcp"):
         sso_error = key == ("GET", "/api/health/sso")
         for status in _ERROR_STATUSES:
-            if key in _NO_CONTENT and status in ("401", "403"):
-                responses[status] = {"description": "未登录"}
+            if key == ("GET", "/api/dl-auth") and status == "401":
+                responses[status] = {"description": "未登录（nginx auth_request 只读状态码）"}
                 continue
             if sso_error and status == "401":
                 responses[status] = {
