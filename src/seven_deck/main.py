@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from html import escape as html_escape
 
 import uvicorn
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -693,7 +693,6 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         认证失败抛 `AuthError`、上游不可用抛 `WriteError`，由调用方翻成状态码。
         """
         from . import sso
-        from .adapters.base import WriteError
 
         spec = sso.get(svc)
         if spec is None or not spec.auth:
@@ -1087,7 +1086,6 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             if cur is None:
                 return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
             only = [u for u in users.list_users() if u.get("id") == cur.get("id")]
-            from .registry import load_services as _ls
             rows = []
             for u in only:
                 rows.append({

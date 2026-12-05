@@ -28,7 +28,6 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
     （未同步/不可用之类），供调用方在响应里透明标注。
     """
     from .adapters import weknora
-    from .adapters.base import WriteError
 
     note = ""
     try:

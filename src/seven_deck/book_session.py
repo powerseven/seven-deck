@@ -15,11 +15,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from fastapi import Request
-from fastapi.responses import JSONResponse, Response
-
-from . import users, vault
-
 CW_BASE = "http://192.168.31.231:8083"
 TIMEOUT = 8
 
