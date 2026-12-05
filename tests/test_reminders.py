@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 import pytest
 
 from seven_deck import config, reminders, watcher
-from seven_deck.models import AdapterResult
 
 
 @pytest.fixture(autouse=True)

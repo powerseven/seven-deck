@@ -1,6 +1,6 @@
 """网络边界的小工具：公网 Host、TLS 判定、客户端 IP、同源判定。
 
-这些判断以前散在 `main.py` 里；P0 安全整改（decisions/0084）后 CSRF 中间件、
+这些判断以前散在 `main.py` 里；P0 安全整改（decisions/0085）后 CSRF 中间件、
 ABS 代理 WebSocket 与登录限流都要用同一套口径，集中在这里避免三份实现漂移。
 """
 

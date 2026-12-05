@@ -1,4 +1,4 @@
-"""P0（decisions/0084）：会话 Cookie 拆两枚。
+"""P0（decisions/0085）：会话 Cookie 拆两枚。
 
 钉住：deck_session 只 host-only、deck_sso 父域且短命只读、受众不能互换、
 v1 只读、登出删两种 domain、回滚开关与 /api/dl-auth。

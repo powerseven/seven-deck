@@ -1,4 +1,4 @@
-"""P0（decisions/0084）：密码下限统一（成员 8、管理员 10）。"""
+"""P0（decisions/0085）：密码下限统一（成员 8、管理员 10）。"""
 
 from __future__ import annotations
 

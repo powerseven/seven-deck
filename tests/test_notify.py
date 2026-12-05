@@ -229,10 +229,12 @@ def test_notifications_token_path_and_read(tmp_path):
 def test_page_has_notification_ui():
     from pathlib import Path
 
-    html = (Path(__file__).resolve().parent.parent / "web" / "index.html").read_text(encoding="utf-8")
-    assert 'onclick="openNotif()"' in html
+    root = Path(__file__).resolve().parent.parent
+    html = (root / "web" / "index.html").read_text(encoding="utf-8")
+    admin = (root / "web" / "js" / "admin.js").read_text(encoding="utf-8")
+    assert 'data-action="admin:notifications"' in html
     assert 'id="notifPanel"' in html
-    assert "fetch('/api/notifications')" in html
-    assert "/api/notifications/read" in html
+    assert 'api("/api/notifications"' in admin
+    assert "/api/notifications/read" in admin
     # 页面开着才轮询，别在后台每分钟打一遍
-    assert "document.hidden" in html
+    assert "document.hidden" in admin

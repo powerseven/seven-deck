@@ -46,7 +46,7 @@ class Settings:
         self.port = int(os.getenv("DECK_PORT", "9100"))
         self.cache_ttl = int(os.getenv("DECK_CACHE_TTL", "600"))
         # 默认**校验证书**。自签内网才显式 DECK_INSECURE=1，启动时会打 WARNING；
-        # 公网必须保持 0（decisions/0084，P0 安全边界整改）。
+        # 公网必须保持 0（decisions/0085，P0 安全边界整改）。
         self.insecure = _flag("DECK_INSECURE", False)
         # Cookie 拆分总开关：1 = deck_session host-only + deck_sso 父域只读；
         # 0 = 回滚到旧的父域 deck_session（仍是 v2 token，写接口仍只认 aud=session）。

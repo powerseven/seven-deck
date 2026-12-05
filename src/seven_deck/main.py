@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -12,7 +13,7 @@ from urllib.parse import urlparse
 from html import escape as html_escape
 
 import uvicorn
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -85,6 +86,13 @@ _CSP = (
 #: 证书真死了又有 HSTS，浏览器会拒绝加载且不给「继续访问」按钮。
 #: 确认续期在跑之后可以提到 31536000。不加 `preload`——那个是撤不回来的。
 _HSTS = "max-age=2592000; includeSubDomains"
+
+#: 首页专用：拆成 ES modules 后没有内联脚本，`script-src` 可以收紧到 `'self'`。
+#: `style-src` 仍留 `'unsafe-inline'`——页面还有大量内联 style 属性（本轮不迁）。
+_CSP_INDEX = _CSP.replace("script-src 'self' 'unsafe-inline'", "script-src 'self'")
+
+#: 入站 request id 白名单。不合法就重新生成，避免把任意头回显到响应里。
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 #: 这些路径**不戴 deck 的安全头**：`/audiobookshelf/...` 是 ABS 自己的页面，
 #: deck 只做同域转发（0012）。替第三方应用定 CSP，只会把它弄坏——
@@ -167,7 +175,7 @@ def _is_deck_host(request: Request) -> bool:
 
 
 def _issue_session_cookies(resp, request: Request, session: str, sso: str = "") -> None:
-    """按 host 下发两枚 Cookie（decisions/0084）。
+    """按 host 下发两枚 Cookie（decisions/0085）。
 
     - `deck_session`：host-only，唯一可写；只在 deck 入口下发；
     - `deck_sso`：父域、短命、只读；只给 whoami / dl-auth；
@@ -227,7 +235,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 log.warning("vault %s seed failed: %s", label, exc)
         # 主动巡检（decisions/0026）：一个进程里跑，不引 cron；挂了只影响铃铛
         watch_task = asyncio.create_task(watcher.loop(settings)) if watcher.enabled() else None
-        # 下载目录过期清理（decisions/0084）：启动跑一次，之后每 24 小时一次。
+        # 下载目录过期清理（decisions/0085）：启动跑一次，之后每 24 小时一次。
         async def _dl_loop() -> None:
             while True:
                 try:
@@ -264,7 +272,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         version=deck_version,
         docs_url=None,
         redoc_url=None,
-        # 公开 schema 会暴露全部路径与 docstring 内部说明（decisions/0084，P0）。
+        # 公开 schema 会暴露全部路径与 docstring 内部说明（decisions/0085，P0）。
         openapi_url=None,
         lifespan=lifespan,
     )
@@ -756,7 +764,6 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         认证失败抛 `AuthError`、上游不可用抛 `WriteError`，由调用方翻成状态码。
         """
         from . import sso
-        from .adapters.base import WriteError
 
         spec = sso.get(svc)
         if spec is None or not spec.auth:
@@ -1101,7 +1108,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return JSONResponse({"ok": False, "error": "用户不存在"}, status_code=404)
         if (me.get("role") != "admin") and (target.get("id") != me.get("id")):
             return JSONResponse({"ok": False, "error": "只能改自己的密码"}, status_code=403)
-        # P0（decisions/0084）：不再保留 6 位特例，按目标账号角色统一 8/10 位。
+        # P0（decisions/0085）：不再保留 6 位特例，按目标账号角色统一 8/10 位。
         try:
             users.validate_new_password(pw, target.get("role") or "member")
         except ValueError as exc:
@@ -1153,7 +1160,6 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             if cur is None:
                 return JSONResponse({"ok": False, "error": "未登录"}, status_code=401)
             only = [u for u in users.list_users() if u.get("id") == cur.get("id")]
-            from .registry import load_services as _ls
             rows = []
             for u in only:
                 rows.append({
@@ -1247,7 +1253,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     async def service_health(request: Request) -> Response:
         """健康点单独一个接口，避免内网不可达的服务拖慢首屏（见 decisions/0001 风险项）。
 
-        P0（decisions/0084）：未登录不得读到上游清单；登录成员可见，保持首页健康点。
+        P0（decisions/0085）：未登录不得读到上游清单；登录成员可见，保持首页健康点。
         """
         user = _current_user(request)
         if user is None:
@@ -1457,7 +1463,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         )
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["Cache-Control"] = "no-cache"
-        # 公开分享是产品能力，但不应被搜索引擎索引（decisions/0084）。
+        # 公开分享是产品能力，但不应被搜索引擎索引（decisions/0085）。
         resp.headers["X-Robots-Tag"] = "noindex, nofollow"
         return resp
 
@@ -1561,7 +1567,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         if err is not None:
             return err
         body = body or {}
-        # P0（decisions/0084）：公开发布只给管理员；成员/发布令牌/普通个人令牌
+        # P0（decisions/0085）：公开发布只给管理员；成员/发布令牌/普通个人令牌
         # 只能发私有页，且在写盘之前拒绝，绝不覆盖旧页。
         if bool(body.get("public")) and (user.get("role") or "") != "admin":
             return JSONResponse(
@@ -1693,7 +1699,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         saved = [v for v in saved if users.session_uid(v) != user["id"]] + [session]
 
         resp = JSONResponse({"ok": True, "user": users.public_view(user)})
-        # 两枚 Cookie 的 domain/secure/生命周期统一收敛到 helper（decisions/0084）：
+        # 两枚 Cookie 的 domain/secure/生命周期统一收敛到 helper（decisions/0085）：
         # deck_session host-only，deck_sso 父域短命只读；`secure` 跟着协议走。
         _issue_session_cookies(resp, request, session, sso)
         # 这台设备记住这个人，之后「谁在用」可以直接切（decisions/0031）。
@@ -2179,7 +2185,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
 
     @app.get("/api/dl-auth")
     async def api_dl_auth(request: Request) -> Response:
-        """`/dl/` 的 nginx auth_request 专用只读门（decisions/0084）。
+        """`/dl/` 的 nginx auth_request 专用只读门（decisions/0085）。
 
         接受 v2 `deck_session`（deck 域）或 v2 `deck_sso`（应用域，父域 Cookie）；
         v1 旧会话不再为下载开门。返回 204/401，不写数据、不签发 Cookie。
@@ -2550,7 +2556,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         if not await _calibre_ok(request):
             return JSONResponse({"ok": False, "error": "need-calibre-login"}, status_code=401)
         # Calibre-Web 的 `session` 也是 Cookie 凭据：非安全方法必须过同源校验，
-        # 不能只靠 SameSite（decisions/0084 G6）。Bearer 路径本来就不走这里。
+        # 不能只靠 SameSite（decisions/0085 G6）。Bearer 路径本来就不走这里。
         if not netutil.origin_ok(request.scope):
             return JSONResponse({"ok": False, "error": "csrf_rejected"}, status_code=403)
         try:
@@ -2621,10 +2627,11 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         try:
             from . import inprogress
 
-            now_rows = await inprogress.now_items(
+            now_rows = await inprogress.now_items_cached(
                 binding=binding_of(user), limit=12,
                 cookie=request.headers.get("cookie", ""),
-                uid=user.get("id") or "", is_admin=(user.get("role") == "admin"))
+                uid=user.get("id") or "", is_admin=(user.get("role") == "admin"),
+                force=bool(force))
             n_now = len(now_rows)
             brief = dict(payload.get("brief") or {})
             lead = str(brief.get("lead") or "")
@@ -2898,6 +2905,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             }
         )
         if str(body.get("ref") or ""):
+            inprogress.invalidate_now()
             return JSONResponse({"ok": True, "recorded": bool(row)})
         return JSONResponse({"ok": False, "error": "缺条目"}, status_code=400)
 
@@ -2910,7 +2918,9 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             body = await request.json()
         except Exception:  # noqa: BLE001
             body = {}
-        return JSONResponse(await player.spot_save(body or {}))
+        result = await player.spot_save(body or {})
+        inprogress.invalidate_now()
+        return JSONResponse(result)
 
     @app.get("/api/player/resume")
     async def api_player_resume(request: Request) -> JSONResponse:
@@ -2957,15 +2967,15 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             body = await request.json()
         except Exception:  # noqa: BLE001
             body = {}
-        return JSONResponse(
-            await player.save(
-                source,
-                ref,
-                body.get("position") or 0.0,
-                body.get("duration") or 0.0,
-                str(body.get("episode") or ""),
-            )
+        result = await player.save(
+            source,
+            ref,
+            body.get("position") or 0.0,
+            body.get("duration") or 0.0,
+            str(body.get("episode") or ""),
         )
+        inprogress.invalidate_now()
+        return JSONResponse(result)
 
     @app.post("/api/agents/chat")
     async def api_agents_chat(request: Request) -> StreamingResponse:
@@ -3127,14 +3137,19 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         data = await inprogress.library_items(lane, offset=offset, limit=limit)
         return JSONResponse({"ok": True, **data}, headers={"Cache-Control": "no-store"})
     @app.get("/api/now")
-    async def api_now(request: Request) -> JSONResponse:
-        """「正在进行的」（decisions/0045）：页内账 + 服务正账 + 下载中的合一。"""
+    async def api_now(request: Request, force: int = Query(0, ge=0, le=1)) -> JSONResponse:
+        """「正在进行的」（decisions/0045）：页内账 + 服务正账 + 下载中的合一。
+
+        首页不再调它（deck 已下发同一份）；脚本/旧客户端仍可用。
+        默认走 12 秒 SWR（decisions/0085），`?force=1` 显式绕过。
+        """
         user = _current_user(request)
         if user is None:
             return _denied_user()
-        items = await inprogress.now_items(
+        items = await inprogress.now_items_cached(
             binding=binding_of(user), cookie=request.headers.get("cookie", ""),
-            uid=user.get("id") or "", is_admin=(user.get("role") == "admin"))
+            uid=user.get("id") or "", is_admin=(user.get("role") == "admin"),
+            force=bool(force))
         # no-store：这一格随时在变（进度/最近播放）。浏览器缓存旧响应会造成
         # 「明明改成 1 条了，页面上还是 2 条」的假象（2026-11-03 实际踩到）。
         return JSONResponse({"ok": True, "items": items},
@@ -3184,6 +3199,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             return JSONResponse(
                 {"ok": False, "reply": f"出错了：{type(exc).__name__}: {exc}"}, status_code=200
             )
+        inprogress.invalidate_now()
         return JSONResponse(result)
 
     if mcp_app is not None and token:
@@ -3199,7 +3215,11 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             self.app = app
 
         async def __call__(self, scope, receive, send) -> None:
-            if scope.get("type") == "http" and scope.get("path") in ("/", "/index.html", "/login.html", "/music"):
+            _path = scope.get("path", "")
+            if scope.get("type") == "http" and (
+                _path in ("/", "/index.html", "/login.html", "/music")
+                or _path.startswith(("/js/", "/css/"))
+            ):
                 async def _send(message) -> None:
                     if message.get("type") == "http.response.start":
                         headers = MutableHeaders(scope=message)
@@ -3226,11 +3246,23 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                 await self.app(scope, receive, send)
                 return
             https = _is_https(scope)
+            # 入站合法 request id 可回显（排障链路用）；否则生成一个；响应时 setdefault
+            # 不覆盖路由自己设的值（与 CSP 的约定一致）。
+            incoming = ""
+            for key, value in scope.get("headers", []):
+                if key.lower() == b"x-request-id":
+                    incoming = value.decode("latin-1")
+                    break
+            request_id = incoming if _REQUEST_ID_RE.fullmatch(incoming) else secrets.token_hex(16)
 
             async def _send(message) -> None:
                 if message.get("type") == "http.response.start":
                     h = MutableHeaders(scope=message)
-                    h.setdefault("Content-Security-Policy", _CSP)
+                    h.setdefault(
+                        "Content-Security-Policy",
+                        _CSP_INDEX if path in ("/", "/index.html") else _CSP,
+                    )
+                    h.setdefault("X-Request-Id", request_id)
                     h.setdefault("X-Content-Type-Options", "nosniff")
                     h.setdefault("X-Frame-Options", "DENY")
                     h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -3270,7 +3302,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                         return
             await self.app(scope, receive, send)
 
-    # P0（decisions/0084）：请求体上限在内、CSRF 在外——跨源请求先 403，不读大 body。
+    # P0（decisions/0085）：请求体上限在内、CSRF 在外——跨源请求先 403，不读大 body。
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(CsrfMiddleware)
     app.add_middleware(_MusicGate)

@@ -28,7 +28,7 @@ def isolated_users(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def default_csrf_origin(monkeypatch):
-    """P0（decisions/0084）：Cookie + 非安全方法缺 Origin 时 fail-closed。
+    """P0（decisions/0085）：Cookie + 非安全方法缺 Origin 时 fail-closed。
 
     现有用例大量是「已登录 client 直接 POST」。给 TestClient 统一带上同源
     Origin，等价于浏览器行为；要测缺失头的用例显式删掉这个默认头。

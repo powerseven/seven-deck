@@ -15,11 +15,18 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-PAGE = Path(__file__).resolve().parent.parent / "web" / "index.html"
+WEB = Path(__file__).resolve().parent.parent / "web"
+PAGE = WEB / "index.html"
+CSS = WEB / "css" / "index.css"
+JS = WEB / "js"
 
 
 def _page() -> str:
-    return PAGE.read_text(encoding="utf-8")
+    return CSS.read_text(encoding="utf-8")
+
+
+def _js(name: str) -> str:
+    return (JS / name).read_text(encoding="utf-8")
 
 
 def _rule(css: str, selector: str) -> str:
@@ -93,6 +100,6 @@ def test_mobile_services_and_bookmarks_go_three_up():
 
 def test_player_bar_toggles_the_body_class_it_is_styled_by():
     """`body.rb-on` 的留白只有在 rbOpen/rbClose 加/去 class 时才生效。"""
-    html = _page()
-    assert "document.body.classList.add('rb-on')" in html
-    assert "document.body.classList.remove('rb-on')" in html
+    html = _js("player.js")
+    assert 'document.body.classList.add("rb-on")' in html or "document.body.classList.add('rb-on')" in html
+    assert 'document.body.classList.remove("rb-on")' in html or "document.body.classList.remove('rb-on')" in html

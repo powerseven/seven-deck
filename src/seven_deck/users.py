@@ -24,7 +24,7 @@ from typing import Any
 from .audit import data_dir
 
 COOKIE_NAME = "deck_session"
-#: 父域只读 SSO 凭据（decisions/0084）：5–15 分钟，只给 whoami / dl-auth 之类查询。
+#: 父域只读 SSO 凭据（decisions/0085）：5–15 分钟，只给 whoami / dl-auth 之类查询。
 SSO_COOKIE = "deck_sso"
 #: 这台设备上登录过的成员（逗号分隔的会话值），供「谁在用」快速切换（decisions/0031）
 SAVED_COOKIE = "deck_saved"
@@ -64,7 +64,7 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(candidate, good.hex())
 
 
-# ── 密码策略（decisions/0084）────────────────────────────────────────
+# ── 密码策略（decisions/0085）────────────────────────────────────────
 # 统一口径，按**目标账号角色**：成员 8 位、管理员 10 位。
 # 已存在的旧账号不强制改密；只有“设置新密码”时才校验。
 
@@ -381,7 +381,7 @@ def _secret() -> bytes:
         return secrets.token_bytes(32)
 
 
-#: v2 会话的域分隔前缀（decisions/0084）。`aud` 参与签名，session/sso 不能互换。
+#: v2 会话的域分隔前缀（decisions/0085）。`aud` 参与签名，session/sso 不能互换。
 _V2_DOMAIN = "deck-session-v2"
 _V2_AUDS = ("session", "sso")
 
@@ -409,7 +409,7 @@ def make_session(
     """`uid.到期秒.代数.aud.sig`（v2）。默认是唯一可写的 `aud=session`。
 
     `epoch` 是「密码代数」：管理员重置密码时 +1，旧会话立刻作废（decisions/0032）。
-    v2 在签名里带上受众，`aud=sso` 的值不能当 `aud=session` 用（decisions/0084）。
+    v2 在签名里带上受众，`aud=sso` 的值不能当 `aud=session` 用（decisions/0085）。
     """
     if aud not in _V2_AUDS:
         raise ValueError("aud 只能是 session / sso")
@@ -544,7 +544,7 @@ def from_request(cookies: dict[str, str]) -> dict[str, Any] | None:
 
 
 def whoami_from_request(cookies: dict[str, str]) -> dict[str, Any] | None:
-    """只读身份：接受 v2 session、v2 sso 与 v1 旧会话（decisions/0084）。
+    """只读身份：接受 v2 session、v2 sso 与 v1 旧会话（decisions/0085）。
 
     nginx 的 `/_whoami` 在 book/ting/pod 上只能看到父域 `deck_sso`，所以这里
     必须认它；但写接口走 `from_request()`，不经过这个函数。

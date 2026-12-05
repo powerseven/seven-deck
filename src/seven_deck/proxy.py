@@ -10,7 +10,7 @@ ABS 的 web 和 API 本来就住在自己的子路径 `/audiobookshelf/` 下
 1. HTTP 逐字节流转发（封面、音频 range 请求、`Range: bytes=…` 照搬）。
 2. socket.io 的 WebSocket 转发（ABS 实时进度靠它；轮询模式走 HTTP 转发）。
 
-规矩（decisions/0084 起）：进上游之前**先验 deck 登录**，只认 host-only 的
+规矩（decisions/0085 起）：进上游之前**先验 deck 登录**，只认 host-only 的
 v2 `deck_session`；转发前剥掉 deck 自有 Cookie，ABS 的 Bearer 原样透传。
 上游自己的身份判断仍归 ABS；deck 注入 token 只发生在 /deck-go 那一跳（handoff.py）。
 """
@@ -157,7 +157,7 @@ async def forward(request: Request) -> Response:
 async def forward_ws(ws: WebSocket) -> None:
     """socket.io WS 转发：先验 deck 登录 + 同源 Origin，失败以 1008 关闭。
 
-    两步都在建立上游连接之前；鉴权失败不触达 ABS（decisions/0084）。
+    两步都在建立上游连接之前；鉴权失败不触达 ABS（decisions/0085）。
     """
     if _proxy_user_ws(ws) is None or not netutil.origin_ok(ws.scope):
         await _ws_deny(ws)

@@ -68,7 +68,7 @@ def test_self_change_keeps_own_session():
 
 
 def test_legacy_three_part_session_readonly():
-    """P0（decisions/0084）：v1 旧会话只在 /api/whoami 只读可用，写接口一律 401。"""
+    """P0（decisions/0085）：v1 旧会话只在 /api/whoami 只读可用，写接口一律 401。"""
     u = users.add_user("七七", "pass123456", role="admin")
     exp = str(int(time.time()) + 3600)
     body = f"{u['id']}.{exp}"

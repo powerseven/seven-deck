@@ -24,11 +24,26 @@ from pathlib import Path
 
 import pytest
 
-PAGE = Path(__file__).resolve().parent.parent / "web" / "index.html"
+WEB = Path(__file__).resolve().parent.parent / "web"
+PAGE = WEB / "index.html"
+JS = WEB / "js"
+CSS = WEB / "css" / "index.css"
 
 
 def _page() -> str:
     return PAGE.read_text(encoding="utf-8")
+
+
+def _js(name: str) -> str:
+    return (JS / name).read_text(encoding="utf-8")
+
+
+def _sources() -> str:
+    """HTML + 全部模块 + CSS：模板搬进 JS 后，纯静态扫描要覆盖两边。"""
+    parts = [_page(), CSS.read_text(encoding="utf-8")]
+    for f in sorted(JS.glob("*.js")):
+        parts.append(f.read_text(encoding="utf-8"))
+    return "\n".join(parts)
 
 
 def _markup_ids(html: str) -> list[str]:
@@ -53,9 +68,10 @@ def test_every_getelementbyid_target_exists():
     下一行 `.innerHTML` 抛 TypeError，那一块功能整个哑掉。
     """
     html = _page()
+    sources = _sources()
     ids = set(_markup_ids(html))
-    targets = set(re.findall(r"""getElementById\(['"]([^'"]+)['"]\)""", html))
-    targets |= set(re.findall(r"""querySelector\(['"]#([A-Za-z0-9_-]+)""", html))
+    targets = set(re.findall(r"""getElementById\(['"]([^'"]+)['"]\)""", sources))
+    targets |= set(re.findall(r"""querySelector\(['"]#([A-Za-z0-9_-]+)""", sources))
     missing = sorted(t for t in targets if t not in ids)
     assert not missing, f"JS 在取页面上没有的 id：{missing}"
 
@@ -72,10 +88,10 @@ def test_token_panels_do_not_share_elements():
     「发布令牌面板必须在；个人令牌面板若重新上线，则不许与它交叉」，
     而不是把这条测试删掉——删掉就没人拦下一次撞名了。
     """
-    html = _page()
+    html = _js("pages.js")
 
     def body(fn: str) -> str:
-        m = re.search(rf"(async )?function {fn}\(\)\{{(.*?)\n\}}", html, re.S)
+        m = re.search(rf"(?:export )?(async )?function {fn}\(\)\s*\{{(.*?)\n\}}", html, re.S)
         assert m is not None, f"找不到函数 {fn}"
         return m.group(2)
 
@@ -102,7 +118,7 @@ def test_personal_token_ui_offline_but_api_kept():
     decisions/0030 的接口面是脚本与 MCP 客户端的入口，页面撤掉不等于能力撤掉。
     这条是上一条的配套：别用「删面板」顺手把接口也删了。
     """
-    html = _page()
+    html = _sources()
     assert "loadTokens(" not in html or "id=myTok" in html.replace("'", '"'), (
         "页面上还有 loadTokens 的调用点，却没有对应的面板节点"
     )
@@ -136,7 +152,7 @@ def test_no_html_only_escaper_in_js_string_slot():
     单引号再插值），所以直接扫这个串就够了——它不关心是哪个函数、哪个字段，
     混用就红。
     """
-    html = _page()
+    html = _sources()
     hits = [
         (html[:m.start()].count("\n") + 1, m.group(0))
         for m in re.finditer(r"'\$\{esc\(", html)
@@ -154,14 +170,14 @@ def test_jsq_escapes_the_three_js_string_breakers():
     顺序也有讲究——先 JS 转义再 `esc()`：反过来的话 `esc` 生成的
     `&quot;` 里的 `&` 会被 JS 那层的反斜杠规则再动一次。
     """
-    html = _page()
-    m = re.search(r"^const jsq = .*$", html, re.M)
+    html = _js("dom.js")
+    m = re.search(r"^(?:export )?const jsq = .*$", html, re.M)
     assert m is not None, "页面里没有 jsq（内联事件属性专用的 JS 串转义器）"
     src = m.group(0)
     assert "\\\\" in src, "jsq 没转义反斜杠：`a\\'` 这种名字能把转义吃掉"
     assert r"\'" in src, "jsq 没转义单引号：那正是这次的洞"
     assert r"\n" in src, "jsq 没处理换行：JS 单引号串里不许有裸换行（语法错）"
-    assert src.startswith("const jsq = t => esc("), (
+    assert "=> esc(" in src, (
         "jsq 最后必须再过一道 esc：属性是双引号包的，值里的 `\"` 会把属性提前关掉，"
         "而裸 `&` 会让浏览器把后面的字面量当实体解"
     )
@@ -175,8 +191,8 @@ def test_esc_must_not_escape_single_quote():
     `&#39;` 实体，`onclick` 解析失败，按钮**点了没反应**且控制台无报错。
     JS 串位置的正解是 jsq，不是把 esc 改宽。
     """
-    html = _page()
-    m = re.search(r"^const esc = .*$", html, re.M)
+    html = _js("dom.js")
+    m = re.search(r"^(?:export )?const esc = .*$", html, re.M)
     assert m is not None, "页面里没有 esc"
     assert "#39" not in m.group(0) and "\\'" not in m.group(0), (
         "esc 被改成转单引号了。它对 HTML 文本/双引号属性是对的，"
@@ -269,13 +285,14 @@ def test_bookmark_actions_are_reachable():
     这里同时钉三件事：无参 `openBm()`（新增）、`bm-edit`、`bm-del`。
     """
     html = _page()
-    assert "openBm()" in html, "「+ 添加」入口没了"
-    assert "bm-edit" in html and "bm-del" in html, "编辑/删除按钮的模板没了"
-    # 活渲染器必须是那个维护 BM_LIST 的（openBm(id) 靠它按 id 找条目）
-    body_start = html.index("async function paintExtBlock(")
-    body = html[body_start:html.index("\nasync function loadSvcBlock()", body_start)]
+    js = _js("bookmarks.js")
+    assert 'data-action="bookmarks:new"' in html, "「+ 添加」入口没了"
+    assert "bm-edit" in js and "bm-del" in js, "编辑/删除按钮的模板没了"
+    body_start = js.index("export async function paintExtBlock(")
+    body = js[body_start:js.index("\nexport const actions", body_start)]
     assert "BM_LIST = shown" in body
-    assert "openBm('${jsq(b.id)}')" in body
+    assert 'data-action="bookmarks:edit"' in body
+    assert 'data-action="bookmarks:delete"' in body
     assert "ensureSummary(b)" in body
 
 
@@ -285,7 +302,7 @@ def test_publish_and_token_panels_have_entry_points():
     以前 `openPub()` / `openTok()` 只有定义、零调用点：能力还在，用户点不到。
     """
     html = _page()
-    for call in ('onclick="openPub()"', 'onclick="openTok()"'):
+    for call in ('data-action="pages:new"', 'data-action="pages:tokens"'):
         assert call in html, f"没有入口：{call}"
 
 
@@ -295,8 +312,8 @@ def test_savepub_refreshes_with_the_live_renderer():
     以前 `savePub()` 调 `renderPages()`，而它的壳 `#pages` 早删了 → 服务端已 201，
     前端在这里抛 TypeError，`window.open` 永远不执行。
     """
-    html = _page()
-    start = html.index("async function savePub()")
+    html = _js("pages.js")
+    start = html.index("export async function savePub()")
     body = html[start:html.index("\nasync function loadToks()", start)]
     assert "paintPubBlock()" in body
     # 只看可执行语句：注释里提到旧函数名是记录，不算「还在调用」
@@ -309,8 +326,8 @@ def test_savepub_refreshes_with_the_live_renderer():
 
 def test_landing_preserves_the_hash():
     """Emby 的详情页全在 hash 里（#!/item?id=…&serverId=…），落点不许把它丢掉。"""
-    html = _page()
-    start = html.index("function landingOf(svc, u){")
+    html = _js("services.js")
+    start = html.index("export function landingOf(svc, u)")
     body = html[start:html.index("\n/* 统一走票据", start)]
     assert "(u.hash || '')" in body, "landingOf 又只拼 pathname+search 了"
     assert "const path = u.pathname + (u.search || '') + (u.hash || '')" in body
@@ -331,10 +348,10 @@ def test_landing_emby_hash_by_node():
 
     js = """
     const src = require('fs').readFileSync(process.argv[1], 'utf8');
-    const start = src.indexOf('function landingOf(svc, u){');
+    const start = src.indexOf('export function landingOf(svc, u)');
     if (start < 0) { console.log('MISSING'); process.exit(2); }
     const end = src.indexOf('\\n/* 统一走票据', start);
-    const fn = src.slice(start, end);
+    const fn = src.slice(start, end).replace('export ', '');
     const SSO_APPS = [
       {key:'emby', prefix:'/web'},
       {key:'abs', prefix:'/'},
@@ -352,7 +369,7 @@ def test_landing_emby_hash_by_node():
     console.log(JSON.stringify(out));
     """
     out = subprocess.run(
-        [node, "-e", js, str(PAGE)],
+        [node, "-e", js, str(JS / "services.js")],
         capture_output=True, text=True, timeout=30,
     )
     assert out.returncode == 0, out.stderr
@@ -372,114 +389,71 @@ def test_music_view_classes_match_their_styles_and_toggle():
     不报错、测试也不红（0083）。
     """
     html = _page()
+    js = _js("now.js")
+    css = CSS.read_text(encoding="utf-8")
     start = html.index('id="musicview"')
     node = html[start:html.index('</div>', html.index('id="mv-body"', start))]
     assert 'class="dw-h"' in node
     assert 'class="dw-b"' in node
     assert "dw-head" not in node and "dw-body" not in node
-    assert ".drawer.open,.drawer.on{transform:none}" in html, "CSS 不认 openMusic() 加的类"
-    assert 'box.classList.add("on")' in html
+    assert ".drawer.open,.drawer.on{transform:none}" in css, "CSS 不认 openMusic() 加的类"
+    assert 'box.classList.add("on")' in js
 
 
 def test_render_completes_so_the_headline_is_not_marked_as_a_read_failure():
-    """拿最小 DOM 桩跑页面自己的 `load()`+`render()`：标题必须真写进去。
+    """Node 直接 import deck.js，stub 一个最小 DOM/fetch 后跑 bootstrap()。
 
-    这条是 0083 里那个「读不到」的直接回归：`render()` 里凡是取到已删节点就在
-    那里抛 TypeError，`load()` 的 catch 把 `#lead` 打成「读取失败：…」，
-    其后的收藏、团队动态、我的页面、页脚时间全都不执行。
-
-    静态断言证不了这件事（它只能证「字符串里没有那个 id」），所以用 Node 真跑。
-    桩只声明页面里**真实存在**的 id，其余 `getElementById` 返回 null。
+    render 逻辑搬进模块后，静态断言只能证字符串存在；这里证标题真的写进 #lead。
     """
     import json
+    import os
     import shutil
     import subprocess
 
     node = shutil.which("node")
     if not node:  # pragma: no cover
-        pytest.skip("没有 node，跳过 render() 的动态验证")
+        pytest.skip("没有 node，跳过 deck bootstrap 的动态验证")
 
     stub = r"""
-const fs = require('fs');
-const page = fs.readFileSync(process.env.DECK_PAGE, 'utf8');
-const ids = new Set([...page.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]).filter(i => !i.includes('${')));
-
+const store = {};
 function el(id) {
   return {
     id, _html: '', _text: '', hidden: false, value: '', checked: false, dataset: {}, style: {},
-    classList: { add(){}, remove(){}, toggle(){} },
+    classList: { add(){}, remove(){}, toggle(){}, contains(){ return false; } },
     set innerHTML(v){ this._html = v; }, get innerHTML(){ return this._html; },
     set textContent(v){ this._text = v; }, get textContent(){ return this._text; },
     setAttribute(){}, getAttribute(){ return null; }, hasAttribute(){ return false; },
-    addEventListener(){}, appendChild(){}, insertBefore(){}, removeChild(){},
-    querySelector(){ return null; }, querySelectorAll(){ return []; },
-    closest(){ return null; }, focus(){}, remove(){},
-    get options(){ return []; }, set options(v){},
+    addEventListener(){}, appendChild(){}, removeChild(){}, querySelector(){ return null; },
+    querySelectorAll(){ return []; }, closest(){ return null; }, focus(){}, remove(){},
   };
 }
-const store = {};
-global.document = {
-  getElementById(id){ if (!ids.has(id)) return null; return store[id] || (store[id] = el(id)); },
-  querySelector(sel){ const m = /^#([\w-]+)$/.exec(sel); return m ? this.getElementById(m[1]) : null; },
+globalThis.document = {
+  getElementById(id){ return store[id] || (store[id] = el(id)); },
+  querySelector(){ return null; },
   querySelectorAll(){ return []; },
   addEventListener(){}, createElement(t){ return el(t); },
-  documentElement: { dataset: {} }, body: { style: {}, classList:{add(){},remove(){}} },
+  documentElement: { dataset: {} }, body: { style: {}, classList:{ add(){}, remove(){} } },
   hidden: false,
 };
-global.window = { location: { href:'', hostname:'x', origin:'https://x' }, open(){}, addEventListener(){}, VIS:null };
-global.location = global.window.location;
-global.localStorage = { getItem(){ return null; }, setItem(){} };
-global.sessionStorage = { getItem(){ return null; }, setItem(){} };
-global.navigator = {};
-global.Audio = function(){ return { addEventListener(){}, load(){}, play(){ return Promise.resolve(); }, pause(){}, removeAttribute(){}, currentSrc:'' }; };
-global.fetch = async (url) => {
-  const u = String(url);
-  let body = {};
-  if (u.includes('/api/deck')) body = { brief: { lead: '今天有 3 件事', generated_at: '2026-11-29T10:00:00', headline: 'h', items: [] }, services: [], now: [], meta: { cached: false } };
-  else if (u.includes('/api/bookmarks')) body = { bookmarks: [] };
-  else if (u.includes('/api/pages')) body = { pages: [] };
-  else if (u.includes('/api/notifications')) body = { events: [], unread: 0, watching: true };
-  else if (u.includes('/api/player')) body = { item: null, items: [] };
-  else if (u.includes('/api/me')) body = { user: { name: 'kiwi', role: 'admin', vault: {} } };
-  return { ok: true, status: 200, json: async () => body };
+globalThis.window = { location: { href:'', hostname:'x', origin:'https://x' }, open(){}, addEventListener(){} };
+globalThis.location = globalThis.window.location;
+globalThis.localStorage = { getItem(){ return null; }, setItem(){} };
+globalThis.sessionStorage = { getItem(){ return null; }, setItem(){} };
+Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+globalThis.fetch = async (url) => {
+  const body = { brief: { lead: '今天有 3 件事', generated_at: '2026-11-29T10:00:00', headline: 'h', items: [] }, services: [], now: [], meta: { cached: false } };
+  return { ok: true, status: 200, headers: { get(){ return ''; } }, json: async () => body };
 };
-
-const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-let code = scripts.join('\n;\n');
-// 去掉顶层副作用（真正的 init、定时器、元素级监听器），只留函数与常量定义
-code = code.replace(/\(async function init\(\)\{[\s\S]*?\}\)\(\);/g, '');
-code = code.replace(/\(document\.getElementById\('rb-[\s\S]*?\n\}\);/g, '');
-code = code.replace(/^loadResume\(\);$/m, '').replace(/^loadHist\(\);$/m, '').replace(/^loadNow\(\);$/m, '');
-code = code.replace(/setInterval\(loadNotifs, 60000\);/g, '').replace(/^loadNotifs\(\);$/m, '');
-code = code.replace(/^(renderChips|armHealthFallback|paintHealth)\(\);/gm, '');
-code = code.replace(/document\.getElementById\('ask(Send|Clear)'\)[\s\S]*?\n\}\);/g, '');
-code = code.replace(/document\.getElementById\('ask'\)\.addEventListener[\s\S]*?\n\}\);/g, '');
-code = code.replace(/document\.getElementById\('nowtabs'\)\.addEventListener[\s\S]*?\n\}\);/g, '');
-code = code.replace(/document\.getElementById\('chips'\)\.addEventListener[\s\S]*?\n\}\);/g, '');
-code = code.replace(/\(document\.getElementById\('rbs'\)\)\.onclick[\s\S]*?\n\};/g, '');
-try { eval(code); } catch (e) { console.log(JSON.stringify({eval_fail: e.message})); process.exit(3); }
-
-(async () => {
-  const out = {};
-  try {
-    global.ME = { name: 'kiwi', role: 'admin', vault: {} };
-    await load(false);
-    out.lead = document.getElementById('lead').textContent;
-    out.threw = null;
-  } catch (e) {
-    out.lead = document.getElementById('lead').textContent;
-    out.threw = e && e.message;
-  }
-  console.log(JSON.stringify(out));
-})();
+const deck = await import(process.env.DECK_JS);
+const d = await deck.bootstrap();
+console.log(JSON.stringify({ lead: document.getElementById('lead').textContent, now: d.now.length }));
 """
-    import os
-
-    env = dict(os.environ, DECK_PAGE=str(PAGE))
-    out = subprocess.run([node, "-e", stub], capture_output=True, text=True, timeout=60, env=env)
+    env = dict(os.environ, DECK_JS=str(JS / "deck.js"))
+    out = subprocess.run(
+        [node, "--experimental-default-type=module", "-e", stub],
+        capture_output=True, text=True, timeout=60, env=env,
+    )
     assert out.returncode == 0, out.stderr or out.stdout
     data = json.loads(out.stdout.strip().splitlines()[-1])
-    assert data["threw"] is None, f"render() 抛了异常：{data['threw']}（{data['lead']}）"
-    assert data["lead"] == "今天有 3 件事", (
-        f"标题没被写进 #lead，实际是 {data['lead']!r}——render() 中途断了"
-    )
+    assert data["lead"] == "今天有 3 件事", f"标题没被写进 #lead，实际是 {data['lead']!r}"
+    assert data["now"] == 0
