@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 
-from seven_deck import ask, db, handoff, probe
+from seven_deck import ask, db, probe
 from seven_deck.repository import state as state_repo
 
 

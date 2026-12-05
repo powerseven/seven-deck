@@ -22,8 +22,8 @@ UIDS: dict[str, str] = {}
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(anns, "_FILE", tmp_path / "annotations.json")
-    a = users.add_user("reader-a", "pass1234", role="admin")
-    b = users.add_user("reader-b", "pass1234")
+    a = users.add_user("reader-a", "pass123456", role="admin")
+    b = users.add_user("reader-b", "pass123456")
     UIDS.clear()
     UIDS.update(a=a["id"], b=b["id"])
     yield
@@ -101,7 +101,7 @@ def test_api_works_when_session_valid(client, monkeypatch):
     monkeypatch.setattr(cal, "check_session", ok)
     c = client
     # 批注必须落到确定的用户：这里用 deck 会话（设计 §4.4）。
-    assert c.post("/api/login", json={"name": "reader-a", "password": "pass1234"}).status_code == 200
+    assert c.post("/api/login", json={"name": "reader-a", "password": "pass123456"}).status_code == 200
     c.cookies.set("session", "fake")
     r = c.put("/api/annotations/222", json={"items": [
         {"id": "a9", "cfi": "epubcfi(/6/8!/4/2/4,/1:0,/1:9)", "text": "划一句"}
@@ -133,8 +133,8 @@ def test_api_isolates_two_users_same_book(monkeypatch):
     ca = TestClient(deck_main.create_app(mcp_token=""))
     cb = TestClient(deck_main.create_app(mcp_token=""))
     with ca, cb:
-        assert ca.post("/api/login", json={"name": "reader-a", "password": "pass1234"}).status_code == 200
-        assert cb.post("/api/login", json={"name": "reader-b", "password": "pass1234"}).status_code == 200
+        assert ca.post("/api/login", json={"name": "reader-a", "password": "pass123456"}).status_code == 200
+        assert cb.post("/api/login", json={"name": "reader-b", "password": "pass123456"}).status_code == 200
         ca.cookies.set("session", "fake-a")
         cb.cookies.set("session", "fake-b")
         r = ca.put("/api/annotations/444", json={"items": [
@@ -158,7 +158,7 @@ def test_api_requires_calibre_session_even_with_deck_login(client, monkeypatch):
         return False
 
     monkeypatch.setattr(cal, "check_session", no)
-    assert client.post("/api/login", json={"name": "reader-a", "password": "pass1234"}).status_code == 200
+    assert client.post("/api/login", json={"name": "reader-a", "password": "pass123456"}).status_code == 200
     c = client
     r = c.put("/api/annotations/555", json={"items": []})
     assert r.status_code == 401

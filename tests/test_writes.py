@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
-
 import pytest
 
 from seven_deck import audit, writes
@@ -213,8 +211,6 @@ def test_missing_user_data_is_not_treated_as_zero(monkeypatch):
 
 def test_chain_fields_in_writes_log(tmp_path, monkeypatch):
     """任务链的每一步在 writes.log 里共享 chain、区分 step（decisions/0027）。"""
-    import json
-
     from seven_deck import audit
 
     monkeypatch.setenv("DECK_DATA_DIR", str(tmp_path))

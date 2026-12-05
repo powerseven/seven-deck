@@ -129,7 +129,7 @@ def test_db_and_wal_are_private():
     from seven_deck import users
 
     db.initialize()
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     db.harden_db_files()
     for name in ("deck.db",):
         mode = os.stat(db.data_dir() / name).st_mode & 0o777

@@ -44,7 +44,7 @@ def test_prune_keeps_latest_14_only():
 
 def test_backup_and_restore_roundtrip():
     db.initialize()
-    uid = users.add_user("kiwi", "pass1234")["id"]
+    uid = users.add_user("kiwi", "pass123456")["id"]
     bookmarks.add(uid, "一", "https://a.example/")
     snapshot = backup.backups_dir() / "manual.db"
     backup.backup_database(snapshot)

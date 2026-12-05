@@ -18,7 +18,7 @@ for i in range(100):
 
 
 def test_two_processes_write_100_bookmarks_each():
-    uid = users.add_user("kiwi", "pass1234")["id"]
+    uid = users.add_user("kiwi", "pass123456")["id"]
     env = dict(os.environ)
     procs = [
         subprocess.Popen(

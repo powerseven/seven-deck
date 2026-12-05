@@ -77,8 +77,9 @@ def test_login_api_sixth_attempt_is_429_and_audited():
             assert r.json()["error"] == "rate_limited"
     assert statuses == [401, 401, 401, 401, 401, 429]
 
-    text = (audit.data_dir() / "writes.log").read_text(encoding="utf-8")
-    assert "auth.login.blocked" in text
+    rows = [r for r in audit.tail(50) if r.get("tool") == "auth.login.blocked"]
+    assert rows, "限流命中必须落审计"
+    text = str(rows)
     assert "wrong-0" not in text and "wrong-5" not in text
 
 

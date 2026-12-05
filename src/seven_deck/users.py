@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 import os
 import secrets
 import time
@@ -287,6 +286,7 @@ def add_user(name: str, password: str, role: str = "member") -> dict[str, Any]:
 
 
 def update_user(uid: str, password: str | None = None, bindings: dict | None = None) -> dict[str, Any] | None:
+    cleaned: dict[str, str] | None = None
     if password is not None:
         existing = user_repo.get(uid)
         if existing is None:
