@@ -145,7 +145,6 @@ async def api_whoami(request: Request) -> Response:
     # 评审 H-1：这段必须挂在 writable 上；只读 sso/v1 不能把身份升级成 CW 会话。
     if writable and name:
         try:
-        
             raw = request.headers.get("cookie", "")
             have = book_svc._cw_session_of(raw)
             cur = book_svc._who_is(raw) if have else ""
