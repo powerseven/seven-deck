@@ -51,8 +51,14 @@ async function readBody(response) {
   try { return await response.json(); } catch (e) { return { _parseError: true }; }
 }
 
+/** 统一错误展示：兼容新信封、旧字符串与网络错误。 */
+export function errText(err, fallback = "未知错误") {
+  if (!err) return fallback;
+  return err.hint || err.message || err.code || fallback;
+}
+
 function showError(err) {
-  const msg = err.hint || err.code || `HTTP ${err.status}`;
+  const msg = errText(err, `HTTP ${err.status}`);
   toast(msg, { tone: "bad", requestId: err.requestId, timeout: 4200 });
   console.error("[api]", err.status, err.code, err.requestId || "无请求 ID");
 }
@@ -113,13 +119,11 @@ export async function api(path, opts = {}) {
       if (!silent) showError(err); else console.error("[api]", err.code, requestId);
       throw err;
     }
-    const err = new ApiError(
-      response.status,
-      String(data.error || ""),
-      String(data.hint || data.error || ""),
-      requestId,
-      data,
-    );
+    const detail = data && typeof data.error === "object" && data.error ? data.error : null;
+    const rawError = data && typeof data.error === "string" ? data.error : "";
+    const code = String((detail && detail.code) || rawError || data.code || "");
+    const hint = String((detail && detail.message) || data.hint || rawError || data.message || "");
+    const err = new ApiError(response.status, code, hint, requestId, data);
     if (!silent) showError(err);
     else console.error("[api]", err.status, err.code || "", requestId || "无请求 ID");
     throw err;

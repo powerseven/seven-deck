@@ -73,7 +73,7 @@ def test_api_admin_password_and_users_role_matrix():
 
     r = c.put(f"/api/admin/users/{member['id']}/password", json={"password": "x" * 7})
     assert r.status_code == 400
-    assert "8" in r.json()["error"]
+    assert "8" in r.json()["error"]["message"]
     assert c.put(f"/api/admin/users/{member['id']}/password", json={"password": "x" * 8}).status_code == 200
 
     r = c.post("/api/users", json={"name": "a9", "password": "x" * 9, "role": "admin"})

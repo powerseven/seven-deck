@@ -210,7 +210,7 @@ def test_api_summary_refuses_private_address(client, monkeypatch):
     monkeypatch.setattr(summaries.httpx, "AsyncClient", boom)
     r = client.post("/api/summary", json={"url": "http://192.168.31.231:8396/", "name": "内网"})
     assert r.status_code == 400
-    assert "内网" in r.json()["hint"]
+    assert "内网" in r.json()["error"]["message"]
 
 
 def test_api_bookmarks_needs_login():

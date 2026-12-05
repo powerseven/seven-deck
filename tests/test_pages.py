@@ -108,7 +108,7 @@ def test_publish_bad_content_type_and_empty():
     assert c.post("/api/publish", cookies=ck, content=b"raw",
                   headers={"Content-Type": "text/plain"}).status_code == 415
     r = c.post("/api/publish", cookies=ck, json={"html": ""})
-    assert r.status_code == 400 and "空" in r.json()["error"]
+    assert r.status_code == 400 and "空" in r.json()["error"]["message"]
 
 
 # ── 发布专用令牌（0049）─────────────────────────────────────────
