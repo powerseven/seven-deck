@@ -9,7 +9,7 @@
 > 简报与继续卡的规则分别归 `decisions/0002`、`decisions/0003`。
 >
 > **当前 P1 架构工作项**：`create_app()` 拆分、routers/services、Pydantic 契约与统一错误信封，
-> 见 `spec/decisions/0087-api-layering.md`；验收以 `main.py < 200`、路由冒烟与 591 条全量测试为准。
+> 见 `spec/decisions/0087-api-layering.md`；验收以 `main.py < 200`、路由冒烟与 592 条全量测试为准。
 
 ## 问题
 

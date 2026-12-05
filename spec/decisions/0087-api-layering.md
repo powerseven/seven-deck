@@ -56,7 +56,7 @@
 
 ```bash
 cd seven-deck
-uv run pytest -q                 # 基线 534 + 新增契约/安全网 = 591 passed
+uv run pytest -q                 # 基线 534 + 新增契约/安全网 = 592 passed
 uv run ruff check src tests
 wc -l src/seven_deck/main.py     # < 200
 ```
