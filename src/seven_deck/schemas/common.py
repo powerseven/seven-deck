@@ -1,0 +1,78 @@
+"""公共契约：请求/响应基类、错误信封与用户/可见性模型（decisions/0087）。"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class RequestModel(BaseModel):
+    """写接口的请求基类：旧客户端多传字段忽略，数字按旧代码习惯转字符串。"""
+
+    model_config = ConfigDict(extra="ignore", coerce_numbers_to_str=True)
+
+
+class ResponseModel(BaseModel):
+    """读接口响应基类：只用于 OpenAPI/契约，运行时 handler 仍返回 JSONResponse。
+
+    `extra="ignore"` 让 schema 不再退化成 `additionalProperties: true`；运行时
+    字段必须显式建模，测试会用真实响应做递归 key 子集校验。
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class JsonObject(BaseModel):
+    """仅保留给动态 MCP/文档场景；业务 200 不得使用。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+
+
+class ErrorEnvelope(BaseModel):
+    ok: bool = False
+    error: ErrorBody
+    request_id: str
+
+
+class OkResponse(ResponseModel):
+    ok: bool = True
+
+
+class LegacyError(BaseModel):
+    error: str
+    hint: str = ""
+
+
+class LegacyValidationError(BaseModel):
+    detail: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class MyLinkModel(ResponseModel):
+    id: str = ""
+    name: str = ""
+    url: str = ""
+
+
+class VisibilityModel(ResponseModel):
+    modules: list[str] = Field(default_factory=list)
+    services: list[str] | None = None
+    ext: list[str] | None = None
+
+
+class UserModel(ResponseModel):
+    id: str = ""
+    name: str = ""
+    role: str = "member"
+    bindings: dict[str, str] = Field(default_factory=dict)
+    vault: dict[str, bool] = Field(default_factory=dict)
+    created: str = ""
+    visibility: VisibilityModel | None = None
+    my_links: list[MyLinkModel] = Field(default_factory=list)
+    last_login: str = ""
+    enabled: bool = True
