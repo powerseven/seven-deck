@@ -612,12 +612,9 @@ def test_player_history_and_lyrics_routes_gate():
     from fastapi.testclient import TestClient
 
     from seven_deck.main import create_app
-    from seven_deck import plays as pl
 
     import tempfile
     monkeydir = tempfile.mkdtemp()
-
-    import seven_deck.config as cfg
 
     old = os.environ.get("DECK_DATA_DIR")
     os.environ["DECK_DATA_DIR"] = monkeydir
@@ -694,7 +691,6 @@ def test_resume_and_position_routes_gate():
 def test_inprogress_merges_and_dedupes(monkeypatch, tmp_path):
     from seven_deck import inprogress as ip
     from seven_deck import resumes as rs
-    from seven_deck import inprogress as _
 
     monkeypatch.setattr(rs, "data_dir", lambda: tmp_path)
 
