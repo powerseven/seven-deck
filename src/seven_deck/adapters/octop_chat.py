@@ -20,7 +20,6 @@ import time
 from typing import Any, AsyncIterator
 from urllib.parse import quote
 
-import httpx
 import websockets
 
 from ..config import settings

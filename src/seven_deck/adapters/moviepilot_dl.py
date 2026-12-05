@@ -15,7 +15,6 @@ import re
 import time
 from typing import Any
 
-import httpx
 
 from .. import users, vault
 from ..audit import record
