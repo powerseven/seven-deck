@@ -77,7 +77,8 @@ def test_icons_exist_and_are_png():
 
 def test_index_head_has_pwa_tags():
     html = (WEB / "index.html").read_text(encoding="utf-8")
-    head = html.split("<style>")[0]
+    head = html.split("</head>")[0]
+    boot = (WEB / "js" / "boot.js").read_text(encoding="utf-8")
     assert 'rel="manifest" href="/manifest.webmanifest"' in head
     assert 'name="theme-color"' in head
     assert 'apple-touch-icon' in head
@@ -85,9 +86,10 @@ def test_index_head_has_pwa_tags():
     assert "viewport-fit=cover" in head
     # 2026-11-05：页面不再注册 SW，改为注销历史 SW + 清 cache（0025 勘误 / 0083）。
     # 「不注册」本身是契约，别让旧的 register 悄悄回来——那会让用户重新卡在旧页面。
-    assert "serviceWorker.register('/sw.js')" not in html
-    assert "getRegistrations" in html
-    assert "unregister" in html
+    combined = html + "\n" + "\n".join(f.read_text(encoding="utf-8") for f in (WEB / "js").glob("*.js"))
+    assert "serviceWorker.register('/sw.js')" not in combined
+    assert "getRegistrations" in boot
+    assert "unregister" in boot
 
 
 def test_no_orphan_icon_reference():

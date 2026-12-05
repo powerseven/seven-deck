@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -79,6 +80,13 @@ _CSP = (
 #: 证书真死了又有 HSTS，浏览器会拒绝加载且不给「继续访问」按钮。
 #: 确认续期在跑之后可以提到 31536000。不加 `preload`——那个是撤不回来的。
 _HSTS = "max-age=2592000; includeSubDomains"
+
+#: 首页专用：拆成 ES modules 后没有内联脚本，`script-src` 可以收紧到 `'self'`。
+#: `style-src` 仍留 `'unsafe-inline'`——页面还有大量内联 style 属性（本轮不迁）。
+_CSP_INDEX = _CSP.replace("script-src 'self' 'unsafe-inline'", "script-src 'self'")
+
+#: 入站 request id 白名单。不合法就重新生成，避免把任意头回显到响应里。
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 #: 这些路径**不戴 deck 的安全头**：`/audiobookshelf/...` 是 ABS 自己的页面，
 #: deck 只做同域转发（0012）。替第三方应用定 CSP，只会把它弄坏——
@@ -2469,10 +2477,11 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         try:
             from . import inprogress
 
-            now_rows = await inprogress.now_items(
+            now_rows = await inprogress.now_items_cached(
                 binding=binding_of(user), limit=12,
                 cookie=request.headers.get("cookie", ""),
-                uid=user.get("id") or "", is_admin=(user.get("role") == "admin"))
+                uid=user.get("id") or "", is_admin=(user.get("role") == "admin"),
+                force=bool(force))
             n_now = len(now_rows)
             brief = dict(payload.get("brief") or {})
             lead = str(brief.get("lead") or "")
@@ -2746,6 +2755,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             }
         )
         if str(body.get("ref") or ""):
+            inprogress.invalidate_now()
             return JSONResponse({"ok": True, "recorded": bool(row)})
         return JSONResponse({"ok": False, "error": "缺条目"}, status_code=400)
 
@@ -2758,7 +2768,9 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             body = await request.json()
         except Exception:  # noqa: BLE001
             body = {}
-        return JSONResponse(await player.spot_save(body or {}))
+        result = await player.spot_save(body or {})
+        inprogress.invalidate_now()
+        return JSONResponse(result)
 
     @app.get("/api/player/resume")
     async def api_player_resume(request: Request) -> JSONResponse:
@@ -2805,15 +2817,15 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             body = await request.json()
         except Exception:  # noqa: BLE001
             body = {}
-        return JSONResponse(
-            await player.save(
-                source,
-                ref,
-                body.get("position") or 0.0,
-                body.get("duration") or 0.0,
-                str(body.get("episode") or ""),
-            )
+        result = await player.save(
+            source,
+            ref,
+            body.get("position") or 0.0,
+            body.get("duration") or 0.0,
+            str(body.get("episode") or ""),
         )
+        inprogress.invalidate_now()
+        return JSONResponse(result)
 
     @app.post("/api/agents/chat")
     async def api_agents_chat(request: Request) -> StreamingResponse:
@@ -2974,14 +2986,19 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         data = await inprogress.library_items(lane, offset=offset, limit=limit)
         return JSONResponse({"ok": True, **data}, headers={"Cache-Control": "no-store"})
     @app.get("/api/now")
-    async def api_now(request: Request) -> JSONResponse:
-        """「正在进行的」（decisions/0045）：页内账 + 服务正账 + 下载中的合一。"""
+    async def api_now(request: Request, force: int = Query(0, ge=0, le=1)) -> JSONResponse:
+        """「正在进行的」（decisions/0045）：页内账 + 服务正账 + 下载中的合一。
+
+        首页不再调它（deck 已下发同一份）；脚本/旧客户端仍可用。
+        默认走 12 秒 SWR（decisions/0084），`?force=1` 显式绕过。
+        """
         user = _current_user(request)
         if user is None:
             return _denied_user()
-        items = await inprogress.now_items(
+        items = await inprogress.now_items_cached(
             binding=binding_of(user), cookie=request.headers.get("cookie", ""),
-            uid=user.get("id") or "", is_admin=(user.get("role") == "admin"))
+            uid=user.get("id") or "", is_admin=(user.get("role") == "admin"),
+            force=bool(force))
         # no-store：这一格随时在变（进度/最近播放）。浏览器缓存旧响应会造成
         # 「明明改成 1 条了，页面上还是 2 条」的假象（2026-11-03 实际踩到）。
         return JSONResponse({"ok": True, "items": items},
@@ -3031,6 +3048,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             return JSONResponse(
                 {"ok": False, "reply": f"出错了：{type(exc).__name__}: {exc}"}, status_code=200
             )
+        inprogress.invalidate_now()
         return JSONResponse(result)
 
     if mcp_app is not None and token:
@@ -3046,7 +3064,11 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             self.app = app
 
         async def __call__(self, scope, receive, send) -> None:
-            if scope.get("type") == "http" and scope.get("path") in ("/", "/index.html", "/login.html", "/music"):
+            _path = scope.get("path", "")
+            if scope.get("type") == "http" and (
+                _path in ("/", "/index.html", "/login.html", "/music")
+                or _path.startswith(("/js/", "/css/"))
+            ):
                 async def _send(message) -> None:
                     if message.get("type") == "http.response.start":
                         headers = MutableHeaders(scope=message)
@@ -3073,11 +3095,23 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                 await self.app(scope, receive, send)
                 return
             https = _is_https(scope)
+            # 入站合法 request id 可回显（排障链路用）；否则生成一个；响应时 setdefault
+            # 不覆盖路由自己设的值（与 CSP 的约定一致）。
+            incoming = ""
+            for key, value in scope.get("headers", []):
+                if key.lower() == b"x-request-id":
+                    incoming = value.decode("latin-1")
+                    break
+            request_id = incoming if _REQUEST_ID_RE.fullmatch(incoming) else secrets.token_hex(16)
 
             async def _send(message) -> None:
                 if message.get("type") == "http.response.start":
                     h = MutableHeaders(scope=message)
-                    h.setdefault("Content-Security-Policy", _CSP)
+                    h.setdefault(
+                        "Content-Security-Policy",
+                        _CSP_INDEX if path in ("/", "/index.html") else _CSP,
+                    )
+                    h.setdefault("X-Request-Id", request_id)
                     h.setdefault("X-Content-Type-Options", "nosniff")
                     h.setdefault("X-Frame-Options", "DENY")
                     h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
