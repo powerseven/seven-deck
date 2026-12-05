@@ -5,8 +5,8 @@ import time
 
 from .config import Settings
 from .adapters.base import make_client
+from .repository import state as state_repo
 
-_cache: dict[str, object] = {"ts": 0.0, "data": {}}
 PROBE_TTL = 60.0
 
 
@@ -21,14 +21,18 @@ async def _probe(client, url: str) -> bool:
 
 async def probe_health(st: Settings, targets: dict[str, str]) -> dict[str, bool]:
     now = time.time()
-    if now - float(_cache["ts"]) < PROBE_TTL and _cache["data"]:
-        return dict(_cache["data"])  # type: ignore[arg-type]
+    ids = list(targets.keys())
+    if not ids:
+        return {}
+    cached = state_repo.probe_get_all()
+    if all(
+        key in cached and now - cached[key][1] < PROBE_TTL for key in ids
+    ):
+        return {key: cached[key][0] for key in ids}
 
     async with make_client(st) as client:
-        ids = list(targets.keys())
         results = await asyncio.gather(*(_probe(client, targets[i]) for i in ids))
 
     data = dict(zip(ids, results))
-    _cache["ts"] = now
-    _cache["data"] = data
+    state_repo.probe_put_many(data, checked_at=now)
     return data

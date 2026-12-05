@@ -54,7 +54,15 @@ DATA_HINTS = re.compile(
 
 PENDING_TTL = 600  # 10 分钟内可确认
 
+#: 兼容旧引用；待确认令牌已落 `pending_confirms` 表，多进程共享。
 _pending: dict[str, dict[str, Any]] = {}
+
+
+def peek_pending(token: str) -> dict[str, Any] | None:
+    """读一条待确认（不消耗），给诊断/测试/错用户校验用。"""
+    from .repository import state as state_repo
+
+    return state_repo.pending_peek(str(token))
 
 
 # ── 待确认的写操作 ──────────────────────────────────────────────────────
@@ -70,31 +78,36 @@ def _store_pending(
     单步就是长度 1 的链——确认、留痕、页面按钮全走同一条路，
     不用为「多步」再维护一套流程。
     """
+    from .repository import state as state_repo
+
     token = uuid.uuid4().hex[:12]
-    _pending[token] = {
-        "steps": steps,
-        "summary": summary,
-        "ts": time.time(),
-        "user": user,
-        "binding": dict(binding or {}),
-    }
+    state_repo.pending_store(
+        {
+            "steps": steps,
+            "summary": summary,
+            "ts": time.time(),
+            "user": user,
+            "binding": dict(binding or {}),
+            "ttl": PENDING_TTL,
+        },
+        token,
+    )
     return token
 
 
 def _store_chain(tokens: list[str], user: str = "", binding: dict[str, str] | None = None) -> str | None:
     """把模型这一轮点出的多个写操作合成一次确认（decisions/0027）。"""
-    steps: list[dict[str, Any]] = []
-    summaries: list[str] = []
-    for t in tokens:
-        item = _pending.pop(t, None)
-        if not item:
-            continue
-        steps.extend(item.get("steps") or [])
-        if item.get("summary"):
-            summaries.append(str(item["summary"]))
-    if not steps:
+    from .repository import state as state_repo
+
+    merged = state_repo.pending_merge(tokens, user, binding, ttl=PENDING_TTL)
+    if not merged:
         return None
-    return _store_pending(steps, "；".join(summaries), user=user, binding=binding)
+    return _store_pending(
+        merged["steps"],
+        merged["summary"],
+        user=user,
+        binding=binding,
+    )
 
 
 def _merge_pending(tokens: list[str], user: str, binding: dict[str, str] | None) -> str | None:
@@ -107,12 +120,9 @@ def _merge_pending(tokens: list[str], user: str, binding: dict[str, str] | None)
 
 
 def _take_pending(token: str) -> dict[str, Any] | None:
-    item = _pending.pop(token, None)
-    if not item:
-        return None
-    if time.time() - item["ts"] > PENDING_TTL:
-        return None
-    return item
+    from .repository import state as state_repo
+
+    return state_repo.pending_take(str(token))
 
 
 # ── 意图识别 ────────────────────────────────────────────────────────────
@@ -1024,14 +1034,19 @@ async def _preview_torrent(torrent_hash: str, paused: bool) -> dict[str, Any]:
 
 async def confirm(token: str, user_name: str = "") -> dict[str, Any]:
     """执行一条待确认的写操作。令牌一次性，而且**谁发起谁确认**。"""
-    item = _take_pending(token)
+    item = peek_pending(token)
     if not item:
         return {"ok": False, "reply": "这个确认已经过期或用过了，重新说一句吧。"}
     if item.get("user") and user_name and item["user"] != user_name:
+        # 错用户不消耗令牌：只有发起人点头才生效。
         return {
             "ok": False,
+            "error": "forbidden",
             "reply": f"这条操作是「{item['user']}」发起的，只有他能确认。让他自己点头，或者重新说一遍。",
         }
+    item = _take_pending(token)
+    if not item:
+        return {"ok": False, "reply": "这个确认已经过期或用过了，重新说一句吧。"}
 
     steps = item.get("steps") or []
     binding = item.get("binding") or {}

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .audit import data_dir, record
+from .repository import library as lib_repo
 
 _SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 MAX_BYTES = 2 * 1024 * 1024  # 单页 2MB：够放 inline 的图/脚本，再多就该拆资源了
@@ -52,19 +53,31 @@ def _read_meta(slug: str) -> dict[str, Any] | None:
 
 
 def list_pages() -> list[dict[str, Any]]:
-    """所有已发布页，最新的在前。"""
-    rows: list[dict[str, Any]] = []
-    for d in pages_dir().iterdir():
-        if not d.is_dir() or not (d / "index.html").exists():
+    """所有已发布页，最新的在前。
+
+    DB 行只是候选：逐个确认 `pages/<slug>/index.html` 真实存在，避免删页/
+    恢复失败留下的「幽灵页」点不开（评审 P2-2）。目录里有 HTML 但 DB 没行
+    的旧页仍会列出，但 GET 不再顺手写库——修复应走显式迁移/发布流程。
+    """
+    root = pages_dir()
+    rows = [
+        r for r in lib_repo.pages_list()
+        if (root / str(r["slug"]) / "index.html").is_file()
+    ]
+    known = {r["slug"] for r in rows}
+    for d in root.iterdir():
+        if d.name in known or not d.is_dir() or not (d / "index.html").exists():
             continue
         meta = _read_meta(d.name) or {}
-        rows.append({
-            "slug": d.name,
-            "title": str(meta.get("title") or d.name),
-            "public": bool(meta.get("public")),
-            "created": float(meta.get("created") or 0),
-            "bytes": int(meta.get("bytes") or (d / "index.html").stat().st_size),
-        })
+        rows.append(
+            {
+                "slug": d.name,
+                "title": str(meta.get("title") or d.name),
+                "public": bool(meta.get("public")),
+                "created": float(meta.get("created") or 0),
+                "bytes": int(meta.get("bytes") or (d / "index.html").stat().st_size),
+            }
+        )
     rows.sort(key=lambda r: r["created"], reverse=True)
     return rows
 
@@ -76,7 +89,10 @@ def get_page(slug: str) -> dict[str, Any] | None:
     f = _dir(slug) / "index.html"
     if not f.exists():
         return None
-    meta = _read_meta(slug) or {}
+    meta = lib_repo.page_get(slug)
+    if meta is None:
+        # 只回退读 meta.json，不在 GET 里写 DB（评审 P2-2）。
+        meta = _read_meta(slug) or {}
     return {
         "slug": slug,
         "title": str(meta.get("title") or slug),
@@ -132,6 +148,7 @@ def publish(
         "bytes": len(body.encode("utf-8")),
     }
     (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    lib_repo.page_upsert({**meta, "updated": time.time()})
     record(
         "page.publish",
         {"slug": slug, "title": meta["title"], "public": meta["public"], "bytes": meta["bytes"]},
@@ -198,6 +215,7 @@ def delete_page(slug: str) -> dict[str, Any] | None:
         shutil.move(str(src), str(dst))
     except Exception:  # noqa: BLE001
         return None
+    lib_repo.page_delete(slug)
     _prune_trash()
     return {"slug": slug, "trashed": dst.name}
 
@@ -245,4 +263,16 @@ def restore_page(trashed: str) -> dict[str, Any] | None:
         shutil.move(str(src), str(dst))
     except Exception:  # noqa: BLE001
         return None
+    meta = _read_meta(slug) or {}
+    html = dst / "index.html"
+    lib_repo.page_upsert(
+        {
+            "slug": slug,
+            "title": str(meta.get("title") or slug),
+            "public": bool(meta.get("public")),
+            "created": float(meta.get("created") or time.time()),
+            "bytes": int(meta.get("bytes") or (html.stat().st_size if html.exists() else 0)),
+            "updated": time.time(),
+        }
+    )
     return {"slug": slug, "restored": name}

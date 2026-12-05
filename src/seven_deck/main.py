@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -29,6 +30,7 @@ from . import proxy as abs_proxy
 from . import users, vault, handoff as sso
 from . import bookmarks as bm
 from . import annotations as anns
+from . import db as state_db
 from . import summaries as sums
 from . import watcher
 from .adapters import hermes_agents, octop_chat
@@ -48,6 +50,7 @@ from . import pages
 from . import publish_tokens
 from .probe import probe_health
 from .registry import health_targets
+from .repository import users as user_repo
 from .snapshot import get_snapshot
 from .users import COOKIE_NAME, SESSION_TTL, binding_of
 
@@ -160,6 +163,18 @@ def _is_public_request(request: Request) -> bool:
     return bool(host) and host in _public_hosts()
 
 
+async def _daily_backup_loop() -> None:
+    """每天 UTC 一份 `.backup`；同名不重复，保留 14 份。"""
+    from . import backup as backup_mod
+
+    while True:
+        try:
+            backup_mod.daily_backup()
+        except Exception as exc:  # noqa: BLE001 - 备份失败不能挡住整站
+            log.warning("daily backup failed: %s", exc)
+        await asyncio.sleep(3600)
+
+
 def create_app(mcp_token: str | None = None) -> FastAPI:
     """应用工厂。`mcp_token` 允许测试覆盖；生产走 `settings.mcp_token`。"""
     token = settings.mcp_token if mcp_token is None else mcp_token
@@ -175,6 +190,12 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        # 状态库必须最先就绪：迁移/导入失败就拒绝启动（decisions/0084）。
+        report = state_db.initialize()
+        log.info("state db ready: %s (v%s, applied=%s)",
+                 state_db.db_path().resolve(), report.get("version"), report.get("applied"))
+        # 每日 .backup（只 Web 进程启动；MCP stdio 不做）
+        backup_task = asyncio.create_task(_daily_backup_loop())
         # 这两个没有长期令牌，只能现登一次播种（decisions/0014、0016）
         for seed, label in ((vault.seed_calibre, "Calibre-Web"), (vault.seed_moviepilot, "MoviePilot")):
             try:
@@ -192,6 +213,9 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 async with mcp_manager.run():
                     yield
         finally:
+            backup_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await backup_task
             if watch_task is not None:
                 watch_task.cancel()
                 try:
@@ -213,9 +237,47 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
+    @app.exception_handler(state_db.StorageBusy)
+    async def _storage_busy(_request, _exc):  # noqa: ANN001
+        return JSONResponse({"ok": False, "error": "storage_busy"}, status_code=503)
+
+    @app.exception_handler(state_db.StorageUnavailable)
+    async def _storage_down(_request, _exc):  # noqa: ANN001
+        return JSONResponse({"ok": False, "error": "storage_unavailable"}, status_code=503)
+
     @app.get("/api/health")
-    async def health() -> dict:
-        return {"ok": True, "version": app.version, "mcp": bool(token)}
+    async def health():
+        payload: dict = {"ok": True, "version": app.version, "mcp": bool(token)}
+        try:
+            info = state_db.verify()
+        except state_db.DatabaseError as exc:
+            # 首次请求（或测试里未跑 lifespan）库还没建：补一次 initialize；
+            # 其他 DB 错误一律反映为不健康，不能继续报 ok=True（评审 P2-7）。
+            if isinstance(exc, state_db.StorageUnavailable) and not state_db.db_path().exists():
+                try:
+                    state_db.initialize()
+                    info = state_db.verify()
+                except Exception as init_exc:  # noqa: BLE001
+                    payload.update(
+                        {"ok": False, "db": {"ok": False, "error": type(init_exc).__name__}}
+                    )
+                    return JSONResponse(payload, status_code=503)
+            else:
+                payload.update({"ok": False, "db": {"ok": False, "error": type(exc).__name__}})
+                return JSONResponse(payload, status_code=503)
+        except Exception as exc:  # noqa: BLE001 - 健康检查永不 500
+            payload.update({"ok": False, "db": {"ok": False, "error": type(exc).__name__}})
+            return JSONResponse(payload, status_code=503)
+        payload["db"] = {
+            "ok": bool(info.get("ok")),
+            "version": info.get("version"),
+            "journal_mode": info.get("journal_mode"),
+            "integrity": info.get("integrity"),
+        }
+        if not info.get("ok"):
+            payload["ok"] = False
+            return JSONResponse(payload, status_code=503)
+        return payload
 
     # ── 单点登录：认 Calibre-Web 的会话（2026-11-01）────────────────────
     # CW 的 cookie 现在发到父域 .tinyseven.cc，deck 子域也能收到。
@@ -991,17 +1053,6 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     def _find_by_id_or_name(uid: str):
         return users.find_user_by_id(uid) or users.find_user(uid)
 
-    def _save_user(u: dict) -> None:
-        data = users._load()
-        arr = data.get("users") or data if isinstance(data.get("users"), list) else data
-        for i, one in enumerate(arr):
-            if one.get("id") == u.get("id"):
-                arr[i] = u
-                break
-        else:
-            arr.append(u)
-        users._save(data)
-
     @app.put("/api/admin/users/{uid}/role")
     async def api_set_role(uid: str, request: Request) -> Response:
         _me = _current_user(request)
@@ -1014,16 +1065,14 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         u = _find_by_id_or_name(uid)
         if not u:
             return JSONResponse({"ok": False, "error": "用户不存在"}, status_code=404)
-        # 2026-11-05 保护：不允许把**最后一个管理员**降级，否则会变成零管理员，
-        # 没人能再进管理视图（这个坑刚踩过一次）。
-        if role != "admin" and (u.get("role") or "") == "admin":
-            admins = [x for x in users.list_users() if (x.get("role") or "") == "admin"]
-            if len(admins) <= 1:
-                return JSONResponse(
-                    {"ok": False, "error": "这是最后一个管理员，不能降级；请先把别人设为 admin"},
-                    status_code=400)
-        u["role"] = role
-        _save_user(u)
+        # 最后管理员检查放进同一个写事务，避免两个管理员并发降级后归零。
+        got, reason = user_repo.set_role(str(u.get("id")), role)
+        if reason == "last_admin":
+            return JSONResponse(
+                {"ok": False, "error": "这是最后一个管理员，不能降级；请先把别人设为 admin"},
+                status_code=400)
+        if got is None:
+            return JSONResponse({"ok": False, "error": "用户不存在"}, status_code=404)
         return JSONResponse({"ok": True, "role": role})
 
     @app.put("/api/admin/users/{uid}/password")
@@ -1041,11 +1090,9 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         if (me.get("role") != "admin") and (target.get("id") != me.get("id")):
             return JSONResponse({"ok": False, "error": "只能改自己的密码"}, status_code=403)
         # 2026-11-05 修 bug：字段名是 password_hash（不是 pw / pw_hash）。
-        # 之前写错字段 → 接口回 200 但密码根本没变。
-        target["password_hash"] = users.hash_password(pw)
-        target.pop("pw", None)
-        target.pop("pw_hash", None)
-        _save_user(target)
+        got = user_repo.set_password_hash(str(target.get("id")), users.hash_password(pw))
+        if got is None:
+            return JSONResponse({"ok": False, "error": "用户不存在"}, status_code=404)
         return JSONResponse({"ok": True})
 
     @app.get("/api/admin/users/{uid}/account")
@@ -1189,11 +1236,17 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     # ── 账号与会话（decisions/0011）─────────────────────────────────────
 
     def _current_user(request: Request) -> dict | None:
-        """cookie 优先；没有就试个人令牌（decisions/0030，手机快捷指令用）。"""
+        """cookie 优先；没有就试个人令牌（decisions/0030，手机快捷指令用）。
+
+        DB 故障必须原样上抛，由 exception handler 返回 503；不能吞成 None，
+        否则「存储坏了」会被误报成「未登录 401」（评审 P2-3）。
+        """
         try:
             user = users.from_request(dict(request.cookies))
             if user:
                 return user
+        except state_db.DatabaseError:
+            raise
         except Exception:  # noqa: BLE001 - 会话坏掉就当没登录
             pass
         header = request.headers.get("authorization", "")
@@ -1201,6 +1254,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         if scheme.lower() == "bearer":
             try:
                 return users.token_user(value.strip())
+            except state_db.DatabaseError:
+                raise
             except Exception:  # noqa: BLE001 - 令牌文件坏了也不该 500
                 return None
         return None
@@ -2363,37 +2418,67 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         return JSONResponse({"ok": True})
 
     # ── 阅读页的划线与批注（decisions/0070）────────────────────────────
-    # 阅读页跑在 book 域名下，跟 deck 不是同一个站；它靠 Calibre 的会话登录，
-    # 所以这里不认 deck 的 cookie，而是把请求带来的 session cookie 拿到
-    # Calibre-Web 上验一次（60 秒缓存，避免每次划线都打一趟）。
-    _cal_sess_cache: dict[str, tuple[float, bool]] = {}
+    # 阅读页跑在 book 域名下，跟 deck 不是同一个站；它靠 Calibre 的会话登录。
+    # 所以：先用请求带来的 `session` cookie 到 Calibre-Web 验一次（60 秒缓存）；
+    # Calibre 门通过后，才用 deck 自己的会话确定「是哪个 deck 用户」。
+    # deck cookie 不能单独当鉴权（评审 P0-5）。
+    _cal_sess_cache: dict[str, tuple[float, bool, str]] = {}
 
-    async def _calibre_ok(request: Request) -> bool:
+    async def _calibre_who(request: Request) -> tuple[bool, str]:
+        """(Calibre 会话有效?, 用户名)。60 秒缓存，成功才解析用户名。"""
         token = request.cookies.get("session") or ""
         if not token:
-            return False
+            return False, ""
         now = time.time()
         hit = _cal_sess_cache.get(token)
         if hit and now - hit[0] < 60:
-            return hit[1]
+            return hit[1], hit[2]
         ok = False
+        username = ""
         try:
-            from .adapters.calibre import check_session
+            from .adapters.calibre import check_session, session_username
 
             ok = await check_session(settings, token)
+            if ok:
+                username = await session_username(settings, token)
         except Exception:  # noqa: BLE001 - 校验不了就当没登录
             ok = False
         if len(_cal_sess_cache) > 200:
             _cal_sess_cache.clear()
-        _cal_sess_cache[token] = (now, ok)
-        return ok
+        _cal_sess_cache[token] = (now, ok, username)
+        return ok, username
+
+    async def _calibre_ok(request: Request) -> bool:
+        return (await _calibre_who(request))[0]
+
+    async def _annotation_user(request: Request) -> tuple[str | None, str]:
+        """批注身份：先过 Calibre 会话门，再解析 deck 用户。
+
+        需求 §6.3 / 决策 0070：用户身份与书库登录二者都要满足。只有 deck cookie
+        没有 Calibre 会话时返回 `need-calibre-login`，不读写、不落到共享桶。
+        """
+        ok, username = await _calibre_who(request)
+        if not ok:
+            return None, "need-calibre-login"
+        user = _current_user(request)
+        if user is not None:
+            return str(user.get("id") or ""), ""
+        if username:
+            uid = vault.find_user_by_svc_username("calibre", username)
+            if not uid:
+                found = users.find_user(username)
+                uid = str(found.get("id") or "") if found else None
+            if uid:
+                return uid, ""
+        return None, "need-user-identity"
 
     @app.get("/api/annotations/{book_id}")
     async def api_annotations_get(book_id: str, request: Request) -> JSONResponse:
-        if not await _calibre_ok(request):
-            return JSONResponse({"ok": False, "error": "need-calibre-login"}, status_code=401)
+        uid, err = await _annotation_user(request)
+        if not uid:
+            return JSONResponse({"ok": False, "error": err or "need-user-identity"}, status_code=401)
         try:
-            items = anns.list_for(book_id)
+            items = anns.list_for(uid, book_id)
         except anns.AnnotationError as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         return JSONResponse({"ok": True, "items": items})
@@ -2401,15 +2486,16 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
     @app.put("/api/annotations/{book_id}")
     async def api_annotations_put(book_id: str, request: Request) -> JSONResponse:
         """整本覆盖（前端发当前全集），重复执行结果一样。"""
-        if not await _calibre_ok(request):
-            return JSONResponse({"ok": False, "error": "need-calibre-login"}, status_code=401)
+        uid, err = await _annotation_user(request)
+        if not uid:
+            return JSONResponse({"ok": False, "error": err or "need-user-identity"}, status_code=401)
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
             return JSONResponse({"ok": False, "error": "body 不是 JSON"}, status_code=400)
         items = body.get("items") if isinstance(body, dict) else None
         try:
-            saved = anns.replace(book_id, items if isinstance(items, list) else [])
+            saved = anns.replace(uid, book_id, items if isinstance(items, list) else [])
         except anns.AnnotationError as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         return JSONResponse({"ok": True, "count": len(saved)})
@@ -2696,7 +2782,7 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
         request: Request, limit: int = Query(50, ge=1, le=100)
     ) -> JSONResponse:
         """最近播放（decisions/0077）：优先用这个人 Emby 账号的跨设备记录，
-        取不到再退回 deck 本地 plays.log（0043）。"""
+        取不到再用状态库里的播放流水（0043/0084）。"""
         user = _current_user(request)
         if user is None:
             return _denied_user()
@@ -3033,6 +3119,8 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
             return JSONResponse(
                 {"ok": False, "reply": f"出错了：{type(exc).__name__}: {exc}"}, status_code=200
             )
+        if isinstance(result, dict) and result.get("error") == "forbidden":
+            return JSONResponse(result, status_code=403)
         return JSONResponse(result)
 
     if mcp_app is not None and token:

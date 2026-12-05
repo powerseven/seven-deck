@@ -11,64 +11,31 @@
 
 from __future__ import annotations
 
-import json
 import time
-from pathlib import Path
 
-from .audit import data_dir
+from .audit import data_dir  # 兼容旧测试 monkeypatch；真实存储在 SQLite
+from .repository import activity as act_repo
 
-MAX_ROWS = 200  # 只留最近这么多条，太长就整体重写收口
-DEDUP_WINDOW = 60.0  # 同一条目 60 秒内重复「开播」不算新记录
-
-
-def _path() -> Path:
-    return data_dir() / "plays.log"
+MAX_ROWS = 200
+DEDUP_WINDOW = 60.0
 
 
 def _rows() -> list[dict[str, object]]:
-    p = _path()
-    if not p.exists():
-        return []
-    out: list[dict[str, object]] = []
-    for line in p.read_text(encoding="utf-8").splitlines():
-        try:
-            row = json.loads(line)
-            if isinstance(row, dict):
-                out.append(row)
-        except ValueError:
-            continue  # 坏行跳过，别让一行垃圾拖垮整个历史
-    return out
+    """兼容旧调用：旧→新。"""
+    return list(reversed(act_repo.plays_tail(MAX_ROWS)))
 
 
 def tail(limit: int = 20) -> list[dict[str, object]]:
-    """最近在听（旧的在前，新的在后），最多 limit 条。"""
-    rows = _rows()[-max(1, min(limit, 100)):]
-    return list(reversed(rows))  # 页面要最新的在上面
+    """最近在听（最新的在前），最多 limit 条。"""
+    return act_repo.plays_tail(limit)  # type: ignore[return-value]
 
 
 def record(row: dict[str, object]) -> bool:
     """记一次「开播」。同一条目 60 秒内连播不算重复（切队列刷出来的）。"""
     fields = {k: row.get(k, "") for k in ("src", "ref", "ep")}
-    rows = _rows()
-    now = time.time()
-    if rows:
-        last = rows[-1]
-        try:
-            same = all(str(last.get(k, "")) == str(v) for k, v in fields.items())
-            fresh = (now - float(last.get("t") or 0)) < DEDUP_WINDOW
-            if same and fresh:
-                return False
-        except (TypeError, ValueError):
-            pass
     entry = {
         "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "t": now,
+        "t": time.time(),
         **{k: str(v)[:200] for k, v in row.items() if k in ("src", "ref", "ep", "title", "sub")},
     }
-    rows.append(entry)
-    p = _path()
-    p.write_text(
-        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows[-MAX_ROWS:]),
-        encoding="utf-8",
-    )
-    return True
+    return act_repo.plays_record(entry)

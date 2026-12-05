@@ -268,7 +268,7 @@ async def provision(
         secrets_out["reader"] = pwd_rd
         vault.set_credential(deck_user["id"], "calibre", username, pwd_rd, token="")
 
-        # ⚠️ users.json 的 bindings 才是「读谁的进度」的开关（binding_of → 各 adapter）。
+        # ⚠️ bindings 表才是「读谁的进度」的开关（binding_of → 各 adapter）。
         # 只落 vault 不落这里的话，新成员的 /api/now 会回落到管理员默认用户，
         # 看到的是 **tinyseven 的进度**（2026-11-03 用 family_test 实测到）。
         users.update_user(deck_user["id"], bindings={

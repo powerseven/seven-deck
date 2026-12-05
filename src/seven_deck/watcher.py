@@ -6,8 +6,8 @@
 2. **下载盘将满**：低于阈值发一条，回到阈值以上再发一条「回来了」。
 3. **新种子下完**：按 hash 对比上一轮，只报新完成的。
 
-事件落在 `.data/notifications.json`（最新在前、留最近 200 条），
-巡检状态落在 `.data/watch_state.json`。同一事件 6 小时内不重复——
+事件落在 SQLite `notifications` 表（最新在前、留最近 200 条），
+巡检状态落在 `runtime_state(key='main')`。同一事件 6 小时内不重复——
 重启容器、探测抖动都不会刷屏。
 
 一个检查炸了只跳过这一条，不影响另外两条，更不影响页面（硬规则 3）。
@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 import uuid
@@ -27,6 +26,8 @@ from .adapters.qbittorrent import QBittorrentAdapter
 from .audit import data_dir
 from .config import Settings, settings
 from .registry import health_targets, load_services
+from . import db
+from .repository import state as state_repo
 
 log = logging.getLogger("seven_deck.watcher")
 
@@ -40,30 +41,50 @@ MAX_BODY = 160
 
 
 def _events_path():
-    return data_dir() / "notifications.json"
+    return data_dir(create=False) / "notifications.json"
 
 
 def _state_path():
-    return data_dir() / "watch_state.json"
+    return data_dir(create=False) / "watch_state.json"
 
 
 def _read_json(path, default):
+    """兼容旧调用：按文件名从 SQLite 读。"""
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - 文件坏了就当没有，巡检不能因此停摆
+        name = path.name
+    except AttributeError:
         return default
+    if name == "notifications.json":
+        return {"events": state_repo.notifications_all()}
+    if name == "watch_state.json":
+        return state_repo.runtime_get("main")
+    if name == "notify_read.json":
+        with db.read_conn() as con:
+            rows = con.execute("SELECT user_key, last_read_ts FROM notification_reads")
+            return {str(r["user_key"]): str(r["last_read_ts"]) for r in rows}
+    return default
+
 
 def _write_json(path, data) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    """兼容旧调用：按文件名写 SQLite（不再落 JSON 文件）。"""
+    try:
+        name = path.name
+    except AttributeError:
+        return
+    if name == "notifications.json":
+        state_repo.notifications_replace(
+            list((data or {}).get("events") or []) if isinstance(data, dict) else []
+        )
+    elif name == "watch_state.json":
+        state_repo.runtime_set("main", data if isinstance(data, dict) else {})
+    elif name == "notify_read.json" and isinstance(data, dict):
+        for key, value in data.items():
+            state_repo.notification_mark_read(str(key), str(value))
 
 
 def events() -> list[dict[str, Any]]:
-    """最新在前。只读文件，页面轮询也走这里。"""
-    raw = _read_json(_events_path(), {"events": []})
-    out = raw.get("events") if isinstance(raw, dict) else None
-    return out if isinstance(out, list) else []
+    """最新在前。页面轮询也走这里。"""
+    return state_repo.notifications_all()
 
 
 async def _probe_targets(st: Settings, targets: dict[str, str]) -> dict[str, bool]:
@@ -121,6 +142,9 @@ def push(
         "severity": severity,
         "title": title,
         "body": body[:MAX_BODY],
+        # 落库时用：event_key 用于跨进程去重，_cooldown 用于同事务二次冷却校验。
+        "key": key,
+        "_cooldown": cooldown,
     }
     evs.insert(0, event)
     del evs[MAX_EVENTS:]
@@ -235,7 +259,7 @@ def disk_torrent_events(
 
 async def run_checks(st: Settings) -> list[dict[str, Any]]:
     """跑一轮巡检，返回这一轮新产生的事件。"""
-    state = _read_json(_state_path(), {})
+    state = state_repo.runtime_get("main")
     evs = events()
     before_ids = {str(e.get("id")) for e in evs}
 
@@ -272,10 +296,12 @@ async def run_checks(st: Settings) -> list[dict[str, Any]]:
     except Exception:  # noqa: BLE001 - qB 不通不影响服务状态那条
         log.warning("巡检：qBittorrent 事实拉取失败（这一轮跳过磁盘/种子）")
 
-    _write_json(_state_path(), state)
-    if len(evs) != len(before_ids):
-        _write_json(_events_path(), {"events": evs})
-    return [e for e in evs if str(e.get("id")) not in before_ids]
+    after_ids = {str(e.get("id")) for e in evs}
+    new_ids = after_ids - before_ids
+    # 状态更新和新事件落库必须在同一个写事务里；这里还会事务内二次校验冷却，
+    # 并只 INSERT 新事件，不会把别的 worker 刚写的事件整表覆盖掉（评审 P1-3）。
+    inserted = state_repo.persist_watch(state, evs, new_ids, cooldown_default=COOLDOWN)
+    return inserted
 
 
 def enabled() -> bool:
@@ -302,20 +328,15 @@ async def loop(st: Settings | None = None) -> None:
 # ── 已读标记（按人）────────────────────────────────────────────────
 
 def _read_path():
-    return data_dir() / "notify_read.json"
+    return data_dir(create=False) / "notify_read.json"
 
 
 def read_marker(who: str) -> str:
-    raw = _read_json(_read_path(), {})
-    return str(raw.get(who) or "") if isinstance(raw, dict) else ""
+    return state_repo.notification_read_marker(who)
 
 
 def mark_read(who: str) -> None:
-    raw = _read_json(_read_path(), {})
-    if not isinstance(raw, dict):
-        raw = {}
-    raw[who] = _now_iso()
-    _write_json(_read_path(), raw)
+    state_repo.notification_mark_read(who, _now_iso())
 
 
 def unread(who: str) -> int:

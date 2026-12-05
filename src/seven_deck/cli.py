@@ -16,7 +16,7 @@ import asyncio
 import getpass
 import sys
 
-from . import users, vault
+from . import db, users, vault
 from .config import settings
 
 APPS = {"emby": "Emby", "abs": "Audiobookshelf", "calibre": "Calibre-Web"}
@@ -56,6 +56,7 @@ def _bind(app: str, user: dict, username: str, password: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    db.initialize()
     parser = argparse.ArgumentParser(prog="seven_deck", description="七小站 的命令行小工具")
     sub = parser.add_subparsers(dest="cmd", required=True)
 

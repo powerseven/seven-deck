@@ -28,10 +28,11 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
-from .audit import data_dir
 from .config import settings
+from .repository import activity as act_repo
 
-_FILE = data_dir() / "summaries.json"
+#: 兼容旧测试 monkeypatch；真实存储在 SQLite。
+_FILE = None
 
 TTL = 30 * 24 * 3600
 #: 抓失败的记录只留一小时——站点可能只是当时抽风，别把失败缓存一个月
@@ -53,24 +54,13 @@ _OG_DESC_RE = re.compile(
 
 
 def _load() -> dict[str, Any]:
-    if not _FILE.exists():
-        return {}
-    try:
-        raw = json.loads(_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
+    """兼容旧调用：从 SQLite 读全部摘要缓存。"""
+    return act_repo.summaries_all()
 
 
 def _save(data: dict[str, Any]) -> None:
-    _FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = _FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_FILE)
-    try:
-        os.chmod(_FILE, 0o600)
-    except OSError:  # noqa: BLE001
-        pass
+    """兼容旧调用：整表同步到 SQLite。"""
+    act_repo.summaries_sync(data if isinstance(data, dict) else {})
 
 
 def _key(url: str) -> str:
@@ -243,7 +233,7 @@ async def _rewrite(name: str, url: str, title: str, desc: str) -> str:
 
 def cached(url: str) -> dict[str, Any] | None:
     """缓存里现成的摘要（没过期才算；抓失败的只留一小时）。"""
-    row = _load().get(_key(url))
+    row = act_repo.summary_get(_key(url))
     if not isinstance(row, dict):
         return None
     ttl = ERROR_TTL if row.get("source") == "error" else TTL
@@ -294,10 +284,5 @@ async def summarize(name: str, url: str, force: bool = False) -> dict[str, Any]:
 
 
 def _cache(url: str, row: dict[str, Any]) -> None:
-    data = _load()
-    data[_key(url)] = row
-    # 只留最近 200 条，防止文件无限长
-    if len(data) > 200:
-        keep = sorted(data.items(), key=lambda kv: float((kv[1] or {}).get("fetched_at") or 0))
-        data = dict(keep[-200:])
-    _save(data)
+    # 写入与 200 条裁剪在 repository 的同一个事务里完成（评审 P2-3）。
+    act_repo.summary_put(_key(url), row)

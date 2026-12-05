@@ -7,22 +7,21 @@
 - **各人的收藏**：每人自己加的，只给自己看（跟 0011 的「各看各的」一致），
   可以改、可以删。
 
-存 `.data/bookmarks.json`，按 deck 用户 id 分组。写入是原子的，权限 0600。
+存状态库 `bookmarks` 表（decisions/0084），按 deck 用户 id 分组；单行 UPSERT。
 """
 
 from __future__ import annotations
 
-import json
-import os
 import secrets
 import time
 from typing import Any
 from urllib.parse import urlparse
 
-from .audit import data_dir
 from .registry import load_services
+from .repository import library as lib_repo
 
-_FILE = data_dir() / "bookmarks.json"
+#: 兼容旧测试 monkeypatch；真实存储在 SQLite。
+_FILE = None
 
 MAX_NAME = 40
 MAX_DESC = 120
@@ -37,24 +36,13 @@ class BookmarkError(ValueError):
 # ── 存盘 ────────────────────────────────────────────────────────────────
 
 def _load() -> dict[str, dict[str, Any]]:
-    if not _FILE.exists():
-        return {}
-    try:
-        raw = json.loads(_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
+    """兼容旧调用：`{uid: {bid: item}}`；数据来自 SQLite。"""
+    return lib_repo.bookmarks_all_grouped()
 
 
 def _save(data: dict[str, Any]) -> None:
-    _FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = _FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_FILE)
-    try:
-        os.chmod(_FILE, 0o600)
-    except OSError:  # noqa: BLE001 - 某些挂载点改不了就别挡道
-        pass
+    """兼容旧调用：整组同步到 SQLite（不再写 JSON 文件）。"""
+    lib_repo.bookmarks_sync(data if isinstance(data, dict) else {})
 
 
 # ── 校验 ────────────────────────────────────────────────────────────────
@@ -105,10 +93,7 @@ def builtin() -> list[dict[str, Any]]:
 
 def mine(uid: str) -> list[dict[str, Any]]:
     """这个人自己加的收藏。"""
-    rows = (_load().get(uid) or {})
-    items = list(rows.values())
-    items.sort(key=lambda b: b.get("created", 0))
-    return items
+    return lib_repo.bookmarks_mine(uid)
 
 
 def list_for(uid: str) -> list[dict[str, Any]]:
@@ -117,7 +102,7 @@ def list_for(uid: str) -> list[dict[str, Any]]:
 
 
 def get(uid: str, bid: str) -> dict[str, Any] | None:
-    return (_load().get(uid) or {}).get(bid)
+    return lib_repo.bookmark_get(uid, bid)
 
 
 # ── 写 ──────────────────────────────────────────────────────────────────
@@ -130,8 +115,6 @@ def add(uid: str, name: str, url: str, desc: str = "") -> dict[str, Any]:
         raise BookmarkError("名字不能为空")
     link = check_url(url)
     note = _clean_text(desc, MAX_DESC, "备注")
-    data = _load()
-    rows = data.setdefault(uid, {})
     bid = "bm_" + secrets.token_hex(6)
     item = {
         "id": bid,
@@ -142,41 +125,29 @@ def add(uid: str, name: str, url: str, desc: str = "") -> dict[str, Any]:
         "created": int(time.time()),
         "updated": int(time.time()),
     }
-    rows[bid] = item
-    _save(data)
-    return item
+    return lib_repo.bookmark_add(uid, item)
 
 
 def update(uid: str, bid: str, name: str | None = None, url: str | None = None,
            desc: str | None = None) -> dict[str, Any]:
-    data = _load()
-    rows = data.get(uid) or {}
-    item = rows.get(bid)
-    if item is None:
-        raise BookmarkError("没有这条收藏")
+    """改字段；读当前值 + 写回在同一事务里（评审 P2-3）。"""
     if name is not None:
         title = _clean_text(name, MAX_NAME, "名字")
         if not title:
             raise BookmarkError("名字不能为空")
-        item["name"] = title
+        name = title
     if url is not None:
-        item["url"] = check_url(url)
+        url = check_url(url)
     if desc is not None:
-        item["desc"] = _clean_text(desc, MAX_DESC, "备注")
-    item["updated"] = int(time.time())
-    rows[bid] = item
-    data[uid] = rows
-    _save(data)
+        desc = _clean_text(desc, MAX_DESC, "备注")
+    item = lib_repo.bookmark_update_fields(
+        uid, bid, name=name, url=url, desc=desc, updated=int(time.time())
+    )
+    if item is None:
+        raise BookmarkError("没有这条收藏")
     return item
 
 
 def delete(uid: str, bid: str) -> bool:
     """删掉自己的一条收藏。内置默认删不掉（它属于 services.yaml）。"""
-    data = _load()
-    rows = data.get(uid) or {}
-    if bid not in rows:
-        return False
-    rows.pop(bid)
-    data[uid] = rows
-    _save(data)
-    return True
+    return lib_repo.bookmark_delete(uid, bid)

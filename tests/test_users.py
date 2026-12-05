@@ -140,3 +140,42 @@ def test_member_name_keeps_single_quote_verbatim():
     with client:
         client.post("/api/login", json={"name": evil, "password": "pass1234"})
         assert client.get("/api/users").json()["users"][0]["name"] == evil
+
+
+def test_clearing_bindings_removes_old_rows():
+    """评审 P1-2：清空绑定后 binding_of 不能再返回旧账号。"""
+    admin = users.add_user("七七", "pass1234")
+    users.update_user(admin["id"], bindings={"emby": "e111", "abs": "a111"})
+    assert users.binding_of(users.find_user_by_id(admin["id"])) == {"emby": "e111", "abs": "a111"}
+    got = users.update_user(admin["id"], bindings={})
+    assert got is not None
+    assert users.binding_of(users.find_user_by_id(admin["id"])) == {}
+    from seven_deck import db
+
+    with db.read_conn() as con:
+        assert con.execute(
+            "SELECT COUNT(*) FROM bindings WHERE user_id=?", (admin["id"],)
+        ).fetchone()[0] == 0
+
+
+def test_last_admin_cannot_be_demoted_atomically():
+    """评审 P0-4：最后一个管理员降级必须在事务内判断。"""
+    from seven_deck.repository import users as user_repo
+
+    first = users.add_user("七七", "pass1234")
+    second = users.add_user("kiwi", "pass1234", role="admin")
+    got, reason = user_repo.set_role(second["id"], "member")
+    assert got is not None and reason == ""
+    got, reason = user_repo.set_role(first["id"], "member")
+    assert got is None and reason == "last_admin"
+    assert users.find_user_by_id(first["id"])["role"] == "admin"
+
+
+def test_stale_full_snapshot_does_not_delete_concurrent_user():
+    """评审 P0-4：旧整表快照回写也不能删掉并发新建的用户。"""
+    alice = users.add_user("alice", "pass1234")
+    snapshot = users._load()
+    eve = users.add_user("eve", "pass1234")
+    users.set_modules(alice["id"], ["now"])
+    users._save(snapshot)
+    assert users.find_user_by_id(eve["id"]) is not None
