@@ -86,12 +86,24 @@ class AgentModel(ResponseModel):
     label: str = ""
 
 
+class BriefItemModel(ResponseModel):
+    svc: str = ""
+    severity: str = ""
+    text: str = ""
+    evidence: str = ""
+
+
+class BriefDegradedModel(ResponseModel):
+    svc: str = ""
+    error: str = ""
+
+
 class BriefModel(ResponseModel):
     generated_at: str = ""
     headline: str = ""
     lead: str = ""
-    items: list[dict[str, Any]] = Field(default_factory=list)
-    degraded: list[str] = Field(default_factory=list)
+    items: list[BriefItemModel] = Field(default_factory=list)
+    degraded: list[BriefDegradedModel] = Field(default_factory=list)
     in_progress: int = 0
 
 
@@ -133,10 +145,29 @@ class MeResponse(ResponseModel):
     modules: list[str] = Field(default_factory=list)
 
 
+class NotificationEventModel(ResponseModel):
+    id: str = ""
+    ts: str = ""
+    kind: str = ""
+    severity: str = "info"
+    title: str = ""
+    body: str = ""
+
+
 class NotificationsResponse(ResponseModel):
-    events: list[dict[str, Any]] = Field(default_factory=list)
+    events: list[NotificationEventModel] = Field(default_factory=list)
     unread: int = 0
     watching: bool = False
+
+
+class ReadingItemModel(ResponseModel):
+    source: str = ""
+    kind: str = ""
+    title: str = ""
+    subtitle: str = ""
+    image_url: str | None = None
+    progress: float | None = None
+    deep_link: str = ""
 
 
 class ReadingResponse(ResponseModel):
@@ -144,7 +175,7 @@ class ReadingResponse(ResponseModel):
     reason: str = ""
     authenticated: bool = False
     user: dict[str, Any] | None = None
-    recent: list[dict[str, Any]] = Field(default_factory=list)
+    recent: list[ReadingItemModel] = Field(default_factory=list)
 
 
 class TeamDecisionModel(ResponseModel):
@@ -212,6 +243,17 @@ class NowResponse(ResponseModel):
     items: list[NowItemModel] = Field(default_factory=list)
 
 
+class SearchHitModel(ResponseModel):
+    source: str = ""
+    kind: str = ""
+    title: str = ""
+    subtitle: str = ""
+    deep_link: str = ""
+    year: int | None = None
+    id: str = ""
+    image_url: str = ""
+
+
 class AskResponse(ResponseModel):
     ok: bool = False
     reply: str = ""
@@ -224,7 +266,7 @@ class AskResponse(ResponseModel):
     soft: bool = False
     preview: dict[str, Any] | None = None
     summary: str = ""
-    hits: list[dict[str, Any]] = Field(default_factory=list)
+    hits: list[SearchHitModel] = Field(default_factory=list)
 
 
 class AskConfirmResponse(ResponseModel):
