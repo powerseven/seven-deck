@@ -8,10 +8,9 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from .audit import data_dir
+from .repository import activity as act_repo
 
 #: 每人保留多少条（用户 + 助手各算一条）≈ 最近 20 轮
 MAX_ROWS = 40
@@ -21,22 +20,14 @@ MAX_CHARS = 400
 CONTEXT_TURNS = 8
 
 
-def _path():
-    return data_dir() / "chat.json"
-
-
 def _load() -> dict[str, Any]:
-    try:
-        raw = json.loads(_path().read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - 文件坏了当没有，别影响提问
-        return {}
-    return raw if isinstance(raw, dict) else {}
+    """兼容旧调用：从 SQLite 读全部对话记忆。"""
+    return act_repo.chat_all()
 
 
 def _save(data: dict[str, Any]) -> None:
-    tmp = _path().with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_path())
+    """兼容旧调用：整表同步到 SQLite。"""
+    act_repo.chat_sync(data if isinstance(data, dict) else {}, limit=MAX_ROWS)
 
 
 def _key(user: str) -> str:
@@ -47,30 +38,13 @@ def append(user: str, role: str, content: str) -> None:
     text = (content or "").strip()
     if not text:
         return
-    data = _load()
-    rows = data.get(_key(user))
-    rows = rows if isinstance(rows, list) else []
-    rows.append({"role": role, "content": text[:MAX_CHARS]})
-    data[_key(user)] = rows[-MAX_ROWS:]
-    _save(data)
+    act_repo.chat_append(_key(user), role, text[:MAX_CHARS], limit=MAX_ROWS)
 
 
 def recent(user: str, limit: int = CONTEXT_TURNS) -> list[dict[str, str]]:
     """取最近若干条，返回 OpenAI messages 形状（只含 role/content）。"""
-    rows = _load().get(_key(user))
-    if not isinstance(rows, list):
-        return []
-    out = []
-    for row in rows[-(limit * 2):]:
-        if isinstance(row, dict) and row.get("role") in ("user", "assistant"):
-            out.append({"role": row["role"], "content": str(row.get("content") or "")})
-    return out
+    return act_repo.chat_recent(_key(user), turns=limit)
 
 
 def clear(user: str) -> bool:
-    data = _load()
-    if _key(user) not in data:
-        return False
-    data.pop(_key(user), None)
-    _save(data)
-    return True
+    return act_repo.chat_clear(_key(user))

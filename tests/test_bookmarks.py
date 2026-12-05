@@ -6,9 +6,6 @@
 
 from __future__ import annotations
 
-import json
-import time
-
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -23,7 +20,7 @@ def isolated_bookmarks(tmp_path, monkeypatch):
     monkeypatch.setattr(summaries, "_FILE", tmp_path / "summaries.json")
     monkeypatch.setattr(users, "_USERS_FILE", tmp_path / "users.json")
     monkeypatch.setattr(users, "_SESSION_FILE", tmp_path / "session.key")
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     yield
 
 
@@ -31,7 +28,7 @@ def isolated_bookmarks(tmp_path, monkeypatch):
 def client():
     c = TestClient(create_app(mcp_token=""))
     with c:
-        c.post("/api/login", json={"name": "kiwi", "password": "pass1234"})
+        c.post("/api/login", json={"name": "kiwi", "password": "pass123456"})
         yield c
 
 
@@ -64,7 +61,7 @@ def test_bookmark_url_must_be_public_scheme():
 
 def test_bookmarks_are_per_user():
     a = users.find_user("kiwi")["id"]
-    b = users.add_user("melon", "pass1234")["id"]
+    b = users.add_user("melon", "pass123456")["id"]
     bookmarks.add(a, "我的", "https://a.example/")
     assert len(bookmarks.mine(a)) == 1
     assert bookmarks.mine(b) == []          # 别人的收藏我看不到

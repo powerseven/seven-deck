@@ -34,7 +34,7 @@ def no_env_tokens(monkeypatch):
 # ── 凭据库 ──────────────────────────────────────────────────────────────
 
 def test_vault_roundtrip_and_status():
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     uid = users.find_user("kiwi")["id"]
     assert vault.status(uid) == {svc: None for svc in vault.SERVICES}
 
@@ -65,7 +65,7 @@ def test_vault_roundtrip_and_status():
 
 
 def test_vault_bad_or_tampered_blob_returns_none():
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     uid = users.find_user("kiwi")["id"]
     vault.set_credential(uid, "abs", "u", "p", "t", "a1")
     data = vault._load()
@@ -80,8 +80,8 @@ def test_vault_bad_or_tampered_blob_returns_none():
 
 
 def test_seed_from_env_gives_admin_only():
-    admin = users.add_user("七七", "pass1234")
-    member = users.add_user("kiwi", "pass1234")
+    admin = users.add_user("七七", "pass123456")
+    member = users.add_user("kiwi", "pass123456")
     monkeypatch_settings = SimpleNamespace(
         emby_key="adminkey", abs_key="adminjwt", emby_user="e777"
     )
@@ -139,7 +139,7 @@ def test_check_then_guard():
 
 
 def test_ticket_roundtrip_and_replay_and_expiry():
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     uid = users.find_user("kiwi")["id"]
     t = handoff.issue("abs", uid, "/audiobookshelf/item/9", host="deck.tinyseven.cc:7777")
     pay = handoff.consume(t, host="deck.tinyseven.cc:7777")
@@ -179,7 +179,7 @@ def test_ticket_roundtrip_and_replay_and_expiry():
 # ── 代登录取 token（ensure_token 的静默保鲜） ─────────────────────────────
 
 def test_ensure_token_fresh_token_no_callout():
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     uid = users.find_user("kiwi")["id"]
     vault.set_credential(uid, "emby", "u", "p", "tok", "e1", "srv")
 
@@ -198,7 +198,7 @@ def test_ensure_token_fresh_token_no_callout():
 
 
 def test_ensure_token_reauths_on_stale():
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     uid = users.find_user("kiwi")["id"]
     vault.set_credential(uid, "abs", "u", "p", "old", "a1")
     vault.update_token(uid, "abs", "old", "a1")
@@ -221,7 +221,7 @@ def test_ensure_token_reauths_on_stale():
 
 
 def test_ensure_token_no_password_and_dead_token_raises():
-    users.add_user("kiwi", "pass1234")
+    users.add_user("kiwi", "pass123456")
     uid = users.find_user("kiwi")["id"]
     vault.set_credential(uid, "abs", "u", "", "dead", "a1")  # 密钥播种这类：无密码
 
@@ -269,10 +269,10 @@ def bound_client(monkeypatch):
     monkeypatch.setattr(calibre_mod, "authenticate", lambda *a, **k: fake_calibre_auth(*a, **k))
     monkeypatch.setattr(vault.settings, "emby_public", "https://emby.tinyseven.cc:7777", raising=False)
     monkeypatch.setattr(vault.settings, "calibre_public", "https://book.tinyseven.cc:7777", raising=False)
-    users.add_user("kiwi", "pass1234")  # 第一个账号=管理员
+    users.add_user("kiwi", "pass123456")  # 第一个账号=管理员
     client = TestClient(create_app(mcp_token=""))
     with client:
-        client.post("/api/login", json={"name": "kiwi", "password": "pass1234"})
+        client.post("/api/login", json={"name": "kiwi", "password": "pass123456"})
         yield client
 
 
@@ -470,7 +470,6 @@ def test_abs_proxy_serves_socket_io_polling(bound_client, monkeypatch):
 
 def test_abs_proxy_down_serves_502_not_crash(bound_client, monkeypatch):
     import seven_deck.proxy as proxy
-    from seven_deck.config import settings
 
     def boom_factory():
         return httpx.AsyncClient(transport=httpx.MockTransport(

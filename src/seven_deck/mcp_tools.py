@@ -60,7 +60,7 @@ INSTRUCTIONS = """\
 - 默认只预览。返回「现在是什么样 → 会变成什么样」，什么都不改。
 - 确认无误后加 apply=true 再调一次，才真的写。
 - 写的是绝对值（进度=第几秒、已看=true、暂停=true），重复执行结果一样。
-- 每次真的写入都记进 .data/writes.log，可以用 recent_writes 查。
+- 每次真的写入都记进状态库 audit 表（decisions/0084），可以用 recent_writes 查。
 
 使用建议：
 - 想知道「现在有什么要紧事」→ get_brief
@@ -243,7 +243,10 @@ async def tool_play_music(query: str) -> dict[str, Any]:
 
 
 async def tool_recent_writes(limit: int = 20) -> dict[str, Any]:
-    rows = recent_write_log(limit=max(1, min(limit, 100)))
+    try:
+        rows = recent_write_log(limit=max(1, min(limit, 100)))
+    except Exception as exc:  # noqa: BLE001 - 工具层返回结构化失败，不抛协议错误
+        return _failure(exc)
     return {"ok": True, "count": len(rows), "writes": rows}
 
 
@@ -299,7 +302,7 @@ async def tool_add_stack(name: str, compose: str, apply: bool = False, actor: st
 
     默认只预览；apply=true 才真写。只允许**新建**：已有栈一律拒绝；
     不做删除 / 改名 / 改已有 compose。落盘不等于启动——启动去 Dockge
-    面板点「启动」，那一步是天生的二次确认。写完记 writes.log。
+    面板点「启动」，那一步是天生的二次确认。写完记进 audit 表。
     """
     name, compose = str(name or ""), str(compose or "")
     if not apply:
@@ -552,7 +555,7 @@ def build_mcp_server() -> MCPServer:
             "把 Emby/ABS/Calibre 的全部条目（标题/简介/类型/ID）同步成 WeKnora 知识库 "
             "deck-library 的文档，语义搜索（search_library 的 auto/semantic 模式）靠它才能按意思搜。"
             "**默认只预览**：回报缺多少要建、多少要更新、多少陈旧要删；apply=true 才真的写。"
-            "同步是绝对值（重复执行结果一样）；写完重列核对；每次留痕 .data/writes.log。"
+            "同步是绝对值（重复执行结果一样）；写完重列核对；每次留痕 audit 表。"
             "只动 deck 自己建的知识库，不会碰你在 WeKnora 里的其他文档。"
         ),
         annotations=WRITE,
@@ -567,7 +570,7 @@ def build_mcp_server() -> MCPServer:
             "把某条 Emby 影片/剧集的播放位置设成第几秒（绝对值，重复执行结果一样）。"
             "item_id 用 search_library 返回的 `id` 字段。"
             "**默认只预览**：返回现在的值和会变成的值，什么都不改；确认后加 apply=true 才会真的写。"
-            "每次真的写入都会记进 .data/writes.log。"
+            "每次真的写入都会记进 audit 表（decisions/0084）。"
         ),
         annotations=WRITE,
     )
@@ -622,7 +625,7 @@ def build_mcp_server() -> MCPServer:
     @server.tool(
         name="recent_writes",
         title="最近改过什么",
-        description="读写操作日志（.data/writes.log）的最近若干条：什么时候、哪个工具、改了什么。",
+        description="读写操作日志（SQLite `audit` 表，原 `.data/writes.log`）的最近若干条：什么时候、哪个工具、改了什么。",
         annotations=READ_ONLY,
     )
     async def recent_writes(limit: int = 20) -> dict[str, Any]:

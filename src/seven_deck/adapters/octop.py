@@ -15,8 +15,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
-
 from .base import AuthError, WriteError, make_client
 
 LOGIN_PATH = "/api/auth/login"

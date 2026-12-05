@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from seven_deck import pages, users
-from seven_deck.main import _CSP, _HSTS, create_app
+from seven_deck.main import _CSP, _CSP_INDEX, _HSTS, create_app
 
 
 @pytest.fixture()
@@ -42,7 +42,7 @@ def _login(c: TestClient, name="seven"):
 
 def test_index_gets_security_headers(client):
     h = client.get("/").headers
-    assert h["content-security-policy"] == _CSP
+    assert h["content-security-policy"] == _CSP_INDEX
     assert h["x-content-type-options"] == "nosniff"
     assert h["x-frame-options"] == "DENY"
     assert h["referrer-policy"] == "strict-origin-when-cross-origin"
@@ -55,6 +55,36 @@ def test_api_and_go_page_get_headers_too(client):
         h = client.get(path).headers
         assert h["x-content-type-options"] == "nosniff", path
         assert h["content-security-policy"] == _CSP, path
+
+
+def test_index_script_src_is_self_only():
+    """首页拆成 module 后不再有内联脚本，script-src 可以去掉 unsafe-inline。
+
+    只解析 script-src 指令，别断言整个头没有 unsafe-inline——style-src 还有。
+    """
+    def script_src(csp: str) -> str:
+        return [p.strip() for p in csp.split(";") if p.strip().startswith("script-src")][0]
+
+    assert script_src(_CSP_INDEX) == "script-src 'self'"
+    assert "unsafe-inline" in _CSP.split("style-src")[1].split(";")[0]
+
+
+def test_other_pages_keep_the_loose_csp(client):
+    """/music、/login、/admin 仍是内联脚本，CSP 不能一起收紧。"""
+    for path in ("/music", "/login.html"):
+        h = client.get(path).headers
+        assert h["content-security-policy"] == _CSP, path
+
+
+def test_static_modules_and_css_are_no_cache(client):
+    js = client.get("/js/api.js")
+    assert js.status_code == 200
+    assert "javascript" in js.headers["content-type"]
+    assert "no-cache" in js.headers["cache-control"]
+    css = client.get("/css/index.css")
+    assert css.status_code == 200
+    assert "text/css" in css.headers["content-type"]
+    assert "no-cache" in css.headers["cache-control"]
 
 
 def test_csp_keeps_the_single_file_frontend_alive():

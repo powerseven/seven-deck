@@ -11,14 +11,14 @@ from seven_deck import users
 from seven_deck.main import create_app
 
 
-def _login(client, name="七七", password="pass1234"):
+def _login(client, name="七七", password="pass123456"):
     users.add_user(name, password, role="admin")
     r = client.post("/api/login", json={"name": name, "password": password})
     assert r.status_code == 200
 
 
 def test_issue_list_revoke():
-    u = users.add_user("七七", "pass1234")
+    u = users.add_user("七七", "pass123456")
     row = users.issue_token(u["id"], "手机快捷指令")
     assert row["token"].startswith("deck_")
 
@@ -37,7 +37,7 @@ def test_issue_list_revoke():
 
 
 def test_token_only_sees_own_and_revoke_isolated():
-    a = users.add_user("七七", "pass1234")
+    a = users.add_user("七七", "pass123456")
     b = users.add_user("kiwi", "pass5678")
     ta = users.issue_token(a["id"], "a")
     users.issue_token(b["id"], "b")
@@ -66,31 +66,31 @@ def test_api_token_works_as_login():
 
 
 def test_change_password():
-    u = users.add_user("七七", "pass1234")
+    u = users.add_user("七七", "pass123456")
     try:
-        users.change_password(u["id"], "wrong", "newpass99")
+        users.change_password(u["id"], "wrong", "newpass999")
     except ValueError as exc:
         assert "旧密码" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("旧密码错应该拒绝")
 
     try:
-        users.change_password(u["id"], "pass1234", "short")
+        users.change_password(u["id"], "pass123456", "short")
     except ValueError as exc:
-        assert "8 位" in str(exc)
+        assert "10 位" in str(exc)
     else:  # pragma: no cover
         raise AssertionError("短密码应该拒绝")
 
-    users.change_password(u["id"], "pass1234", "newpass99")
-    assert users.check_login("七七", "newpass99") is not None
-    assert users.check_login("七七", "pass1234") is None
+    users.change_password(u["id"], "pass123456", "newpass999")
+    assert users.check_login("七七", "newpass999") is not None
+    assert users.check_login("七七", "pass123456") is None
 
 
 def test_api_change_password():
     client = TestClient(create_app(mcp_token="t0k"))
     _login(client)
-    r = client.post("/api/me/password", json={"old": "wrong", "new": "newpass99"})
+    r = client.post("/api/me/password", json={"old": "wrong", "new": "newpass999"})
     assert r.status_code == 400
-    r = client.post("/api/me/password", json={"old": "pass1234", "new": "newpass99"})
+    r = client.post("/api/me/password", json={"old": "pass123456", "new": "newpass999"})
     assert r.status_code == 200
-    assert users.check_login("七七", "newpass99") is not None
+    assert users.check_login("七七", "newpass999") is not None

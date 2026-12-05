@@ -19,10 +19,10 @@ EMBY_UID = "emby-user-1"
 
 @pytest.fixture()
 def client(monkeypatch):
-    users.add_user("melody", "pass1234")
+    users.add_user("melody", "pass123456")
     c = TestClient(create_app(mcp_token=""))
     c.__enter__()
-    r = c.post("/api/login", json={"name": "melody", "password": "pass1234"})
+    r = c.post("/api/login", json={"name": "melody", "password": "pass123456"})
     assert r.status_code == 200
     yield c
     c.__exit__(None, None, None)

@@ -15,12 +15,11 @@ import re
 import time
 from typing import Any
 
-import httpx
 
 from .. import users, vault
 from ..audit import record
 from ..config import settings
-from .base import WriteError
+from .base import WriteError, make_client
 
 SEARCH_PATH = "/api/v1/search/title"
 ADD_PATH = "/api/v1/download/add"
@@ -56,7 +55,7 @@ async def _token(uid: str) -> str:
     cred = vault.get_credential(uid, "moviepilot")
     if not cred or not cred.get("password"):
         raise WriteError("MoviePilot 凭据不完整，重新绑一次")
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with make_client(settings, timeout=15.0, follow_redirects=False) as client:
         resp = await client.post(
             f"{settings.mp_url}{TOKEN_PATH}",
             data={"username": cred["username"], "password": cred["password"]},
@@ -72,7 +71,7 @@ async def _token(uid: str) -> str:
 
 async def _request(method: str, path: str, token: str, **kwargs) -> Any:
     """单独包一层，测试可以替换（真实实现就是 httpx）。"""
-    async with httpx.AsyncClient(timeout=40.0) as client:
+    async with make_client(settings, timeout=40.0, follow_redirects=False) as client:
         resp = await client.request(
             method, f"{settings.mp_url}{path}", headers={"Authorization": f"Bearer {token}"}, **kwargs
         )

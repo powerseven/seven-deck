@@ -20,10 +20,35 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8,<9"]
+dev = [
+    "pytest>=8,<9",
+    "ruff>=0.17,<0.18",
+    "coverage>=7,<8",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/seven_deck"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "F401",  # unused-import
+    "F811",  # redefined-while-unused
+    "F821",  # undefined-name
+    "F822",  # undefined-export
+    "F823",  # local-variable-referenced-before-assignment
+]
+
+[tool.coverage.run]
+source = ["src/seven_deck"]
+branch = false
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 0  # 本轮只记录基线；稳定后另开工作项再改 60

@@ -93,12 +93,7 @@ input:focus{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
 
 <script>
 let FIRST_RUN = false;
-/* 登录后回到原来要去的页面（decisions/0075）：只认站内绝对路径 */
-const NEXT = (() => {
-  const n = new URLSearchParams(location.search).get('next') || '';
-  return n.startsWith('/') && !n.startsWith('//') ? n : '/';
-})();
-/* 2026-11-03：支持 ?next= —— 门户的「通过主页登录」按钮会带回来。
+/* 登录后回到原来要去的页面（decisions/0075）：支持 ?next=，门户的「通过主页登录」按钮会带回来。
    只放行本域与 *.tinyseven.cc，避免变成开放重定向（被拿去当跳板）。 */
 const NEXT = (() => {
   const raw = new URLSearchParams(location.search).get('next') || '';
@@ -157,7 +152,7 @@ function esc(s){
 
 async function submitForm(ev){
   ev.preventDefault();
-  if (FIRST_RUN && $('pass').value.length < 4) return fail('密码至少 4 位');
+  if (FIRST_RUN && $('pass').value.length < 10) return fail('管理员密码至少 10 位');
   $('go').disabled = true;
   try{
     const r = await fetch('/api/login', {

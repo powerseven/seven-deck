@@ -14,7 +14,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
-from .audit import data_dir
+from .repository import library as lib_repo
 
 #: 未触发提醒的上限，防止无界增长
 MAX_PENDING = 100
@@ -26,27 +26,14 @@ _CLOCK = re.compile(
 )
 
 
-def _path():
-    return data_dir() / "reminders.json"
-
-
 def _load() -> list[dict[str, Any]]:
-    import json
-
-    try:
-        raw = json.loads(_path().read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - 文件坏了当没有，不能拖垮页面
-        return []
-    rows = raw.get("reminders") if isinstance(raw, dict) else raw
-    return rows if isinstance(rows, list) else []
+    """兼容旧调用：从 SQLite 读全部提醒。"""
+    return lib_repo.reminders_all()
 
 
 def _save(rows: list[dict[str, Any]]) -> None:
-    import json
-
-    tmp = _path().with_suffix(".json.tmp")
-    tmp.write_text(json.dumps({"reminders": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_path())
+    """兼容旧调用：整表同步到 SQLite（不再写 JSON 文件）。"""
+    lib_repo.reminders_sync(rows if isinstance(rows, list) else [])
 
 
 def _iso(dt: datetime) -> str:
@@ -121,11 +108,6 @@ def add(text: str, due: str, user: str = "") -> dict[str, Any]:
     if when <= datetime.now().astimezone():
         raise ValueError("时间已经过去了")
 
-    rows = _load()
-    pending = [r for r in rows if not r.get("fired")]
-    if len(pending) >= MAX_PENDING:
-        raise ValueError(f"待触发的提醒太多了（{MAX_PENDING} 条），先清一清")
-
     row = {
         "id": uuid.uuid4().hex[:10],
         "text": body,
@@ -134,13 +116,12 @@ def add(text: str, due: str, user: str = "") -> dict[str, Any]:
         "fired": False,
         "user": user,
     }
-    rows.append(row)
-    _save(rows)
+    lib_repo.reminders_add({**row, "max_pending": MAX_PENDING})
     return row
 
 
 def pending(user: str = "") -> list[dict[str, Any]]:
-    rows = [r for r in _load() if not r.get("fired")]
+    rows = [r for r in lib_repo.reminders_all() if not r.get("fired")]
     if user:
         rows = [r for r in rows if (r.get("user") or "") == user]
     return sorted(rows, key=lambda r: str(r.get("due") or ""))
@@ -159,13 +140,7 @@ def due(now: datetime | None = None, user: str = "") -> list[dict[str, Any]]:
 def mark_fired(ids: list[str]) -> None:
     if not ids:
         return
-    want = set(ids)
-    rows = _load()
-    for r in rows:
-        if r.get("id") in want:
-            r["fired"] = True
-            r["fired_at"] = _iso(datetime.now().astimezone())
-    _save(rows)
+    lib_repo.reminders_mark_fired(list(ids), _iso(datetime.now().astimezone()))
 
 
 def fmt_due(value: str) -> str:

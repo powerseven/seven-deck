@@ -22,6 +22,8 @@ import secrets
 import time
 from typing import Any
 
+from .repository import state as state_repo
+
 # 票据里的 then 只允许落回它自己的应用，防「签出去的链接被改去别处」。
 # 落点白名单按表走（sso.py）：加应用时只改那张表。
 #: 2026-11-29：以前拿 `then_prefix` 当白名单，而多数应用的 `then_prefix="/"`，
@@ -43,7 +45,7 @@ TTL = 30.0
 REUSE_WINDOW = 60.0
 _MAX_THEN = 240
 
-#: jti -> 允许重复使用到什么时候。进程内存即可——重启清空，票本来就活不过 30 秒。
+#: 兼容旧引用；jti 状态已落 `handoff_jti` 表，多进程共享。
 _seen: dict[str, float] = {}
 
 
@@ -120,10 +122,8 @@ def _host_only(host: str | None) -> str:
 
 
 def _prune() -> None:
-    now = time.time()
-    for k, until in list(_seen.items()):
-        if until < now:
-            _seen.pop(k, None)
+    """旧内存表清空；真正的过期清理由 repository 在事务里做。"""
+    _seen.clear()
 
 
 def consume(ticket: str, svc: str | None = None, host: str | None = None) -> dict[str, Any]:
@@ -148,8 +148,7 @@ def consume(ticket: str, svc: str | None = None, host: str | None = None) -> dic
     if float(payload["exp"]) < time.time():
         raise ValueError("票据过期了，回首页再点一次")
     jti = str(payload["jti"])
-    _prune()
-    # 幂等：预取/重试/刷新拿到的是同一张票，窗口内直接放行（不再抛错）
-    if jti not in _seen:
-        _seen[jti] = time.time() + REUSE_WINDOW
+    # 幂等：预取/重试/刷新拿到的是同一张票，窗口内直接放行（不再抛错）。
+    # 记录落 SQLite，多 worker / MCP 进程看到的是同一份。
+    state_repo.jti_seen(jti, window=REUSE_WINDOW)
     return payload

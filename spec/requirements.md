@@ -1,6 +1,10 @@
 # 当前需求 · Phase 2：只读 MCP 工具层
 
 > 状态：**进行中**。本文件只描述「现在要做什么」，不放历史。
+>
+> **当前优先级**：P0 安全边界整改（`spec/decisions/0085-security-boundaries.md`）优先于
+> 任何功能开发。整改包含 Cookie 拆分、ABS 代理鉴权、登录限流、TLS 默认校验、
+> CSRF 同源校验与公开面收敛；功能开发在 P0 人工验收通过后再继续。
 > Phase 1（每日简报 + 继续卡）已上线，公网可用：`https://deck.tinyseven.cc:7777/`。
 > 简报与继续卡的规则分别归 `decisions/0002`、`decisions/0003`。
 
@@ -352,6 +356,35 @@ ABS「同居代理」（官方 `routerBasePath` 支持，已做）与 Emby「改
 | H100 | 一句话加容器（0046 勘误）：规则层识别「加一个 X 容器」→ 贴了 compose 就直接用（名字从「叫 xxx」抠），否则 LLM 按 `STACK_DRAFT_PROMPT` 起草 JSON {name, compose}；`stacks.validate()` + 预览链 → 页面确认才落盘；只新建不启动，启动仍在 Dockge 面板 | 核心能力 | `test_add_stack_intent`、`test_add_stack_flow_with_pasted_compose`、`test_add_stack_flow_needs_name`、`test_add_stack_llm_draft`、`test_add_stack_llm_off` |
 | H101 | 发布页（0048）：`POST /api/publish`（JSON 或 multipart `file`）接收单文件 HTML，Bearer `MCP_TOKEN` 或登录即可；落 `.data/pages/<slug>/`（2MB 上限、同 slug 覆盖、不删除）；`/pub/<slug>/` 访问，默认登录可见、`public=true` 任何人可看；响应带 CSP `sandbox`（无 allow-same-origin）隔离源；首页「我的页面」+ 发布弹层；MCP `list_pages`/`publish_page` | 核心能力 | `test_publish_and_serve_public`、`test_private_page_needs_login`、`test_publish_multipart_file_upload`、`test_publish_with_token_header`、`test_publish_bad_content_type_and_empty` + 公网实测 |
 | H102 | 发布专用令牌（0049）：`pub_` 前缀，明文只出现一次、库存 SHA-256；只对 `POST /api/publish` 有效（ask/pages/MCP 一律不认）；页面「令牌」弹层可生成/吊销，显示最近使用；吊销即刻失效 | 安全 | `test_publish_token_scope`、`test_publish_token_revoke_and_verify` + 公网实测 |
+
+
+## P1 数据层：JSON 状态文件 → SQLite（decisions/0084）
+
+目标：`.data/` 的 17 个状态文件迁到 `.data/deck.db`（SQLite WAL），消除三个写者
+（Web / MCP stdio / 巡检）共用 JSON 的丢写与批注不隔离问题。
+
+- [x] `PRAGMA user_version` + `migrations/000N_*.sql` 启动幂等执行；失败拒绝启动。
+- [x] repository 层替换直接文件读写；表集含 users/tokens/bindings/bookmarks/favorites/
+      annotations/reminders/pages/notifications/notification_reads/plays/audit/jobs/
+      snapshots/pending_confirms/handoff_jti。
+- [x] 旧 JSON 自动迁移 + 条数/抽样校验 + 备份/回滚；迁移前 `.backup`。
+- [x] 批注主键 `(user_id, book_id)`，两用户同一本书互不可见。
+- [x] `tokens.json` 及其余敏感 legacy 文件 0600；DB/WAL/SHM 0600。
+- [x] 确认令牌、票据 jti、探测缓存落库。
+- [x] 每日 `.backup` + 保留 14 天；`spec/runbooks/db-restore.md` 恢复演练。
+- [x] 审计查询走 `(ts DESC, id DESC)` 索引，分页无重复/遗漏。
+- [x] 全量 `uv run pytest -q` 全绿（含新增用例）。
+
+以下为**待人工验收**项（本地无法替代，未打勾）：
+
+- [ ] 真实 NAS `.data` 的 dry-run → migrate → `verify --legacy` → 备份 → restore 演练
+      （必须在停 Web/MCP stdio/巡检的窗口执行）。
+- [ ] `seven-deck-test` 官方镜像复跑全量；`uv build` 后确认
+      `seven_deck/migrations/0001_init.sql` 打进 wheel。
+
+验收证据见 `tests/test_db_migrations.py`、`test_db_concurrency.py`、
+`test_json_migration.py`、`test_audit_query.py`、`test_backup_restore.py`、
+`test_pending_shared.py`、`test_storage_degrade.py`，以及实现节点的 `implementation.md`。
 
 ## 本期完成定义
 

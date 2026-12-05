@@ -8,46 +8,58 @@ agent 太重。这里另开一种窄权限令牌：
 - 可单枚吊销；吊销后立即失效；
 - 每次使用更新 `last_used`，页面上能看出「这枚还在用 / 一直没用过」。
 
-存盘：`.data/publish_tokens.json`，结构
-`{"items": {id: {label, hash, created, last_used}}, "version": 1}`。
+存盘：SQLite `tokens(kind='publish')` 表（decisions/0084），只存 SHA-256；
+旧 `.data/publish_tokens.json` 由迁移器一次性导入。
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
 import secrets
 import time
 from typing import Any
 
-from .audit import data_dir
+from . import db
+from .repository import users as user_repo
 
 _FILE = "publish_tokens.json"
 
 
-def _path():
-    return data_dir() / _FILE
-
-
 def _load() -> dict[str, Any]:
-    p = _path()
-    if not p.exists():
-        return {"version": 1, "items": {}}
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - 坏文件当空库，别让整页挂
-        return {"version": 1, "items": {}}
-    if not isinstance(data, dict) or not isinstance(data.get("items"), dict):
-        return {"version": 1, "items": {}}
-    return data
+    """兼容旧调用：publish 令牌按旧形状返回。"""
+    items = {
+        str(row["token_id"]): {
+            "label": str(row["label"] or ""),
+            "hash": str(row["token_hash"] or ""),
+            "created": float(row["created"] or 0),
+            "last_used": float(row["last_used"] or 0),
+        }
+        for row in user_repo.publish_tokens()
+    }
+    return {"version": 1, "items": items}
 
 
 def _save(data: dict[str, Any]) -> None:
-    p = _path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(p)
+    """兼容旧调用：整表同步 publish 令牌。"""
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, dict):
+        return
+    with db.write_tx() as con:
+        con.execute("DELETE FROM tokens WHERE kind='publish'")
+        for tid, row in items.items():
+            if not isinstance(row, dict):
+                continue
+            con.execute(
+                "INSERT INTO tokens(token_id, token_hash, kind, user_id, label, created, last_used) "
+                "VALUES(?,?,'publish',NULL,?,?,?)",
+                (
+                    str(tid),
+                    str(row.get("hash") or ""),
+                    str(row.get("label") or ""),
+                    float(row.get("created") or 0),
+                    float(row.get("last_used") or 0),
+                ),
+            )
 
 
 def _hash(token: str) -> str:
@@ -57,7 +69,6 @@ def _hash(token: str) -> str:
 def create(label: str = "") -> dict[str, Any]:
     """生成一枚。返回明文 token（只此一次）+ 元数据。"""
     raw = "pub_" + secrets.token_hex(20)
-    data = _load()
     tid = secrets.token_hex(6)
     item = {
         "label": str(label or "").strip()[:40] or "发布令牌",
@@ -65,8 +76,14 @@ def create(label: str = "") -> dict[str, Any]:
         "created": time.time(),
         "last_used": 0,
     }
-    data["items"][tid] = item
-    _save(data)
+    user_repo.insert_token(
+        token_id=tid,
+        token_hash=item["hash"],
+        kind="publish",
+        user_id=None,
+        label=item["label"],
+        created=item["created"],
+    )
     return {
         "ok": True,
         "id": tid,
@@ -77,27 +94,19 @@ def create(label: str = "") -> dict[str, Any]:
 
 
 def list_tokens() -> list[dict[str, Any]]:
-    items = _load().get("items") or {}
-    rows = [
+    return [
         {
-            "id": tid,
-            "label": it.get("label") or "发布令牌",
-            "created": float(it.get("created") or 0),
-            "last_used": float(it.get("last_used") or 0),
+            "id": str(row["token_id"]),
+            "label": str(row["label"] or "发布令牌"),
+            "created": float(row["created"] or 0),
+            "last_used": float(row["last_used"] or 0),
         }
-        for tid, it in items.items()
+        for row in user_repo.publish_tokens()
     ]
-    rows.sort(key=lambda r: r["created"], reverse=True)
-    return rows
 
 
 def revoke(tid: str) -> bool:
-    data = _load()
-    if tid not in (data.get("items") or {}):
-        return False
-    data["items"].pop(tid)
-    _save(data)
-    return True
+    return user_repo.delete_token(str(tid), "publish")
 
 
 def verify(token: str) -> bool:
@@ -105,11 +114,4 @@ def verify(token: str) -> bool:
     token = str(token or "").strip()
     if not token.startswith("pub_"):
         return False
-    h = _hash(token)
-    data = _load()
-    for it in (data.get("items") or {}).values():
-        if secrets.compare_digest(str(it.get("hash") or ""), h):
-            it["last_used"] = time.time()
-            _save(data)
-            return True
-    return False
+    return user_repo.verify_publish_token(_hash(token), now=time.time())

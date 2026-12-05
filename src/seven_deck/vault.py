@@ -29,13 +29,15 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from .audit import data_dir
+from . import db
 from .config import settings
+from .repository import users as user_repo
 
 log = logging.getLogger(__name__)
 
-_VAULT_FILE = data_dir() / "vault.json"
-_KEY_FILE = data_dir() / "vault.key"
+#: 仅为兼容旧测试 monkeypatch 而保留的占位；生产代码不再读写这两个文件。
+_VAULT_FILE = None
+_KEY_FILE = None
 
 #: 支持免登录的应用清单——跟着 sso 表走（0017），加应用不用改这里
 from .sso import APPS as _SSO_APPS
@@ -55,31 +57,79 @@ def _harden(path) -> None:
         pass
 
 
+def _key_path():
+    return db.data_dir() / "vault.key"
+
+
 def _fernet() -> Fernet:
-    """对称加密密钥：第一次自动生成，落 `.data/vault.key`（不进 git）。"""
-    if not _KEY_FILE.exists():
-        _KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _KEY_FILE.write_text(Fernet.generate_key().decode("ascii"), encoding="utf-8")
-        _harden(_KEY_FILE)
-    return Fernet(_KEY_FILE.read_text(encoding="utf-8").strip())
+    """对称加密密钥：第一次自动生成，落 `.data/vault.key`（0600，不进 git）。"""
+    path = _key_path()
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(Fernet.generate_key().decode("ascii"))
+                fh.flush()
+                os.fsync(fh.fileno())
+    _harden(path)
+    for _ in range(40):
+        try:
+            raw = path.read_text(encoding="utf-8").strip()
+            if raw:
+                return Fernet(raw)
+        except (ValueError, OSError):
+            pass
+        time.sleep(0.005)
+    raise VaultError(f"凭据密钥不可读：{path}")
 
 
 def _load() -> dict[str, Any]:
-    if not _VAULT_FILE.exists():
-        return {}
-    try:
-        raw = json.loads(_VAULT_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
+    """兼容旧调用：嵌套的 {uid: {svc: row}}，数据来自 bindings 表。"""
+    return user_repo.all_credentials()
 
 
 def _save(data: dict[str, Any]) -> None:
-    _VAULT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = _VAULT_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_VAULT_FILE)
-    _harden(_VAULT_FILE)
+    """兼容旧调用：整表同步凭据列到 SQLite（不动 remote_id）。"""
+    with db.write_tx() as con:
+        seen: set[tuple[str, str]] = set()
+        for uid, rows in (data or {}).items():
+            if not isinstance(rows, dict):
+                continue
+            for svc, row in rows.items():
+                if not isinstance(row, dict):
+                    continue
+                seen.add((str(uid), str(svc)))
+                con.execute(
+                    "INSERT INTO bindings(user_id, service, remote_id, username, secret_enc, "
+                    "token_user_id, server_id, updated) VALUES(?,?,'',?,?,?,?,?) "
+                    "ON CONFLICT(user_id, service) DO UPDATE SET username=excluded.username, "
+                    "secret_enc=excluded.secret_enc, token_user_id=excluded.token_user_id, "
+                    "server_id=excluded.server_id, updated=excluded.updated",
+                    (
+                        str(uid),
+                        str(svc),
+                        str(row.get("username") or ""),
+                        str(row.get("secret_enc") or ""),
+                        str(row.get("token_user_id") or ""),
+                        str(row.get("server_id") or ""),
+                        str(row.get("updated") or ""),
+                    ),
+                )
+        for row in con.execute(
+            "SELECT user_id, service FROM bindings WHERE secret_enc <> '' OR username <> '' "
+            "OR token_user_id <> ''"
+        ).fetchall():
+            key = (str(row["user_id"]), str(row["service"]))
+            if key not in seen:
+                con.execute(
+                    "UPDATE bindings SET username='', secret_enc='', token_user_id='', "
+                    "server_id='', updated='' WHERE user_id=? AND service=?",
+                    key,
+                )
 
 
 def set_credential(
@@ -111,21 +161,20 @@ def set_credential(
             ensure_ascii=False,
         ).encode("utf-8")
     ).decode("ascii")
-    data = _load()
-    row = data.setdefault(uid, {})
-    row[svc] = {
-        "username": username,
-        "secret_enc": blob,
-        "token_user_id": token_user_id,
-        "server_id": server_id,
-        "updated": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
-    }
-    _save(data)
+    user_repo.set_credential(
+        uid,
+        svc,
+        username=username,
+        secret_enc=blob,
+        token_user_id=token_user_id,
+        server_id=server_id,
+        updated=time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+    )
 
 
 def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
     """解密取回。没存过 → None；坏密钥/坏密文 → None（绑过的要重新绑）。"""
-    row = (_load().get(uid) or {}).get(svc)
+    row = user_repo.credential(uid, svc)
     if not row or not row.get("secret_enc"):
         return None
     try:
@@ -145,24 +194,17 @@ def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
 
 def username_of(uid: str, svc: str) -> str:
     """只回应用账号名（展示用），不碰密文。"""
-    row = (_load().get(uid) or {}).get(svc)
+    row = user_repo.credential(uid, svc)
     return (row or {}).get("username") or ""
 
 
 def has(uid: str, svc: str) -> bool:
-    return bool((_load().get(uid) or {}).get(svc))
+    row = user_repo.credential(uid, svc)
+    return bool(row and (row.get("username") or row.get("secret_enc") or row.get("token_user_id")))
 
 
 def clear(uid: str, svc: str) -> bool:
-    data = _load()
-    row = data.get(uid) or {}
-    if svc not in row:
-        return False
-    del row[svc]
-    if not row:
-        data.pop(uid, None)
-    _save(data)
-    return True
+    return user_repo.clear_credential(uid, svc)
 
 
 def update_token(
@@ -178,22 +220,36 @@ def update_token(
     `refresh` 是可选的刷新令牌（WeKnora 这类给了刷新令牌的应用存一份，
     注入时一起写进浏览器，避免短命 access_token 到期就掉登录）。
     """
-    data = _load()
-    row = (data.get(uid) or {}).get(svc)
-    if not row or not row.get("secret_enc"):
-        return
-    try:
-        secret = json.loads(_fernet().decrypt(row["secret_enc"].encode("ascii")))
-    except (InvalidToken, ValueError):
-        return
-    secret["token"] = token
-    if refresh:
-        secret["refresh"] = refresh
-    row["secret_enc"] = _fernet().encrypt(json.dumps(secret, ensure_ascii=False).encode("utf-8")).decode("ascii")
-    row["token_user_id"] = token_user_id or row.get("token_user_id") or ""
-    row["server_id"] = server_id or row.get("server_id") or ""
-    row["updated"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
-    _save(data)
+    for _attempt in range(3):
+        row = user_repo.credential(uid, svc)
+        if not row or not row.get("secret_enc"):
+            return
+        expected_secret = str(row["secret_enc"])
+        try:
+            secret = json.loads(_fernet().decrypt(expected_secret.encode("ascii")))
+        except (InvalidToken, ValueError):
+            return
+        secret["token"] = token
+        if refresh:
+            secret["refresh"] = refresh
+        new_secret = _fernet().encrypt(
+            json.dumps(secret, ensure_ascii=False).encode("utf-8")
+        ).decode("ascii")
+        token_user = token_user_id or row.get("token_user_id") or ""
+        server = server_id or row.get("server_id") or ""
+        updated = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime())
+        # 乐观并发：密文被别的进程换掉时返回 False，重新读取后再算一次，
+        # 避免把新 token 用旧密文覆盖掉（评审 P2-3）。
+        if user_repo.update_credential_token(
+            uid,
+            svc,
+            secret_enc=new_secret,
+            token_user_id=str(token_user),
+            server_id=str(server),
+            updated=updated,
+            expected_secret_enc=expected_secret,
+        ):
+            return
 
 
 def find_user_by_svc_username(svc: str, username: str) -> str | None:
@@ -202,20 +258,25 @@ def find_user_by_svc_username(svc: str, username: str) -> str | None:
     免登录用（2026-11-01）：CW 那侧登录态确认了「我是 book 上的 tinyseven」，
     回到 deck 就得知道「那是 deck 的谁」——靠绑定表反查，比按用户名猜准得多。
     """
-    want = (username or "").strip().lower()
-    if not want:
-        return None
-    for uid, rows in (_load() or {}).items():
-        row = (rows or {}).get(svc) or {}
-        if (row.get("username") or "").strip().lower() == want:
-            return uid
-    return None
+    return user_repo.find_user_by_service_username(svc, username)
 
 
 def status(uid: str) -> dict[str, Any]:
     """给本人看的状态：绑定了哪些应用的哪些账号名（不含密码/token）。"""
-    rows = _load().get(uid) or {}
-    return {svc: ({"username": rows[svc].get("username") or ""} if svc in rows else None) for svc in SERVICES}
+    rows = user_repo.credentials_of(uid)
+    return {
+        svc: (
+            {"username": rows[svc].get("username") or ""}
+            if svc in rows
+            and (
+                rows[svc].get("username")
+                or rows[svc].get("secret_enc")
+                or rows[svc].get("token_user_id")
+            )
+            else None
+        )
+        for svc in SERVICES
+    }
 
 
 # ── token 保鲜：不行就静默重登 ────────────────────────────────────────

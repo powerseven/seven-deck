@@ -13,10 +13,9 @@ import json
 from types import SimpleNamespace
 
 import httpx
-import pytest
 
 from seven_deck.models import SearchHit
-from seven_deck.search import search_all, search_semantic
+from seven_deck.search import search_semantic
 
 ST = SimpleNamespace(
     weknora_url="http://weknora-test", weknora_api_key="sk-test",

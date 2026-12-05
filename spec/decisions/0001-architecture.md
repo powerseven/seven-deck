@@ -52,3 +52,7 @@ src/seven_deck/
 
 - Phase 2 在这个分层上加了 `snapshot.py`（快照唯一入口）、`mcp_tools.py` / `mcp_http.py`（MCP 工具与入口），见 `0006-mcp-readonly.md`。
 - 搜索能力下沉到各适配器的 `search()`，见 `0007-search-tools.md`。
+
+---
+
+[架构索引](../architecture.md)
