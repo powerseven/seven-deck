@@ -23,7 +23,7 @@ import httpx
 from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
-from starlette.websockets import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocket
 
 # 跳一跳就不该搬的逐跳头；host 由 httpx 重算，Response 不回传 transfer-encoding
 _HOP_REQ = {"host", "content-length", "connection", "keep-alive", "transfer-encoding", "te", "upgrade"}

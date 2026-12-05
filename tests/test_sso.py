@@ -470,7 +470,6 @@ def test_abs_proxy_serves_socket_io_polling(bound_client, monkeypatch):
 
 def test_abs_proxy_down_serves_502_not_crash(bound_client, monkeypatch):
     import seven_deck.proxy as proxy
-    from seven_deck.config import settings
 
     def boom_factory():
         return httpx.AsyncClient(transport=httpx.MockTransport(

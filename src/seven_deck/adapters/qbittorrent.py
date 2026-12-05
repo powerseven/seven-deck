@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..models import AdapterResult, SearchHit, Signal
+from ..models import AdapterResult, Signal
 from .base import Adapter, AuthError, WriteError, get_retry, make_client
 
 GB = 1024**3
