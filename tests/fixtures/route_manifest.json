@@ -1,0 +1,2047 @@
+{
+  "generated_from": "ec7a337",
+  "identities": [
+    "anon",
+    "member",
+    "admin"
+  ],
+  "excluded": [
+    "/openapi.json"
+  ],
+  "deck": [
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "anon": {
+          "ok": null,
+          "version": null,
+          "mcp": null,
+          "db": [
+            "integrity",
+            "journal_mode",
+            "ok",
+            "version"
+          ]
+        },
+        "member": {
+          "ok": null,
+          "version": null,
+          "mcp": null,
+          "db": [
+            "integrity",
+            "journal_mode",
+            "ok",
+            "version"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "version": null,
+          "mcp": null,
+          "db": [
+            "integrity",
+            "journal_mode",
+            "ok",
+            "version"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/reading",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "anon": {
+          "ok": null,
+          "authenticated": null
+        },
+        "member": {
+          "ok": null,
+          "authenticated": null
+        },
+        "admin": {
+          "ok": null,
+          "authenticated": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/services",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "services": [
+            "color",
+            "desc",
+            "external",
+            "group",
+            "id",
+            "mono",
+            "name",
+            "up",
+            "url"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "services": [
+            "color",
+            "desc",
+            "external",
+            "group",
+            "id",
+            "mono",
+            "name",
+            "up",
+            "url"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/me/settings",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "user": [
+            "id",
+            "name",
+            "role"
+          ],
+          "visibility": [
+            "ext",
+            "modules",
+            "services"
+          ],
+          "my_links": null,
+          "modules": null
+        },
+        "admin": {
+          "ok": null,
+          "user": [
+            "id",
+            "name",
+            "role"
+          ],
+          "visibility": [
+            "ext",
+            "modules",
+            "services"
+          ],
+          "my_links": null,
+          "modules": null
+        }
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/me/modules",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "PUT",
+      "path": "/api/me/ext",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "user": [
+            "bindings",
+            "created",
+            "id",
+            "my_links",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "user": [
+            "bindings",
+            "created",
+            "id",
+            "my_links",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/me/links",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "PUT",
+      "path": "/api/me/links/{lid}",
+      "status": {
+        "anon": 401,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/me/links/{lid}",
+      "status": {
+        "anon": 401,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/users/{uid}/links",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/users/{uid}/links",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/users/{uid}/links/{lid}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/users/{uid}/links/{lid}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/me/bindings",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "bindings": [
+            "bound",
+            "internal_url",
+            "key",
+            "label",
+            "username"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "bindings": [
+            "bound",
+            "internal_url",
+            "key",
+            "label",
+            "username"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/me/bindings/{svc}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/me/bindings/{svc}",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "bindings": [
+            "bound",
+            "internal_url",
+            "key",
+            "label",
+            "username"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "bindings": [
+            "bound",
+            "internal_url",
+            "key",
+            "label",
+            "username"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/users/{uid}/bindings",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/users/{uid}/bindings/{svc}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/users/{uid}/bindings/{svc}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/me/bindings/check",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "bindings": [
+            "bound",
+            "internal_url",
+            "key",
+            "label",
+            "username",
+            "valid"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "bindings": [
+            "bound",
+            "internal_url",
+            "key",
+            "label",
+            "username",
+            "valid"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/ensure-book-session",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/version",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "anon": {
+          "hash": null,
+          "built": null,
+          "size": null,
+          "uptime": null
+        },
+        "member": {
+          "hash": null,
+          "built": null,
+          "size": null,
+          "uptime": null
+        },
+        "admin": {
+          "hash": null,
+          "built": null,
+          "size": null,
+          "uptime": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/team-feed",
+      "status": {
+        "anon": 403,
+        "member": 403,
+        "admin": 200
+      },
+      "keys": {
+        "admin": {
+          "ok": null,
+          "decisions": null,
+          "current": [
+            "blocked",
+            "doing",
+            "todo"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/settings",
+      "status": {
+        "anon": 302,
+        "member": 302,
+        "admin": 302
+      },
+      "keys": {}
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/users/{uid}/role",
+      "status": {
+        "anon": 403,
+        "member": 403,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/users/{uid}/password",
+      "status": {
+        "anon": 401,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/users/{uid}/account",
+      "status": {
+        "anon": 401,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/admin/users",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/users",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "users": [
+            "bindings",
+            "created",
+            "id",
+            "my_links",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ],
+          "self_only": null,
+          "catalog": [
+            "color",
+            "desc",
+            "external",
+            "group",
+            "id",
+            "mono",
+            "name",
+            "up",
+            "url"
+          ],
+          "modules": null
+        },
+        "admin": {
+          "ok": null,
+          "users": [
+            "bindings",
+            "created",
+            "id",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ],
+          "catalog": [
+            "color",
+            "desc",
+            "external",
+            "group",
+            "id",
+            "mono",
+            "name",
+            "up",
+            "url"
+          ],
+          "modules": null
+        }
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/users/{uid}/visibility",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/users/{uid}/copy-from/{other}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/health/services",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "up": [
+            "abs",
+            "calibre",
+            "dockge",
+            "drive",
+            "dsh",
+            "emby",
+            "filebox",
+            "filestation",
+            "hermes",
+            "iyuu",
+            "lucky",
+            "memos",
+            "mihomo",
+            "moviepilot",
+            "music",
+            "nba",
+            "octop",
+            "photos",
+            "plex",
+            "podcast",
+            "qbittorrent",
+            "reader",
+            "readest",
+            "stirling",
+            "syncthing",
+            "threadfin",
+            "tingshu",
+            "vaultwarden",
+            "weknora"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "up": [
+            "abs",
+            "calibre",
+            "dockge",
+            "drive",
+            "dsh",
+            "emby",
+            "filebox",
+            "filestation",
+            "hermes",
+            "iyuu",
+            "lucky",
+            "memos",
+            "mihomo",
+            "moviepilot",
+            "music",
+            "nba",
+            "octop",
+            "photos",
+            "plex",
+            "podcast",
+            "qbittorrent",
+            "reader",
+            "readest",
+            "stirling",
+            "syncthing",
+            "threadfin",
+            "tingshu",
+            "vaultwarden",
+            "weknora"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/bootstrap-status",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "anon": {
+          "has_users": null
+        },
+        "member": {
+          "has_users": null
+        },
+        "admin": {
+          "has_users": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/login",
+      "status": {
+        "anon": 307,
+        "member": 307,
+        "admin": 307
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/go",
+      "status": {
+        "anon": 400,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/pub/{slug}/",
+      "status": {
+        "anon": 404,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/pub/{slug}",
+      "status": {
+        "anon": 404,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/pages",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "count": null,
+          "pages": null
+        },
+        "admin": {
+          "ok": null,
+          "count": null,
+          "pages": null
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/pages/{slug}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/pages-trash",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 200
+      },
+      "keys": {
+        "admin": {
+          "ok": null,
+          "count": null,
+          "items": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/pages-trash/{trashed}/restore",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/publish",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/pages",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/publish-tokens",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "count": null,
+          "tokens": null
+        },
+        "admin": {
+          "ok": null,
+          "count": null,
+          "tokens": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/publish-tokens",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "id": null,
+          "label": null,
+          "token": null,
+          "hint": null
+        },
+        "admin": {
+          "ok": null,
+          "id": null,
+          "label": null,
+          "token": null,
+          "hint": null
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/publish-tokens/{tid}",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "error": null
+        },
+        "admin": {
+          "ok": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/manifest.webmanifest",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/sw.js",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/login",
+      "status": {
+        "anon": 401,
+        "member": 401,
+        "admin": 401
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/logout",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "anon": {
+          "ok": null
+        },
+        "member": {
+          "ok": null
+        },
+        "admin": {
+          "ok": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/logout/all",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "anon": {
+          "ok": null
+        },
+        "member": {
+          "ok": null
+        },
+        "admin": {
+          "ok": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "anon": {
+          "sessions": null
+        },
+        "member": {
+          "sessions": null
+        },
+        "admin": {
+          "sessions": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/switch",
+      "status": {
+        "anon": 404,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/me",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "user": [
+            "bindings",
+            "created",
+            "id",
+            "my_links",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "user": [
+            "bindings",
+            "created",
+            "id",
+            "my_links",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/me/password",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/tokens",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "tokens": null
+        },
+        "admin": {
+          "tokens": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/tokens",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "token": null,
+          "id": null,
+          "label": null
+        },
+        "admin": {
+          "ok": null,
+          "token": null,
+          "id": null,
+          "label": null
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/tokens/{token_id}",
+      "status": {
+        "anon": 401,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/service-users",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 200
+      },
+      "keys": {
+        "admin": {
+          "ok": null,
+          "emby": null,
+          "abs": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/users",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 200
+      },
+      "keys": {
+        "admin": {
+          "ok": null,
+          "users": [
+            "bindings",
+            "created",
+            "id",
+            "my_links",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/users",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/users/{uid}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/users/{uid}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/family/add",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/family/delete/{uid}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 200
+      },
+      "keys": {
+        "admin": {
+          "ok": null,
+          "removed_deck": null,
+          "remote": null,
+          "manual": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/my-password/{svc}",
+      "status": {
+        "anon": 401,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/deck-go",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/handoff/{svc}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/dl-auth",
+      "status": {
+        "anon": 401,
+        "member": 204,
+        "admin": 204
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/whoami",
+      "status": {
+        "anon": 200,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "anon": {
+          "ok": null,
+          "user": null
+        },
+        "member": {
+          "ok": null,
+          "user": null
+        },
+        "admin": {
+          "ok": null,
+          "user": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/health/sso",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "steps": [
+            "detail",
+            "ok",
+            "step"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "steps": [
+            "detail",
+            "ok",
+            "step"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/bind",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "bind": [
+            "abs",
+            "calibre",
+            "dockge",
+            "drive",
+            "emby",
+            "filestation",
+            "hermes",
+            "lucky",
+            "moviepilot",
+            "octop",
+            "photos",
+            "qbittorrent",
+            "stirling",
+            "weknora"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "bind": [
+            "abs",
+            "calibre",
+            "dockge",
+            "drive",
+            "emby",
+            "filestation",
+            "hermes",
+            "lucky",
+            "moviepilot",
+            "octop",
+            "photos",
+            "qbittorrent",
+            "stirling",
+            "weknora"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/bind/{svc}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/bind/{svc}",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "removed": null,
+          "bind": [
+            "abs",
+            "calibre",
+            "dockge",
+            "drive",
+            "emby",
+            "filestation",
+            "hermes",
+            "lucky",
+            "moviepilot",
+            "octop",
+            "photos",
+            "qbittorrent",
+            "stirling",
+            "weknora"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "removed": null,
+          "bind": [
+            "abs",
+            "calibre",
+            "dockge",
+            "drive",
+            "emby",
+            "filestation",
+            "hermes",
+            "lucky",
+            "moviepilot",
+            "octop",
+            "photos",
+            "qbittorrent",
+            "stirling",
+            "weknora"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/sso-apps",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "apps": [
+            "default_then",
+            "host",
+            "key",
+            "kind",
+            "label",
+            "prefix"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "apps": [
+            "default_then",
+            "host",
+            "key",
+            "kind",
+            "label",
+            "prefix"
+          ]
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/bookmarks",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "bookmarks": [
+            "builtin",
+            "color",
+            "desc",
+            "id",
+            "mono",
+            "name",
+            "summary",
+            "summary_source",
+            "url"
+          ]
+        },
+        "admin": {
+          "ok": null,
+          "bookmarks": [
+            "builtin",
+            "color",
+            "desc",
+            "id",
+            "mono",
+            "name",
+            "summary",
+            "summary_source",
+            "url"
+          ]
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/bookmarks",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/bookmarks/{bid}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/bookmarks/{bid}",
+      "status": {
+        "anon": 401,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/annotations/{book_id}",
+      "status": {
+        "anon": 401,
+        "member": 401,
+        "admin": 401
+      },
+      "keys": {}
+    },
+    {
+      "method": "PUT",
+      "path": "/api/annotations/{book_id}",
+      "status": {
+        "anon": 401,
+        "member": 401,
+        "admin": 401
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/summary",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/deck",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "resume": null,
+          "services": [
+            "color",
+            "desc",
+            "external",
+            "group",
+            "id",
+            "mono",
+            "name",
+            "up",
+            "url"
+          ],
+          "meta": [
+            "cached",
+            "sources"
+          ],
+          "user": [
+            "bindings",
+            "created",
+            "id",
+            "my_links",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ],
+          "now": null,
+          "visibility": [
+            "ext",
+            "modules",
+            "services"
+          ],
+          "my_links": null,
+          "agents": null
+        },
+        "admin": {
+          "resume": null,
+          "services": [
+            "color",
+            "desc",
+            "external",
+            "group",
+            "id",
+            "mono",
+            "name",
+            "up",
+            "url"
+          ],
+          "meta": [
+            "cached",
+            "sources"
+          ],
+          "user": [
+            "bindings",
+            "created",
+            "id",
+            "my_links",
+            "name",
+            "role",
+            "vault",
+            "visibility"
+          ],
+          "now": null,
+          "visibility": [
+            "ext",
+            "modules",
+            "services"
+          ],
+          "my_links": null,
+          "agents": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "events": null,
+          "unread": null,
+          "watching": null
+        },
+        "admin": {
+          "events": null,
+          "unread": null,
+          "watching": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/notifications/read",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null
+        },
+        "admin": {
+          "ok": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/music.html",
+      "status": {
+        "anon": 307,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/music",
+      "status": {
+        "anon": 307,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/albums",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/artists",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/albums/{album_id}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/artists/{artist_id}/albums",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/search",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/playlists",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/playlists/{name}",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/favorites",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/music/favorites",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/recent",
+      "status": {
+        "anon": 401,
+        "member": 403,
+        "admin": 403
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music/context",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "bound": null,
+          "emby": null
+        },
+        "admin": {
+          "ok": null,
+          "bound": null,
+          "emby": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/player/history",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "items": null
+        },
+        "admin": {
+          "ok": null,
+          "items": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/player/history",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/player/position",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "error": null
+        },
+        "admin": {
+          "ok": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/player/resume",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "item": null
+        },
+        "admin": {
+          "ok": null,
+          "item": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/player/{source}/{ref}/lyrics",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "lines": null
+        },
+        "admin": {
+          "ok": null,
+          "lines": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/player/{source}/{ref}",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "error": null
+        },
+        "admin": {
+          "ok": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/player/{source}/{ref}/{index}",
+      "status": {
+        "anon": 401,
+        "member": 404,
+        "admin": 404
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/player/{source}/{ref}/progress",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "saved": null
+        },
+        "admin": {
+          "ok": null,
+          "saved": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/chat",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/music",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "error": null
+        },
+        "admin": {
+          "ok": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/library",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "items": null,
+          "total": null
+        },
+        "admin": {
+          "ok": null,
+          "items": null,
+          "total": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/now",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "items": null
+        },
+        "admin": {
+          "ok": null,
+          "items": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/ask",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "reply": null,
+          "pending": null
+        },
+        "admin": {
+          "ok": null,
+          "reply": null,
+          "pending": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/ask/confirm",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "reply": null
+        },
+        "admin": {
+          "ok": null,
+          "reply": null
+        }
+      }
+    }
+  ],
+  "abs": [
+    {
+      "path": "/audiobookshelf",
+      "methods": [
+        "GET",
+        "HEAD",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS"
+      ]
+    },
+    {
+      "path": "/audiobookshelf/{rest:path}",
+      "methods": [
+        "GET",
+        "HEAD",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS"
+      ]
+    }
+  ],
+  "websockets": [
+    "/audiobookshelf/socket.io/{rest:path}",
+    "/socket.io/{rest:path}"
+  ],
+  "mounts": [
+    "/"
+  ]
+}
