@@ -122,3 +122,69 @@ def test_returned_copy_cannot_poison_cache(monkeypatch):
         return b
 
     assert asyncio.run(run()) == [{"title": "old"}]
+
+
+def test_concurrent_miss_coalesces_and_does_not_return_empty(monkeypatch):
+    """P1：两个并发 miss 只能打一次上游，后到的请求不能拿到空列表。"""
+    calls: list = []
+    gate = asyncio.Event()
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        await gate.wait()
+        return [{"title": "x"}]
+
+    monkeypatch.setattr(inprogress, "now_items", fake)
+
+    async def run():
+        first = asyncio.create_task(inprogress.now_items_cached(uid="u1"))
+        await asyncio.sleep(0.01)
+        second = asyncio.create_task(inprogress.now_items_cached(uid="u1"))
+        await asyncio.sleep(0.01)
+        early = second.done()
+        gate.set()
+        return await asyncio.gather(first, second), early
+
+    (a, b), early = asyncio.run(run())
+    assert not early, "第二个并发 miss 在上游采集完成前就返回了"
+    assert len(calls) == 1
+    assert a == b == [{"title": "x"}]
+
+
+def test_force_waits_for_inflight_stale_refresh_and_wins(monkeypatch):
+    """P1：force 与 stale 后台刷新不能互相覆盖，最终缓存是 force 的结果。"""
+    clock = [0.0]
+    monkeypatch.setattr(inprogress, "_now_clock", lambda: clock[0])
+    calls: list = []
+    gate = asyncio.Event()
+
+    async def fake(**kwargs):
+        calls.append(kwargs)
+        n = len(calls)
+        if n == 1:
+            return [{"title": "front"}]
+        if n == 2:
+            await gate.wait()
+            return [{"title": "background"}]
+        return [{"title": "force"}]
+
+    monkeypatch.setattr(inprogress, "now_items", fake)
+
+    async def run():
+        first = await inprogress.now_items_cached(uid="u1")
+        clock[0] = 13.0
+        stale = await inprogress.now_items_cached(uid="u1")
+        forced = asyncio.create_task(inprogress.now_items_cached(uid="u1", force=True))
+        await asyncio.sleep(0.01)
+        early = forced.done()
+        gate.set()
+        out = await forced
+        clock[0] = 14.0
+        fresh = await inprogress.now_items_cached(uid="u1")
+        return first, stale, early, out, fresh
+
+    first, stale, early, out, fresh = asyncio.run(run())
+    assert first == stale == [{"title": "front"}]
+    assert not early, "force 没有等待正在进行的 stale 刷新"
+    assert out == fresh == [{"title": "force"}]
+    assert len(calls) == 3

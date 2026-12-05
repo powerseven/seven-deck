@@ -443,7 +443,9 @@ async def _refresh_now_cache(key: str, entry: dict[str, Any], **kwargs: Any) -> 
 
 
 def _spawn_refresh(key: str, entry: dict[str, Any], **kwargs: Any) -> None:
-    if entry.get("refreshing"):
+    # pending>0 表示已经有 miss/force 的同步采集在排队或执行；此时再起后台任务
+    # 会重复打上游，还可能和 force 的结果互相覆盖。
+    if entry.get("refreshing") or entry.get("pending"):
         return
     entry["refreshing"] = True
     try:
@@ -479,7 +481,9 @@ async def now_items_cached(
     entry = _now_cache.get(key)
     now = _now_clock()
 
-    if entry is not None and not force:
+    # `at is None` = 从未成功采集（包括 miss 正在采集）。这种 entry 不能走
+    # stale 分支，否则第二个并发请求会拿到空列表并再起一个上游采集。
+    if entry is not None and not force and entry.get("at") is not None:
         age = now - entry["at"]
         if age < NOW_CACHE_TTL_SECONDS:
             return copy.deepcopy(entry["items"])
@@ -490,28 +494,39 @@ async def now_items_cached(
     if entry is None:
         entry = {
             "items": [],
-            "at": 0.0,
+            "at": None,
             "lock": asyncio.Lock(),
             "refreshing": False,
             "task": None,
+            "pending": 0,
             "uid": str(uid or ""),
         }
         _now_cache[key] = entry
 
-    async with entry["lock"]:
-        # 等后台刷新落地，避免 force 与 stale 刷新互相覆盖。
-        task = entry.get("task")
-        if task is not None:
-            try:
-                await task
-            except Exception:  # noqa: BLE001 - 后台任务自己已记日志
-                pass
-        if not force and entry["at"] and _now_clock() - entry["at"] < NOW_CACHE_TTL_SECONDS:
-            return copy.deepcopy(entry["items"])
-        rows = await now_items(**kwargs)
-        entry["items"] = rows
-        entry["at"] = _now_clock()
-        return copy.deepcopy(rows)
+    # 在拿锁之前就登记 pending：这样并发 miss 会排队等同一次采集，
+    # 同时把 stale 的 _spawn_refresh 挡在外面，避免 force 与后台刷新互相覆盖。
+    entry["pending"] = int(entry.get("pending") or 0) + 1
+    try:
+        async with entry["lock"]:
+            # 等后台刷新落地，避免 force 与 stale 刷新互相覆盖。
+            task = entry.get("task")
+            if task is not None:
+                try:
+                    await task
+                except Exception:  # noqa: BLE001 - 后台任务自己已记日志
+                    pass
+            if (
+                not force
+                and entry.get("at") is not None
+                and _now_clock() - entry["at"] < NOW_CACHE_TTL_SECONDS
+            ):
+                return copy.deepcopy(entry["items"])
+            rows = await now_items(**kwargs)
+            entry["items"] = rows
+            entry["at"] = _now_clock()
+            return copy.deepcopy(rows)
+    finally:
+        entry["pending"] = max(0, int(entry.get("pending") or 0) - 1)
 
 
 def invalidate_now(uid: str | None = None) -> None:

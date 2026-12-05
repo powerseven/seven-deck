@@ -66,6 +66,7 @@ async function refreshAll() {
   now.apply(d.now || []);
   ask.syncAgents(d.agents || []);
   services.applyDeck(d.services || []);
+  services.refreshHealth(d.services || []);
   toast("已重新抓取");
   services.scheduleSvcBlock();
   bookmarks.paintExtBlock();

@@ -230,7 +230,10 @@ function seekCommit() {
 
 export const actions = {
   "player:open": (el, ev) => { ev.preventDefault(); ev.stopPropagation(); playerOpen(el); },
-  "player:play-music": (el) => playMusicItem(el.dataset.ref, el.dataset.title || el.dataset.t || "音乐", el.dataset.sub || el.dataset.s || ""),
+  "player:play-music": (el, ev) => {
+    ev.preventDefault(); // 音乐条目是 <a href="#">，别让浏览器改 hash / 回到顶部
+    playMusicItem(el.dataset.ref, el.dataset.title || el.dataset.t || "音乐", el.dataset.sub || el.dataset.s || "");
+  },
   "player:toggle": () => {
     const AUD = getAudio();
     if (!AUD.currentSrc && PB.resume) {
@@ -307,15 +310,21 @@ export function mount() {
     if (PB.sync && Date.now() - PB.savedAt > 20000) { PB.savedAt = Date.now(); rbSave(); }
     if (PB.ref && Date.now() - PB.spotAt > 15000) { PB.spotAt = Date.now(); beat(); }
   });
-  AUD.addEventListener("ended", () => {
-    if (PB.ti < PB.tracks.length - 1) rbPlay(PB.ti + 1, 0);
-    else if (PB.qi < PB.queue.length - 1 && PB.queue.length > 1) {
-      if (PB.sync) rbSave(PB.total); beat(PB.total, true); rbNext(); notifySaved();
-    } else {
-      if (PB.sync) rbSave(PB.total); beat(PB.total, true); rbPaint(); notifySaved();
-    }
+  AUD.addEventListener("ended", async () => {
+    if (PB.ti < PB.tracks.length - 1) { rbPlay(PB.ti + 1, 0); return; }
+    const writes = [beat(PB.total, true)];
+    if (PB.sync) writes.unshift(rbSave(PB.total));
+    // 先等写回落地，再让外层 force 刷新 /api/now，避免读到旧进度（P2-B9）。
+    await Promise.allSettled(writes);
+    if (PB.qi < PB.queue.length - 1 && PB.queue.length > 1) rbNext();
+    else rbPaint();
+    notifySaved();
   });
-  AUD.addEventListener("pause", () => {
-    if (PB.sync) rbSave(); beat(); rbPaint(); notifySaved();
+  AUD.addEventListener("pause", async () => {
+    const writes = [beat()];
+    if (PB.sync) writes.unshift(rbSave());
+    rbPaint();
+    await Promise.allSettled(writes);
+    notifySaved();
   });
 }

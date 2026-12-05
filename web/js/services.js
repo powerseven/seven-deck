@@ -5,6 +5,7 @@ import { getData, getMe } from "./deck.js";
 import { openMusic } from "./now.js";
 
 let SSO_APPS = [];
+let SSO_LOADING = null;
 let PAL = [];
 let healthArmed = false;
 
@@ -41,8 +42,9 @@ export function inkOf(c) {
   return L > 0.2 ? "#101419" : "#fff";
 }
 
-/* 按 URL 认出是哪个应用（看主机名，不看子串）。 */
-export function appOf(url) {
+/* 按 URL 认出是哪个应用（看主机名，不看子串）；服务卡的 data-svc 是更可靠的提示。 */
+export function appOf(url, hint = "") {
+  if (hint && (SSO_APPS || []).some((a) => a.key === hint)) return hint;
   let u = null;
   try { u = new URL(url); } catch (e) { return null; }
   const host = u.hostname || "";
@@ -76,8 +78,8 @@ export function landingOf(svc, u) {
 }
 
 /* 统一走票据：拿不到就照旧直接打开。 */
-export async function openApp(url, target) {
-  const svc = appOf(url);
+export async function openApp(url, target, hint = "") {
+  const svc = appOf(url, hint);
   const V = (getMe() && getMe().vault) || {};
   if (!svc || !V[svc]) { window.open(url, target || "_blank"); return; }
   let u = null;
@@ -93,10 +95,14 @@ export async function openApp(url, target) {
   window.open(url, target || "_blank");
 }
 
-export async function loadSSOApps() {
-  if (SSO_APPS.length) return SSO_APPS;
-  try { SSO_APPS = (await api("/api/sso-apps", { silent: true })).apps || []; } catch (e) { SSO_APPS = []; }
-  return SSO_APPS;
+export function loadSSOApps() {
+  if (SSO_APPS.length) return Promise.resolve(SSO_APPS);
+  if (SSO_LOADING) return SSO_LOADING; // 连点只发一次；失败后下一次点击可重试
+  SSO_LOADING = api("/api/sso-apps", { silent: true })
+    .then((d) => { SSO_APPS = (d && d.apps) || []; return SSO_APPS; })
+    .catch(() => { SSO_APPS = []; return SSO_APPS; })
+    .finally(() => { SSO_LOADING = null; });
+  return SSO_LOADING;
 }
 
 /* 顶部健康点：deck 里不带 up 时单独问；3 秒必须给结果。 */
@@ -149,10 +155,19 @@ export function applyDeck(services) {
   if (note) note.textContent = `${list.filter((s) => s.group !== "外网").length} 项 · 点击直达`;
   const up = list.filter((s) => s.up !== null && s.up !== undefined);
   const el = document.getElementById("health");
-  if (el && !up.length) {
+  // 只在首屏占位「连接中…」时写占位；重新抓取时不能把已有健康点打回“未探测”。
+  if (el && !up.length && /连接中/.test(el.textContent || "")) {
     el.innerHTML = '<span class="dot" style="background:var(--tx3)"></span>未探测';
     el.title = "还没有探测过各服务的状态";
   }
+}
+
+/** 重新抓取 deck 后重新探测健康点，并重置 3 秒兜底。 */
+export function refreshHealth(services) {
+  healthArmed = false;
+  const p = paintHealth(services || []);
+  armHealthFallback();
+  return p;
 }
 
 export function palKey(e) {
@@ -295,28 +310,44 @@ export function scrollToServices() {
   if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+function musicHref(href) {
+  try { return new URL(href, location.origin || "http://deck.local").pathname === "/music"; }
+  catch (e) { return false; }
+}
+
+function followLink(a, href) {
+  const target = a.getAttribute("target") || "";
+  if (target && target !== "_self") window.open(href, target);
+  else if (location.assign) location.assign(href);
+  else location.href = href;
+}
+
+async function openAppLink(a, href, hint) {
+  try { if (!SSO_APPS.length) await loadSSOApps(); } catch (err) {}
+  const svc = appOf(href, hint);
+  const V = (getMe() && getMe().vault) || {};
+  if (!svc || !V[svc]) { followLink(a, href); return; }
+  await openApp(href, a.getAttribute("target") || "_self", svc);
+}
+
 export function mount() {
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPal(); }
   });
-  document.addEventListener("click", async (e) => {
+  document.addEventListener("click", (e) => {
     if (e.defaultPrevented) return;
-    const a = e.target.closest ? e.target.closest("a[href]") : null;
-    if (!a) return;
-    if (!SSO_APPS.length) { try { await loadSSOApps(); } catch (err) {} }
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a || a.hasAttribute("data-noapp")) return;
     const href = a.href || a.getAttribute("href") || "";
-    if (href === "/music" || href === location.origin + "/music") {
-      e.preventDefault();
-      openMusic("recent");
-      return;
-    }
-    if (a.hasAttribute("data-noapp")) return;
-    const svc = appOf(href);
-    if (!svc) return;
-    const V = (getMe() && getMe().vault) || {};
-    if (!V[svc]) return;
+    if (!href) return;
+    const hint = a.getAttribute("data-svc") || "";
+    // 关键：默认动作必须在任何 await 之前同步阻止；否则浏览器已经导航走了。
+    if (!musicHref(href) && !hint && !appOf(href)) return;
     e.preventDefault();
-    openApp(href, a.getAttribute("target") || "_self");
+    if (musicHref(href)) { openMusic("recent"); return; }
+    openAppLink(a, href, hint);
   });
 }
 

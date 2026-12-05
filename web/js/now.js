@@ -9,7 +9,10 @@ const lensOf = (x) => (x.kind === "download") ? "" :
   (x.lens || (x.src === "abs" ? "course" : (x.kind === "audio" ? "music" : "video")));
 
 let MUSIC_TAB = "recent";
-let MUSIC_LIST_LOADING = false;
+// idle = 还没请求；loading = 在途；done = 成功（可能空列表）；error = 失败。
+// 只有显式用户动作才能把 idle/error 推进到 loading，nowTick() 永远不发请求。
+let MUSIC_STATE = { recent: "idle", albums: "idle" };
+let MUSIC_PROMISE = { recent: null, albums: null };
 let MUSIC_CACHE = { recent: null, albums: null };
 let LIB_ITEMS = { course: [], podcast: [] };
 let LIB_TOTAL = { course: 0, podcast: 0 };
@@ -31,23 +34,49 @@ export async function refresh({ force = false, silent = true } = {}) {
   return NOW_ITEMS;
 }
 
-async function loadMusicList() {
-  if (MUSIC_LIST_LOADING) return;
-  MUSIC_LIST_LOADING = true;
-  try {
-    MUSIC_CACHE.recent = await api("/api/music?filter=recent", { silent: true });
-  } catch (e) {}
-  MUSIC_LIST_LOADING = false;
-  nowTick();
+function musicItems(tab) {
+  const d = MUSIC_CACHE[tab];
+  return (d && Array.isArray(d.items)) ? d.items : [];
+}
+
+/**
+ * 拉一次音乐列表；空结果和失败都落状态，绝不自动重试。
+ * 并发调用共享同一个 in-flight 状态，避免连点打出多个请求。
+ */
+function ensureMusic(tab, { retry = false } = {}) {
+  const key = tab === "albums" ? "albums" : "recent";
+  if (retry && MUSIC_STATE[key] === "error") {
+    MUSIC_STATE[key] = "idle";
+    MUSIC_CACHE[key] = null;
+  }
+  if (MUSIC_STATE[key] === "done" || MUSIC_STATE[key] === "error") return Promise.resolve(MUSIC_CACHE[key]);
+  if (MUSIC_PROMISE[key]) return MUSIC_PROMISE[key]; // 在途请求共享，连点不重复
+  MUSIC_STATE[key] = "loading";
+  MUSIC_PROMISE[key] = api("/api/music?filter=" + key, { silent: true })
+    .then((d) => {
+      MUSIC_CACHE[key] = d;
+      MUSIC_STATE[key] = "done";
+      return d;
+    })
+    .catch(() => {
+      MUSIC_CACHE[key] = { items: [], error: "取不到音乐库" };
+      MUSIC_STATE[key] = "error";
+      return MUSIC_CACHE[key];
+    })
+    .finally(() => {
+      MUSIC_PROMISE[key] = null;
+      nowTick();
+    });
+  return MUSIC_PROMISE[key];
 }
 
 export async function openMusic(tab) {
-  MUSIC_TAB = tab || "recent";
+  MUSIC_TAB = tab === "albums" ? "albums" : "recent";
   const box = document.getElementById("musicview");
   if (!box) return;
   box.classList.add("on");
   document.body.style.overflow = "hidden";
-  await paintMusic();
+  await paintMusic({ retry: true }); // 打开抽屉是显式动作，失败后允许再试一次
 }
 
 export function closeMusic() {
@@ -56,26 +85,27 @@ export function closeMusic() {
   document.body.style.overflow = "";
 }
 
-export async function paintMusic() {
+export async function paintMusic({ retry = false } = {}) {
+  const tab = MUSIC_TAB === "albums" ? "albums" : "recent";
   const body = document.getElementById("mv-body");
   const head = document.getElementById("mv-tabs");
   if (!body) return;
   if (head) {
     head.innerHTML = ["recent", "albums"].map((k) =>
-      '<button class="tab' + (MUSIC_TAB === k ? " on" : "") + '" data-action="now:music-tab" data-m="' + k + '">' +
+      '<button class="tab' + (tab === k ? " on" : "") + '" data-action="now:music-tab" data-m="' + k + '">' +
       (k === "recent" ? "最近播放" : "专辑") + "</button>").join("");
   }
-  let d = MUSIC_CACHE[MUSIC_TAB];
-  if (!d) {
-    body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">加载中…</div>';
-    try {
-      d = await api("/api/music?filter=" + MUSIC_TAB, { silent: true });
-      MUSIC_CACHE[MUSIC_TAB] = d;
-    } catch (e) { body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">取不到音乐库</div>'; return; }
+  body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">加载中…</div>';
+  const d = await ensureMusic(tab, { retry });
+  if (MUSIC_TAB !== tab) return; // 用户已经切到别的 tab，让后一次绘制接管
+  if (MUSIC_STATE[tab] === "error") {
+    body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">取不到音乐库 · ' +
+      '<button class="btn" data-action="now:music-retry" data-m="' + esc(tab) + '" style="padding:3px 10px;font-size:11.5px">重试</button></div>';
+    return;
   }
-  const items = d.items || [];
+  const items = (d && Array.isArray(d.items)) ? d.items : [];
   if (!items.length) {
-    body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">' + esc(d.error || "这一格是空的") + "</div>";
+    body.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">' + esc((d && d.error) || "这一格是空的") + "</div>";
     return;
   }
   body.innerHTML = items.map((it) => {
@@ -112,6 +142,43 @@ function showResumeBar(m) {
   PB.resumeShown = true;
 }
 
+function paintNowMusic(box) {
+  box.style.display = "block";
+  if (MUSIC_STATE.recent === "error") {
+    box.innerHTML = '<div style="color:var(--tx3);padding:6px 2px">取不到播放记录 · ' +
+      '<button class="btn" data-action="now:music-retry" style="padding:3px 10px;font-size:11.5px">重试</button></div>';
+    return;
+  }
+  if (MUSIC_STATE.recent !== "done") {
+    box.innerHTML = '<div style="color:var(--tx3);padding:6px 2px">加载中…</div>';
+    return;
+  }
+  const items = musicItems("recent").map((x) => ({
+    kind: "audio", src: "emby", ref: x.id, ep: "",
+    title: x.title, sub: x.sub, pos: 0, dur: x.dur || 0,
+    image_url: x.image_url, tag: "音乐", lens: "music", deep_link: "",
+  }));
+  if (!items.length) {
+    box.innerHTML = '<div style="color:var(--tx3);padding:6px 2px">没有在听的音乐 · ' +
+      '<a href="/music" target="_blank" rel="noopener">去听歌</a></div>';
+    return;
+  }
+  box.innerHTML = items.map((x, i) => {
+    const on = (PB.src === "emby" && String(PB.ref) === String(x.ref)) ? " background:var(--panel2);" : "";
+    const d = x.dur ? fmtBarTime(x.dur) : "";
+    return `<div class="mrow" data-action="player:play-music" data-src="${esc(x.src)}" data-ref="${esc(x.ref)}"
+      data-title="${esc(x.title || "")}" data-t="${esc(x.title || "")}" data-sub="${esc(x.sub || "")}"
+      style="display:flex;align-items:center;gap:10px;height:46px;padding:0 8px;border-bottom:1px solid var(--line);cursor:pointer;${on}">
+      <span style="width:18px;color:var(--tx3);font-size:11px;text-align:right;flex:none">${i + 1}</span>
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.title || "")}</span>
+        <span style="display:block;font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.sub || "")}</span>
+      </span>
+      <span style="color:var(--tx3);font-size:11px;flex:none">${d}</span>
+    </div>`;
+  }).join("");
+}
+
 export function nowTick() {
   document.querySelectorAll("#nowtabs .tab").forEach((el) =>
     el.classList.toggle("on", (el.dataset.tab || "") === NOW_TAB));
@@ -119,32 +186,30 @@ export function nowTick() {
   if (!box) return;
   const FULL = false;
   const isMusicTab = (NOW_TAB === "music");
-  let items;
   if (isMusicTab) {
-    items = ((MUSIC_CACHE.recent && MUSIC_CACHE.recent.items) || []).map((x) => ({
-      kind: "audio", src: "emby", ref: x.id, ep: "",
-      title: x.title, sub: x.sub, pos: 0, dur: x.dur || 0,
-      image_url: x.image_url, tag: "音乐", lens: "music", deep_link: "",
-    }));
-  } else if (!NOW_TAB) {
+    const tint = musicItems("recent").length;
+    const note = document.getElementById("now-note");
+    if (note) {
+      note.textContent = MUSIC_STATE.recent === "loading" ? "正在读取播放记录"
+        : MUSIC_STATE.recent === "error" ? "取不到播放记录"
+        : (tint ? `最近播放 ${tint} 首` : "还没有播放记录");
+    }
+    paintNowMusic(box);
+    return;
+  }
+  let items;
+  if (!NOW_TAB) {
     items = NOW_ITEMS.filter((x) => lensOf(x) !== "music")
       .sort((a, b) => (Number(b.last || 0)) - (Number(a.last || 0)))
       .slice(0, 3);
   } else {
     items = NOW_ITEMS.filter((x) => lensOf(x) === NOW_TAB);
   }
-  const tint = isMusicTab
-    ? ((MUSIC_CACHE.recent && MUSIC_CACHE.recent.items || []).length)
-    : (!NOW_TAB ? items.length : NOW_ITEMS.filter((x) => lensOf(x) === NOW_TAB).length);
+  const tint = !NOW_TAB ? items.length : NOW_ITEMS.filter((x) => lensOf(x) === NOW_TAB).length;
   const note = document.getElementById("now-note");
   if (note) {
-    note.textContent = isMusicTab ? (tint ? `最近播放 ${tint} 首` : "还没有播放记录")
-      : (!NOW_TAB ? (tint ? `最近 ${tint} 件` : "这一格还空着——用嘴开始")
-      : (tint ? `${tint} 件挂起的事` : "这一格还空着——用嘴开始"));
-  }
-  if (isMusicTab && !items.length) {
-    box.innerHTML = '<div style="color:var(--tx3);padding:8px 2px">取不到播放记录…</div>';
-    loadMusicList();
+    note.textContent = !NOW_TAB ? (tint ? `最近 ${tint} 件` : "这一格还空着——用嘴开始")
+      : (tint ? `${tint} 件挂起的事` : "这一格还空着——用嘴开始");
   }
   if (tint === 0 && NOW_TAB && !FULL) {
     const EMPTY = {
@@ -157,24 +222,6 @@ export function nowTick() {
     const e = EMPTY[NOW_TAB] || ["这一格还空着", "#", "看看"];
     box.innerHTML = '<div style="color:var(--tx3);font-size:12.5px;padding:6px 2px">' +
       e[0] + ' · <a href="' + e[1] + '" target="_blank" rel="noopener">' + e[2] + "</a></div>";
-    return;
-  }
-  if (isMusicTab) {
-    box.style.display = "block";
-    box.innerHTML = items.map((x, i) => {
-      const on = (PB.src === "emby" && String(PB.ref) === String(x.ref)) ? " background:var(--panel2);" : "";
-      const d = x.dur ? fmtBarTime(x.dur) : "";
-      return `<div class="mrow" data-action="player:play-music" data-src="${esc(x.src)}" data-ref="${esc(x.ref)}"
-        data-title="${esc(x.title || "")}" data-t="${esc(x.title || "")}" data-sub="${esc(x.sub || "")}"
-        style="display:flex;align-items:center;gap:10px;height:46px;padding:0 8px;border-bottom:1px solid var(--line);cursor:pointer;${on}">
-        <span style="width:18px;color:var(--tx3);font-size:11px;text-align:right;flex:none">${i + 1}</span>
-        <span style="flex:1;min-width:0">
-          <span style="display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.title || "")}</span>
-          <span style="display:block;font-size:11px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.sub || "")}</span>
-        </span>
-        <span style="color:var(--tx3);font-size:11px;flex:none">${d}</span>
-      </div>`;
-    }).join("") || '<div style="color:var(--tx3);padding:8px 2px">这一格还空着</div>';
     return;
   }
   box.style.display = "";
@@ -227,18 +274,22 @@ export const actions = {
     const tab = el.dataset.tab || "";
     NOW_TAB = (NOW_TAB === tab) ? "" : tab;
     nowTick();
-    if (NOW_TAB === "music" && !(MUSIC_CACHE.recent && MUSIC_CACHE.recent.items)) loadMusicList();
+    // 只有用户点 tab 才触发首次加载；失败/空结果不会在这里自动重试。
+    if (NOW_TAB === "music" && MUSIC_STATE.recent === "idle") ensureMusic("recent");
     if (NOW_TAB === "music" && !PB.src && !PB.resumeShown) {
       const m = NOW_ITEMS.find((x) => lensOf(x) === "music");
       if (m) showResumeBar(m);
     }
   },
   "now:music-close": () => closeMusic(),
-  "now:music-tab": (el) => { MUSIC_TAB = el.dataset.m; paintMusic(); },
+  "now:music-tab": (el) => { MUSIC_TAB = el.dataset.m === "albums" ? "albums" : "recent"; paintMusic(); },
+  "now:music-retry": (el) => {
+    const tab = el.dataset.m === "albums" ? "albums" : "recent";
+    ensureMusic(tab, { retry: true }).then(() => { if (MUSIC_TAB === tab) paintMusic(); });
+  },
   "pager:more": (el) => { const lane = el.dataset.lane || NOW_TAB; if (lane) loadLibrary(lane, true); },
 };
 
 export function mount() {
-  // 事件全部走 mountActions；这里只保留「音乐」tab 空态时的按需加载入口。
-  if (NOW_TAB === "music") loadMusicList();
+  // 事件全部走 mountActions；音乐首次加载只在用户动作/打开抽屉时发生。
 }

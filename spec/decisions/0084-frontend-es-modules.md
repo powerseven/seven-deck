@@ -55,8 +55,10 @@ ABS / 阅读器 / qBittorrent，于是 10 秒内刷两次页面就重复打一�
 
 - `inprogress.now_items_cached()`：12 秒 stale-while-revalidate。key 含 binding 指纹、
   uid、is_admin、cookie 的 sha256、limit；fresh 不碰上游；stale 立刻回旧值并 single-flight
-  后台刷新；miss 用 per-key lock 合并；`force=1` 绕过。写路径（播放历史/位置/progress、
-  ask confirm）调用 `invalidate_now()`。
+  后台刷新；miss 的 entry 以 `at=None`（未采集）起步，并发 miss 在 per-key lock 上排队等
+  同一次采集，不会拿到空列表；有 miss/force 在途时不再起后台刷新，`force` 会先等
+  stale 任务落地再重算，避免互相覆盖。写路径（播放历史/位置/progress、ask confirm）
+  调用 `invalidate_now()`。
 - `X-Request-Id` 在 `_SecurityHeaders` 生成/回显，`setdefault` 不覆盖路由值；
   `/audiobookshelf/*` 仍不加 deck 头。
 - 首页 CSP 用 `_CSP_INDEX`：`script-src 'self'`，`style-src` 保留 `'unsafe-inline'`（仍有
@@ -82,14 +84,20 @@ ABS / 阅读器 / qBittorrent，于是 10 秒内刷两次页面就重复打一�
 
 ## 验证
 
-- `uv run pytest -q` → 385 passed（原 359 + 本轮护栏）。
+- `uv run pytest -q` → 397 passed（原 359 + 本轮护栏与返工回归）。
 - `tests/test_frontend_modules.py`：行数、唯一 module 入口、无内联事件、无裸 fetch、相对 import。
 - `tests/test_frontend_bootstrap.py`：Node 跑 boot，一次 deck、零 now/me/sso。
 - `tests/test_frontend_api.py`：credentials/cache/JSON/FormData/raw、401 只跳一次、错误 toast 带 request id。
-- `tests/test_now_cache.py`：fresh/stale/single-flight/失败保留旧值/force/用户隔离/返回副本。
+- `tests/test_now_cache.py`：fresh/stale/single-flight/失败保留旧值/force/用户隔离/返回副本，
+  以及并发 miss 合并、force 与 stale 刷新串行。
+- `tests/test_frontend_interactions.py`：Node 行为桩覆盖音乐 tab 空/500/断网不循环、
+  `/music` 与应用卡同步 `preventDefault`、重新抓取后健康点重探、暂停写回先于 now 刷新、
+  音乐条目 hash 不跳。
 - `tests/test_request_id.py`：生成、回显、非法替换、401/404、ABS 跳过。
 - 浏览器（1440/980/680/375，浅/深）：首屏 Network 仅一次 `/api/deck`；`?force=1` 只在
-  「重新抓取」出现；控制台 0 error、0 CSP violation；无横向滚动。
+  「重新抓取」出现；控制台 0 error、0 CSP violation；无横向滚动。返工后实测：
+  空 `/api/music` 只请求 1 次、12 秒后仍为 1 次；首次点「去听歌」不再整页导航；
+  首次点应用卡只开一个应用标签；「重新抓取」后健康点仍显示在线并重新探测。
 
 ## 已知限制
 
