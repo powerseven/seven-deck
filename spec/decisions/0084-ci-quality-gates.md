@@ -68,7 +68,7 @@
 把报告写进 job summary，**本轮不是必需检查**。清理 import 后重新实测的最终基线：
 
 ```text
-2026-12-05 / 基于 05349a2 的工作树（含本工作项 import-only 清理）
+2026-12-05 / 基于 ef45b98（含本工作项 import-only 清理；父提交 640c86f）
 uv run coverage run -m pytest -q && uv run coverage report
 TOTAL 8364 statements / 3301 miss / 61%
 statement coverage，branch=false，source=src/seven_deck

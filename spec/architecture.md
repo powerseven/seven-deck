@@ -57,9 +57,9 @@
 ## 4. 工程质量
 
 - CI 在 `.github/workflows/ci.yml`，PR / `main` push / 手动触发，三个 job：`test`、`lint`、`coverage`（[0084](decisions/0084-ci-quality-gates.md)）。
-- `test` 执行 `uv sync --frozen` + `uv run pytest -q`；`lint` 执行 `uv run ruff check src tests`；两者是 `main` 分支保护的必需检查。
+- `test` 执行 `uv sync --frozen` + `uv run pytest -q`；`lint` 执行 `uv run ruff check src tests`；两者作为 `main` 分支保护的必需检查（`enforce_admins=true`、strict、禁强推/删除，保护配置以 GitHub API 返回为准）。
 - `coverage` 执行 `uv run coverage run -m pytest -q` + `uv run coverage report`，只记录 TOTAL，`fail_under = 0`，本轮不是必需检查。
-- **覆盖率基线**：2026-12-05、基于 `05349a2` 的工作树（含本工作项 import-only 清理）实测 **61%**（8364 statements / 3301 miss）；口径为 statement coverage、`branch = false`、`source = ["src/seven_deck"]`。数字与 [0084](decisions/0084-ci-quality-gates.md) 同源。
+- **覆盖率基线**：2026-12-05、基于 `ef45b98`（含本工作项 import-only 清理；父提交 `640c86f`）实测 **61%**（8364 statements / 3301 miss）；口径为 statement coverage、`branch = false`、`source = ["src/seven_deck"]`。数字与 [0084](decisions/0084-ci-quality-gates.md) 同源。
 - 本地命令：`uv sync --frozen`、`TZ=UTC uv run pytest -q`、`uv run ruff check src tests`、`uv run coverage run -m pytest -q && uv run coverage report`。
 
 ## 5. ADR 总索引
