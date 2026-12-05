@@ -30,6 +30,33 @@ def _url(name: str) -> str:
     return os.getenv(name, "").rstrip("/")
 
 
+#: 阈值/枚举解析失败的告警。启动时由 main 统一输出，绝不让配置解析失败挡住启动。
+CONFIG_WARNINGS: list[str] = []
+
+
+def _int_env(name: str, default: int, lo: int | None = None, hi: int | None = None) -> int:
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        CONFIG_WARNINGS.append(f"{name}={raw!r} 不是整数，回退 {default}")
+        return default
+    if (lo is not None and value < lo) or (hi is not None and value > hi):
+        CONFIG_WARNINGS.append(f"{name}={value} 超出范围，回退 {default}")
+        return default
+    return value
+
+
+def _csv_env(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    values = tuple(dict.fromkeys(part.strip() for part in raw.split(",") if part.strip()))
+    return values or default
+
+
 class Settings:
     """两类地址必须分开，混用会出两种故障：
 
@@ -139,6 +166,36 @@ class Settings:
         self.watch_off = _flag("WATCH_OFF")
         self.watch_interval = int(os.getenv("WATCH_INTERVAL", "300") or 300)
         self.watch_free_gb = int(os.getenv("WATCH_FREE_GB", "50") or 50)
+
+        # ── 可观测性（0084/0085/0086）：所有阈值解析失败都回退默认值 ──
+        self.log_level = (os.getenv("DECK_LOG_LEVEL") or "INFO").strip().upper()
+        if self.log_level not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+            CONFIG_WARNINGS.append(f"DECK_LOG_LEVEL={self.log_level!r} 非法，回退 INFO")
+            self.log_level = "INFO"
+        self.log_format = (os.getenv("DECK_LOG_FORMAT") or "json").strip().lower()
+        if self.log_format not in {"json", "text"}:
+            CONFIG_WARNINGS.append(f"DECK_LOG_FORMAT={self.log_format!r} 非法，回退 json")
+            self.log_format = "json"
+
+        self.ready_upstreams = _csv_env("READY_UPSTREAMS", ("abs",))
+        # ready 是公开端点：短 TTL + 单飞，避免匿名请求反复 fsync/vault 读/上游探测。
+        # 3 秒既能让“停 ABS 立即反映”，又不会把探测放大成每请求一次。
+        self.ready_cache_seconds = _int_env("READY_CACHE_SECONDS", 3, 0, 60)
+        # 单个本机检查的硬超时：挂载点卡死时 ready 不能让请求无限等待。
+        self.ready_check_timeout_seconds = _int_env(
+            "READY_CHECK_TIMEOUT_SECONDS", 2, 1, 30
+        )
+        self.disk_path = (os.getenv("DECK_DISK_PATH") or "").strip()
+        self.disk_free_percent = _int_env("DECK_DISK_FREE_PERCENT", 10, 0, 100)
+        self.snapshot_max_age_seconds = _int_env(
+            "DECK_SNAPSHOT_MAX_AGE_SECONDS", 86400, 1
+        )
+        # 空值 = data_dir()/backup_status.json；相对路径相对 DECK_DATA_DIR；
+        # 不要把 ".data/backup_status.json" 字面量填进来（会被解析成 .data/.data/...）。
+        self.backup_status_file = (os.getenv("BACKUP_STATUS_FILE") or "").strip()
+        self.backup_max_age_hours = _int_env("BACKUP_MAX_AGE_HOURS", 36, 1)
+        self.watch_free_percent = _int_env("WATCH_FREE_PERCENT", 10, 0, 100)
+        self.watch_disk_path = (os.getenv("WATCH_DISK_PATH") or "").strip()
 
     @property
     def verify_tls(self) -> bool:

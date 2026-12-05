@@ -82,6 +82,66 @@ def _save(data: dict[str, Any]) -> None:
     _harden(_VAULT_FILE)
 
 
+def probe_key() -> dict[str, Any]:
+    """只读检查 vault key 是否可用（ready 用）。**绝不自动生成 key。**
+
+    - key 不存在且 vault 为空 → unknown（还没启用加密）；
+    - key 不存在但有密文 → degraded；
+    - key 非法 / 解密失败 → degraded；
+    - 无密文 → 用该 key 做一次内存 encrypt→decrypt 往返；
+    - 有密文 → 解密第一条并验证 JSON。
+    """
+    if _VAULT_FILE.exists():
+        try:
+            data = json.loads(_VAULT_FILE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"status": "degraded", "detail": "invalid_vault_file"}
+        if not isinstance(data, dict):
+            return {"status": "degraded", "detail": "invalid_vault_file"}
+    else:
+        data = {}
+    has_cipher = False
+    first_secret = ""
+    for rows in data.values():
+        if not isinstance(rows, dict):
+            continue
+        for row in rows.values():
+            if isinstance(row, dict) and row.get("secret_enc"):
+                has_cipher = True
+                first_secret = str(row["secret_enc"])
+                break
+        if has_cipher:
+            break
+
+    if not _KEY_FILE.exists():
+        if has_cipher:
+            return {"status": "degraded", "detail": "key_missing_with_ciphertext"}
+        return {"status": "unknown", "detail": "key_missing_no_ciphertext"}
+
+    try:
+        key = _KEY_FILE.read_text(encoding="utf-8").strip()
+        fernet = Fernet(key)
+    except Exception:  # noqa: BLE001 - 损坏的 key 只需报告，不带出内容
+        return {"status": "degraded", "detail": "invalid_key"}
+
+    if has_cipher:
+        try:
+            plain = fernet.decrypt(first_secret.encode("ascii"))
+            if not isinstance(json.loads(plain), dict):
+                raise ValueError("not a json object")
+        except Exception:  # noqa: BLE001
+            return {"status": "degraded", "detail": "decrypt_failed"}
+        return {"status": "ok", "detail": "decrypt_ok"}
+
+    try:
+        probe_bytes = b"seven-deck-vault-probe"
+        if fernet.decrypt(fernet.encrypt(probe_bytes)) != probe_bytes:
+            raise ValueError("roundtrip mismatch")
+    except Exception:  # noqa: BLE001
+        return {"status": "degraded", "detail": "roundtrip_failed"}
+    return {"status": "ok", "detail": "roundtrip"}
+
+
 def set_credential(
     uid: str,
     svc: str,
@@ -105,6 +165,7 @@ def set_credential(
     """
     if svc not in SERVICES:
         raise ValueError(f"不认识的应用：{svc}")
+    _remember_secrets({"password": password, "token": token, "refresh": refresh})
     blob = _fernet().encrypt(
         json.dumps(
             {"password": password, "token": token, "refresh": refresh, "extra": extra},
@@ -123,6 +184,14 @@ def set_credential(
     _save(data)
 
 
+def _remember_secrets(values: dict[str, Any]) -> None:
+    """把解密出来的凭据登记到日志脱敏器（只存内存，不打印）。"""
+    from .observability import register_secret
+
+    for key in ("password", "token", "refresh"):
+        register_secret(values.get(key) if isinstance(values.get(key), str) else "")
+
+
 def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
     """解密取回。没存过 → None；坏密钥/坏密文 → None（绑过的要重新绑）。"""
     row = (_load().get(uid) or {}).get(svc)
@@ -132,7 +201,7 @@ def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
         secret = json.loads(_fernet().decrypt(row["secret_enc"].encode("ascii")))
     except (InvalidToken, ValueError, json.JSONDecodeError):
         return None
-    return {
+    out = {
         "username": row.get("username") or "",
         "password": secret.get("password") or "",
         "token": secret.get("token") or "",
@@ -141,6 +210,9 @@ def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
         "token_user_id": row.get("token_user_id") or "",
         "server_id": row.get("server_id") or "",
     }
+    # 凭据可能在异常消息里被意外带出；取用时旁路登记，由统一脱敏器兜底。
+    _remember_secrets(out)
+    return out
 
 
 def username_of(uid: str, svc: str) -> str:
@@ -189,6 +261,7 @@ def update_token(
     secret["token"] = token
     if refresh:
         secret["refresh"] = refresh
+    _remember_secrets({"token": token, "refresh": refresh})
     row["secret_enc"] = _fernet().encrypt(json.dumps(secret, ensure_ascii=False).encode("utf-8")).decode("ascii")
     row["token_user_id"] = token_user_id or row.get("token_user_id") or ""
     row["server_id"] = server_id or row.get("server_id") or ""

@@ -6,6 +6,7 @@ import httpx
 
 from ..config import Settings
 from ..models import AdapterResult, SearchHit
+from ..observability import REQUEST_ID_HEADER, current_request_id
 
 
 def make_client(st: Settings, **kwargs) -> httpx.AsyncClient:
@@ -14,6 +15,13 @@ def make_client(st: Settings, **kwargs) -> httpx.AsyncClient:
         "timeout": httpx.Timeout(8.0, connect=4.0),
         "follow_redirects": True,
     }
+    # 只透传关联 ID；绝不把 deck 的 cookie / Authorization 带给上游。
+    headers = httpx.Headers(kwargs.pop("headers", None) or {})
+    request_id = current_request_id.get()
+    if request_id and REQUEST_ID_HEADER not in headers:
+        headers[REQUEST_ID_HEADER] = request_id
+    if headers:
+        opts["headers"] = headers
     opts.update(kwargs)
     return httpx.AsyncClient(**opts)
 

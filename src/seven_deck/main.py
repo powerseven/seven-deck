@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from pathlib import Path
 import secrets
 import time
@@ -36,7 +37,9 @@ from .adapters.abs import AbsAdapter
 from .adapters.emby import EmbyAdapter
 from .adapters import emby as emby_media
 from .ask import ask, confirm
-from .config import ROOT, settings
+from .buildinfo import BUILD, format_build_identity
+from .config import CONFIG_WARNINGS, ROOT, settings
+from . import health as health_mod
 from .mcp_http import McpHttpMiddleware
 from .mcp_tools import build_mcp_server
 from . import player
@@ -46,8 +49,19 @@ from . import plays
 from . import inprogress
 from . import pages
 from . import publish_tokens
-from .probe import probe_health
-from .registry import health_targets
+from .observability import (
+    RequestIdMiddleware,
+    redact_text,
+    register_settings_secrets,
+    setup_logging,
+)
+from .probe import (
+    cached_details,
+    last_cached,
+    probe_health,
+    probe_health_now,
+)
+from .registry import health_targets, load_services
 from .snapshot import get_snapshot
 from .users import COOKIE_NAME, SESSION_TTL, binding_of
 
@@ -110,6 +124,24 @@ def _public_hosts() -> set[str]:
 def _header_safe(name: str) -> str:
     """用户名要放进 HTTP 头：只留字母数字和 _- .，其他一律丢掉（防头注入）。"""
     return "".join(ch for ch in (name or "") if ch.isalnum() or ch in "_-.")
+
+
+def _diagnostic_target(url: str) -> str:
+    """管理员诊断用的探测地址：去掉 query/fragment/userinfo，避免带凭据。"""
+    if not url:
+        return ""
+    try:
+        from urllib.parse import urlunsplit
+
+        parsed = urlparse(url)
+        host = parsed.hostname or ""
+        netloc = host
+        if parsed.port:
+            netloc = f"{host}:{parsed.port}"
+        return urlunsplit((parsed.scheme, netloc, parsed.path or "", "", ""))
+    except Exception:  # noqa: BLE001 - 诊断字段坏掉不该影响接口
+        return ""
+
 
 def _is_https(scope_or_headers) -> bool:
     """这次请求走没走 TLS。
@@ -213,9 +245,33 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
+    # 构建身份在导入时解析一次；请求只读 app.state，不执行 git。
+    app.state.build = BUILD
+
     @app.get("/api/health")
-    async def health() -> dict:
-        return {"ok": True, "version": app.version, "mcp": bool(token)}
+    async def health() -> Response:
+        """liveness：只证明进程还能处理请求，不查任何依赖。"""
+        return JSONResponse(
+            {"ok": True}, headers={"Cache-Control": "no-store"}
+        )
+
+    @app.get("/api/health/ready")
+    async def health_ready() -> Response:
+        """readiness：永远 HTTP 200，用 body 的 status 表达降级。
+
+        理由见 0085：上游抖动不能让负载均衡把整站摘流；页面也不靠这个端点做门禁。
+        """
+        try:
+            data = await health_mod.readiness(settings)
+        except Exception as exc:  # noqa: BLE001 - 运维接口自身不能 500
+            data = {
+                "status": "degraded",
+                "checked_at": health_mod.now_iso(),
+                "degraded": ["internal"],
+                "checks": {},
+                "detail": type(exc).__name__,
+            }
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     # ── 单点登录：认 Calibre-Web 的会话（2026-11-01）────────────────────
     # CW 的 cookie 现在发到父域 .tinyseven.cc，deck 子域也能收到。
@@ -237,8 +293,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             return ""
         cred = vault.get_credential(uid, "calibre")
         if not cred or not cred.get("username") or not cred.get("password"):
-            print("[deck] 静默登录跳过：vault 里没有可用的 calibre 账密（uid=%s, has=%s）"
-                  % (uid, bool(cred)), flush=True)
+            log.info("cw_silent_login_skipped", extra={"has_credential": bool(cred)})
             return ""
         base = (os.environ.get("CW_URL") or spec.internal_url).rstrip("/")
         try:
@@ -248,7 +303,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                 import re as _re
                 m = _re.search(r'name="csrf_token"[^>]*value="([^"]+)"', r1.text)
                 if not m:
-                    print("[deck] 静默登录失败：CW 登录页没有 csrf_token", flush=True)
+                    log.warning("cw_silent_login_failed", extra={"reason": "csrf_token_missing"})
                     return ""
                 cookies = "; ".join(
                     c.split(";")[0] for c in (r1.headers.get_list("set-cookie") or []))
@@ -259,7 +314,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                                        headers={"cookie": cookies} if cookies else {},
                                        )
                 if 'name="password"' in r2.text:
-                    print("[deck] 静默登录失败：CW 拒绝了凭据（用户名/密码不对）", flush=True)
+                    log.warning("cw_silent_login_failed", extra={"reason": "credential_rejected"})
                     return ""
                 cw = ""
                 for c in (r2.headers.get_list("set-cookie") or []):
@@ -267,10 +322,10 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                     if name.strip() == "session":
                         cw = rest.split(";")[0]
                 if not cw:
-                    print("[deck] 静默登录失败：CW 登录成功但没回 session cookie", flush=True)
+                    log.warning("cw_silent_login_failed", extra={"reason": "session_cookie_missing"})
                 return cw
-        except Exception as exc:  # noqa: BLE001
-            print("[deck] 静默登录异常：%s" % type(exc).__name__, flush=True)
+        except Exception:  # noqa: BLE001
+            log.warning("cw_silent_login_failed", exc_info=True)
             return ""
 
     @app.middleware("http")
@@ -320,8 +375,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                         _du = users.find_user_by_id(_cur_uid)
                         _deck_name = str((_du or {}).get("name") or "")
                     if _deck_name and _owner.strip().lower() != _deck_name.strip().lower():
-                        print("[deck] CW 会话属于 %s，与 deck 当前用户 %s 不一致：作废并重种"
-                              % (_owner, _deck_name), flush=True)
+                        log.info("cw_session_owner_mismatch")
                         has_cw = False
 
             if has_deck and not has_cw and not path.startswith("/api/"):
@@ -349,8 +403,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
                                 domain=_domain, httponly=True, samesite="lax",
                                 secure=_is_https(request.scope))
                             return _resp
-                except Exception as _e:  # noqa: BLE001 - 代登失败就走原逻辑
-                    print("[deck] 静默登录异常: %s: %s" % (type(_e).__name__, _e), flush=True)
+                except Exception:  # noqa: BLE001 - 代登失败就走原逻辑
+                    log.warning("sso_silent_login_failed", exc_info=True)
 
             if ((not has_deck) and has_cw and not path.startswith("/api/")
                     and path not in ("/login", "/sso")):
@@ -902,9 +956,16 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             uptime = "%dh%dm" % (up // 3600, (up % 3600) // 60)
         except Exception:  # noqa: BLE001
             uptime = "?"
-        return JSONResponse(
-            {"hash": h, "built": mt, "size": size, "uptime": uptime},
-            headers={"Cache-Control": "no-store"})
+        build = getattr(app.state, "build", BUILD)
+        payload = {
+            "version": deck_version,
+            **build.to_dict(),
+            "hash": h,
+            "built": mt,
+            "size": size,
+            "uptime": uptime,
+        }
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/team-feed")
     async def api_team_feed(request: Request) -> Response:
@@ -1178,32 +1239,112 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         return JSONResponse({"ok": True, "user": got})
 
     @app.get("/api/health/services")
-    async def service_health() -> dict:
-        """健康点单独一个接口，避免内网不可达的服务拖慢首屏（见 decisions/0001 风险项）。"""
+    async def service_health(request: Request, refresh: int = Query(0)) -> Response:
+        """逐上游健康（decisions/0085）：登录可读，管理员才有诊断细节。"""
+        me = _current_user(request)
+        if me is None:
+            if _mcp_bearer_ok(request):
+                is_admin = True
+            else:
+                return JSONResponse(
+                    {"ok": False, "error": "unauthorized"},
+                    status_code=401,
+                    headers={"Cache-Control": "no-store"},
+                )
+        else:
+            is_admin = (me.get("role") or "") == "admin"
+
+        # registry 是部署输入：文件缺失/损坏时只允许运维接口结构化报错，
+        # 不能让它自己 500（decisions/0085 §3）。
         try:
-            result = await probe_health(settings, health_targets())
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": str(exc), "up": {}}
-        return {"ok": True, "up": result}
+            targets = health_targets()
+        except Exception:  # noqa: BLE001
+            return JSONResponse(
+                {"ok": False, "error": "registry_unavailable", "up": {}},
+                headers={"Cache-Control": "no-store"},
+            )
+
+        force = bool(refresh) and is_admin
+        try:
+            if force:
+                result = await probe_health_now(settings, targets)
+            else:
+                result = await probe_health(settings, targets)
+        except Exception:  # noqa: BLE001 - 探测炸了也要返回结构化结果
+            return JSONResponse(
+                {"ok": False, "error": "probe_failed", "up": {}},
+                headers={"Cache-Control": "no-store"},
+            )
+
+        details = cached_details()
+        try:
+            names = {c.id: c.name for c in load_services()}
+        except Exception:  # noqa: BLE001
+            return JSONResponse(
+                {"ok": False, "error": "registry_unavailable", "up": {}},
+                headers={"Cache-Control": "no-store"},
+            )
+        rows = []
+        for sid, ok in result.items():
+            row = details.get(sid) or {}
+            readable_error = row.get("last_error") or row.get("last_error_code")
+            item = {
+                "id": sid,
+                "name": names.get(sid, sid),
+                "ok": bool(ok),
+                "last_success_at": row.get("last_success_at"),
+                "last_error": (
+                    re.sub(
+                        r"https?://\S+",
+                        "[url]",
+                        redact_text(str(readable_error)),
+                    )[:200]
+                    if is_admin and readable_error
+                    else None
+                ),
+                "last_error_code": row.get("last_error_code"),
+                "latency_ms": row.get("latency_ms"),
+            }
+            if is_admin:
+                item["target"] = _diagnostic_target(targets.get(sid, ""))
+            rows.append(item)
+
+        return JSONResponse(
+            {
+                "ok": True,
+                "up": result,
+                "services": rows,
+                "checked_at": health_mod.now_iso(),
+                "cached": False if force else last_cached(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     # ── 账号与会话（decisions/0011）─────────────────────────────────────
 
     def _current_user(request: Request) -> dict | None:
         """cookie 优先；没有就试个人令牌（decisions/0030，手机快捷指令用）。"""
+        user = None
         try:
             user = users.from_request(dict(request.cookies))
-            if user:
-                return user
         except Exception:  # noqa: BLE001 - 会话坏掉就当没登录
-            pass
-        header = request.headers.get("authorization", "")
-        scheme, _, value = header.partition(" ")
-        if scheme.lower() == "bearer":
+            user = None
+        if user is None:
+            header = request.headers.get("authorization", "")
+            scheme, _, value = header.partition(" ")
+            if scheme.lower() == "bearer":
+                try:
+                    user = users.token_user(value.strip())
+                except Exception:  # noqa: BLE001 - 令牌文件坏了也不该 500
+                    user = None
+        if user is not None:
             try:
-                return users.token_user(value.strip())
-            except Exception:  # noqa: BLE001 - 令牌文件坏了也不该 500
-                return None
-        return None
+                request.scope.setdefault("state", {})["user_id"] = str(
+                    user.get("id") or user.get("name") or "anon"
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        return user
 
     def _denied_user() -> JSONResponse:
         return JSONResponse(
@@ -1220,6 +1361,17 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             status_code=401,
         )
 
+    def _mcp_bearer_ok(request: Request) -> bool:
+        """请求是否带了正确的 MCP_TOKEN。未配置时永远 False。"""
+        if not token:
+            return False
+        header = request.headers.get("authorization", "")
+        scheme, _, value = header.partition(" ")
+        value = value.strip()
+        return scheme.lower() == "bearer" and bool(value) and secrets.compare_digest(
+            value, token
+        )
+
     def _check_token(request: Request) -> JSONResponse | None:
         """口令路径（除了成员的登录 cookie，大人的另一个门）。
 
@@ -1228,14 +1380,13 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         """
         if not token:
             return JSONResponse({"error": "ask_disabled"}, status_code=404)
-        header = request.headers.get("authorization", "")
-        scheme, _, value = header.partition(" ")
-        if scheme.lower() != "bearer" or not secrets.compare_digest(value.strip(), token):
+        if not _mcp_bearer_ok(request):
             return JSONResponse(
                 {"error": "unauthorized", "hint": "需要登录或 MCP_TOKEN"},
                 status_code=401,
                 headers={"WWW-Authenticate": 'Bearer realm="seven-deck"'},
             )
+        request.scope.setdefault("state", {})["user_id"] = "token"
         return None
 
     def _who(request: Request) -> str | None:
@@ -2123,9 +2274,9 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                                            path="/", httponly=True, samesite="lax")
                             out.headers["X-Deck-Session-Fixed"] = "1"
                         else:
-                            print("[whoami] CW 登录失败（%s）" % uname, flush=True)
-            except Exception as exc:  # noqa: BLE001 - 会话修不好也不能拖垮 whoami
-                print("[whoami] 会话检查异常: %s" % exc, flush=True)
+                            log.warning("whoami_cw_login_failed")
+            except Exception:  # noqa: BLE001 - 会话修不好也不能拖垮 whoami
+                log.warning("whoami_session_check_failed", exc_info=True)
         return out
 
     @app.get("/api/health/sso")
@@ -3119,7 +3270,35 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
                         return
             await self.app(scope, receive, send)
 
+    def _access_user_id(scope) -> str | None:
+        """访问日志的 user_id：只读 cookie/令牌，不碰 vault（避免每请求读密钥库）。"""
+        try:
+            state = scope.get("state") or {}
+            if state.get("user_id"):
+                return str(state["user_id"])
+            request = Request(scope)
+            value = request.cookies.get(COOKIE_NAME, "")
+            if value:
+                uid = users.read_session(value)
+                user = users.find_user_by_id(uid) if uid else None
+                if user and users.session_ok(user, value):
+                    return str(user.get("id") or user.get("name") or "")
+            if _mcp_bearer_ok(request):
+                return "token"
+            header = request.headers.get("authorization", "")
+            scheme, _, raw = header.partition(" ")
+            if scheme.lower() == "bearer":
+                user = users.token_user(raw.strip())
+                if user:
+                    return str(user.get("id") or user.get("name") or "")
+        except Exception:  # noqa: BLE001 - 日志里的身份解析失败不能影响响应
+            return None
+        return None
+
     app.add_middleware(_MusicGate)
+    # request_id 在 _SecurityHeaders 内层：合成的 500 也要经过安全头，
+    # 但所有 HTTP 响应仍然由它包装 send，X-Request-Id 覆盖范围不变（0084）。
+    app.add_middleware(RequestIdMiddleware, user_id_resolver=_access_user_id)
     app.add_middleware(_SecurityHeaders)
 
     web_dir = ROOT / "web"
@@ -3129,11 +3308,25 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
     return app
 
 
+setup_logging()
+register_settings_secrets(settings)
+for _warning in CONFIG_WARNINGS:
+    log.warning(_warning)
+log.info(format_build_identity(BUILD))
+
 app = create_app()
 
 
 def run() -> None:
-    uvicorn.run(app, host="0.0.0.0", port=settings.port, log_level="info")
+    # 关掉 uvicorn 自己的明文 formatter 与 access log：统一走 JSON。
+    uvicorn.run(
+        app,
+        host="0.0.0.0",
+        port=settings.port,
+        log_level="info",
+        log_config=None,
+        access_log=False,
+    )
 
 
 if __name__ == "__main__":

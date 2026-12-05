@@ -236,3 +236,148 @@ def test_page_has_notification_ui():
     assert "/api/notifications/read" in html
     # 页面开着才轮询，别在后台每分钟打一遍
     assert "document.hidden" in html
+
+
+# ── 磁盘百分比与备份告警（decisions/0087）──────────────────────────
+
+def test_disk_percent_merges_with_gb_threshold():
+    from types import SimpleNamespace
+
+    state: dict = {}
+    evs: list = []
+    # 剩 8% 同时低于 GB 线：只发一条，正文说明两个原因。
+    watcher.disk_torrent_events(
+        state,
+        evs,
+        {"free_space": 1 * GB},
+        50,
+        usage=SimpleNamespace(total=100, free=8),
+        free_percent=10,
+    )
+    assert [e["kind"] for e in evs] == ["disk_low"]
+    assert "8.0%" in evs[0]["title"] or "%" in evs[0]["body"]
+
+    # 仍然低：边沿触发，不重复。
+    watcher.disk_torrent_events(
+        state,
+        evs,
+        {"free_space": 1 * GB},
+        50,
+        usage=SimpleNamespace(total=100, free=8),
+        free_percent=10,
+    )
+    assert len(evs) == 1
+
+    # 百分比 + GB 都恢复才发 disk_ok。
+    watcher.disk_torrent_events(
+        state,
+        evs,
+        {"free_space": 80 * GB},
+        50,
+        usage=SimpleNamespace(total=100, free=80),
+        free_percent=10,
+    )
+    assert [e["kind"] for e in evs] == ["disk_ok", "disk_low"]
+
+
+def test_disk_percent_runs_without_qb_facts():
+    from types import SimpleNamespace
+
+    state: dict = {}
+    evs: list = []
+    watcher.disk_torrent_events(
+        state,
+        evs,
+        {},
+        50,
+        usage=SimpleNamespace(total=1000, free=50),
+        free_percent=10,
+    )
+    assert [e["kind"] for e in evs] == ["disk_low"]
+
+
+def test_backup_events_failed_stale_recovery_and_missing():
+    state: dict = {}
+    evs: list = []
+
+    # 文件不存在（unknown）：不发事件，也不把「没配备份」说成失败。
+    watcher.backup_events(state, evs, {"status": "unknown"})
+    assert evs == []
+
+    watcher.backup_events(
+        state,
+        evs,
+        {
+            "status": "degraded",
+            "detail": "backup_failed",
+            "error": "rsync exit 23",
+            "age_hours": 1,
+        },
+    )
+    assert [e["kind"] for e in evs] == ["backup_failed"]
+    assert evs[0]["severity"] == "warn"
+
+    watcher.backup_events(
+        state,
+        evs,
+        {
+            "status": "degraded",
+            "detail": "backup_stale",
+            "age_hours": 48,
+        },
+    )
+    # 不同 key（stale）可以再报一条；同 key 才被冷却。
+    assert [e["kind"] for e in evs] == ["backup_failed", "backup_failed"]
+
+    watcher.backup_events(state, evs, {"status": "ok", "age_hours": 1})
+    assert evs[0]["kind"] == "backup_ok"
+
+
+def test_run_checks_reports_backup_failure(monkeypatch):
+    from seven_deck.audit import data_dir
+
+    async def no_probe(st, targets):
+        return {}
+
+    class NoQB:
+        def __init__(self, st):
+            pass
+
+        async def facts(self):
+            return {}
+
+    monkeypatch.setattr(watcher, "_probe_targets", no_probe)
+    monkeypatch.setattr(watcher, "QBittorrentAdapter", NoQB)
+    monkeypatch.setattr(watcher, "health_targets", lambda: {})
+    (data_dir() / "backup_status.json").write_text(
+        '{"last_run_at": "2026-12-05T03:00:00+08:00", "ok": false, "error": "rsync exit 23"}',
+        encoding="utf-8",
+    )
+    fresh = asyncio.run(watcher.run_checks(config.settings))
+    assert [e["kind"] for e in fresh] == ["backup_failed"]
+    assert watcher.events()[0]["kind"] == "backup_failed"
+
+
+def test_run_checks_percent_survives_qb_failure(monkeypatch):
+    from types import SimpleNamespace
+
+    async def no_probe(st, targets):
+        return {}
+
+    class BrokenQB:
+        def __init__(self, st):
+            pass
+
+        async def facts(self):
+            raise RuntimeError("qb died")
+
+    monkeypatch.setattr(watcher, "_probe_targets", no_probe)
+    monkeypatch.setattr(watcher, "QBittorrentAdapter", BrokenQB)
+    monkeypatch.setattr(watcher, "health_targets", lambda: {})
+    monkeypatch.setattr(
+        watcher.shutil, "disk_usage", lambda _p: SimpleNamespace(total=100, free=8)
+    )
+    monkeypatch.setattr(config.settings, "watch_free_percent", 10)
+    monkeypatch.setattr(config.settings, "watch_free_gb", 1)
+    fresh = asyncio.run(watcher.run_checks(config.settings))
+    assert [e["kind"] for e in fresh] == ["disk_low"]

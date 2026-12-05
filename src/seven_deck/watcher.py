@@ -18,11 +18,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import shutil
 import time
 import uuid
 from datetime import datetime
 from typing import Any
 
+from . import health
 from .adapters.qbittorrent import QBittorrentAdapter
 from .audit import data_dir
 from .config import Settings, settings
@@ -182,32 +184,73 @@ def service_events(
 
 
 def disk_torrent_events(
-    state: dict[str, Any], evs: list[dict[str, Any]], facts: dict[str, Any], free_gb: int
+    state: dict[str, Any],
+    evs: list[dict[str, Any]],
+    facts: dict[str, Any],
+    free_gb: int,
+    *,
+    usage: Any = None,
+    free_percent: float | None = None,
 ) -> None:
-    """磁盘阈值 + 新下完的种子。纯函数，便于单测。"""
+    """磁盘阈值 + 新下完的种子。纯函数，便于单测。
+
+    不传 `usage`/`free_percent` 时完全走旧行为（GB 绝对阈值），既有断言不变。
+    `usage` 是 `shutil.disk_usage()` 的结果；`free_percent` 是剩余空间百分比阈值。
+    两者任一成立只发一条 `disk_low`，都恢复才发 `disk_ok`。
+    """
+    percent = None
+    if usage is not None:
+        try:
+            total = float(getattr(usage, "total", 0) or 0)
+            free_bytes = float(getattr(usage, "free", 0) or 0)
+            if total > 0:
+                percent = free_bytes / total * 100.0
+        except (TypeError, ValueError):
+            percent = None
+    threshold = 10.0 if free_percent is None else float(free_percent)
+    percent_low = percent is not None and percent < threshold
+
     free = facts.get("free_space")
-    if isinstance(free, (int, float)):
-        low = free < free_gb * GB
-        if low and not state.get("disk_low"):
-            push(
-                state,
-                evs,
-                kind="disk_low",
-                severity="warn",
-                title=f"下载盘只剩 {free / GB:.0f} GB",
-                body=f"低于 {free_gb} GB 的提醒线，腾一点空间。",
-                key="disk:low",
-            )
-        elif not low and state.get("disk_low"):
-            push(
-                state,
-                evs,
-                kind="disk_ok",
-                severity="ok",
-                title=f"下载盘空间回来了（{free / GB:.0f} GB）",
-                body="已经高于提醒线。",
-                key="disk:ok",
-            )
+    gb_low = isinstance(free, (int, float)) and free < free_gb * GB
+    low = bool(percent_low or gb_low)
+    has_signal = isinstance(free, (int, float)) or percent is not None
+
+    if has_signal and low and not state.get("disk_low"):
+        reasons: list[str] = []
+        if percent_low and percent is not None:
+            reasons.append(f"剩余 {percent:.1f}%，低于 {threshold:g}% 的提醒线")
+        if gb_low:
+            reasons.append(f"只剩 {free / GB:.0f} GB，低于 {free_gb} GB 的提醒线")
+        body = "；".join(reasons) + "。腾一点空间。"
+        if percent_low and percent is not None:
+            title = f"下载盘剩余空间不足（{percent:.1f}%）"
+        else:
+            title = f"下载盘只剩 {free / GB:.0f} GB"
+        push(
+            state,
+            evs,
+            kind="disk_low",
+            severity="warn",
+            title=title,
+            body=body,
+            key="disk:low",
+        )
+        state["disk_low"] = True
+    elif has_signal and not low and state.get("disk_low"):
+        detail = f"{free / GB:.0f} GB" if isinstance(free, (int, float)) else (
+            f"剩余 {percent:.1f}%" if percent is not None else "空间"
+        )
+        push(
+            state,
+            evs,
+            kind="disk_ok",
+            severity="ok",
+            title=f"下载盘空间回来了（{detail}）",
+            body="已经高于提醒线。",
+            key="disk:ok",
+        )
+        state["disk_low"] = False
+    elif has_signal:
         state["disk_low"] = low
 
     completed = facts.get("completed")
@@ -231,6 +274,74 @@ def disk_torrent_events(
                     cooldown=30 * 24 * 3600,  # 同一个种子一辈子只说一次
                 )
             state["torrents"] = dict(completed)
+
+
+def backup_events(
+    state: dict[str, Any],
+    evs: list[dict[str, Any]],
+    status: dict[str, Any],
+    *,
+    max_age_hours: int = 36,
+) -> None:
+    """把外部备份状态文件翻成页面铃铛事件。文件缺失 = 不发事件。"""
+    kind_status = str(status.get("status") or "unknown")
+    if kind_status == "unknown":
+        return
+
+    if kind_status == "degraded":
+        detail = str(status.get("detail") or "")
+        if detail == "backup_stale":
+            age = status.get("age_hours")
+            body = (
+                f"备份已 {float(age):.0f} 小时没有成功记录。"
+                if isinstance(age, (int, float))
+                else f"备份已超过 {max_age_hours} 小时没有成功记录。"
+            )
+            push(
+                state,
+                evs,
+                kind="backup_failed",
+                severity="warn",
+                title="备份超时未成功",
+                body=body,
+                key="backup:stale",
+            )
+        elif detail == "invalid_status_file":
+            push(
+                state,
+                evs,
+                kind="backup_failed",
+                severity="warn",
+                title="备份状态文件损坏",
+                body="backup_status.json 存在但内容不合法，请检查备份任务。",
+                key="backup:failed",
+            )
+        else:
+            error = status.get("error")
+            body = str(error)[:160] if error else "备份任务报告失败。"
+            push(
+                state,
+                evs,
+                kind="backup_failed",
+                severity="warn",
+                title="备份失败",
+                body=body,
+                key="backup:failed",
+            )
+        state["backup_failed"] = True
+        return
+
+    if state.get("backup_failed"):
+        push(
+            state,
+            evs,
+            kind="backup_ok",
+            severity="ok",
+            title="备份恢复了",
+            body="最近一次备份成功。",
+            key="backup:ok",
+        )
+    state["backup_failed"] = False
 
 
 async def run_checks(st: Settings) -> list[dict[str, Any]]:
@@ -265,12 +376,36 @@ async def run_checks(st: Settings) -> list[dict[str, Any]]:
     except Exception:  # noqa: BLE001 - 提醒坏了不影响别的检查
         log.exception("巡检：提醒检查失败")
 
+    # 磁盘百分比检查独立于 qB：qB 挂了也能看本地文件系统余量。
+    usage = None
+    try:
+        usage = shutil.disk_usage(st.watch_disk_path or data_dir())
+    except Exception:  # noqa: BLE001 - 路径不可读只少一条检查
+        log.warning("巡检：磁盘用量读取失败（这一轮跳过百分比检查）")
+
+    facts: dict[str, Any] | None = None
     try:
         facts = await QBittorrentAdapter(st).facts()
-        if facts:
-            disk_torrent_events(state, evs, facts, st.watch_free_gb)
     except Exception:  # noqa: BLE001 - qB 不通不影响服务状态那条
-        log.warning("巡检：qBittorrent 事实拉取失败（这一轮跳过磁盘/种子）")
+        log.warning("巡检：qBittorrent 事实拉取失败（这一轮跳过种子检查）")
+
+    try:
+        disk_torrent_events(
+            state,
+            evs,
+            facts or {},
+            st.watch_free_gb,
+            usage=usage,
+            free_percent=st.watch_free_percent,
+        )
+    except Exception:  # noqa: BLE001 - 磁盘检查坏了不影响其他巡检
+        log.exception("巡检：磁盘/种子检查失败")
+
+    try:
+        status = health.read_backup_status(st)
+        backup_events(state, evs, status, max_age_hours=st.backup_max_age_hours)
+    except Exception:  # noqa: BLE001 - 备份状态坏了不影响其他巡检
+        log.warning("巡检：备份状态检查失败（这一轮跳过）")
 
     _write_json(_state_path(), state)
     if len(evs) != len(before_ids):

@@ -14,6 +14,11 @@ services:
     environment:
       # 容器默认 UTC，会让「生成于 06:35」显示成早上而不是下午
       TZ: Asia/Shanghai
+      # 构建身份（0086）：由部署侧导出；空值也透传，避免宿主已导出却被 compose 忽略。
+      # 取不到时 /api/version 返回 null，不编造（不是给 .env 的容器内默认值）。
+      DECK_GIT_COMMIT: ${DECK_GIT_COMMIT:-}
+      DECK_BUILT_AT: ${DECK_BUILT_AT:-}
+      DECK_IMAGE_DIGEST: ${DECK_IMAGE_DIGEST:-}
       # 缓存落在已经挂进来的栈目录里，`--force-recreate` 不会再把它带走。
       # 不带这条时每次重建都要重新下载 hatchling/packaging，网络一抖就
       # 起不来（2026-10-26 首日部署连挂两次，见 decisions/0004 第 3 个坑）。

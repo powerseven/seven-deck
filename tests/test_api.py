@@ -14,6 +14,12 @@ def test_health_ok():
     assert resp.json()["ok"] is True
 
 
+def test_health_is_liveness_only():
+    resp = client.get("/api/health")
+    assert resp.json() == {"ok": True}
+    assert resp.headers["cache-control"] == "no-store"
+
+
 def test_index_served():
     resp = client.get("/")
     assert resp.status_code == 200

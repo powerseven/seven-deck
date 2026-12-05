@@ -1438,6 +1438,11 @@ async function paintHealth(services){
   let up = {};
   try{
     const r = await fetch('/api/health/services', {cache:'no-store'});
+    if (r.status === 401){
+      el.innerHTML = '<span class="dot" style="background:var(--tx3)"></span>登录后可见';
+      el.title = '登录后可查看各服务健康状态';
+      return;
+    }
     const d = await r.json();
     up = (d && d.up) || {};
   }catch(e){ up = {}; }

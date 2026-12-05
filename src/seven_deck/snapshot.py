@@ -21,6 +21,23 @@ _state: dict[str, dict[str, Any]] = {}
 _lock = asyncio.Lock()
 
 
+def last_success_at() -> float | None:
+    """进程内最近一次成功快照的时间（epoch 秒）。从未成功 → None。
+
+    快照不落盘（硬规则 4 的缓存是进程内 `_state`），所以这里不伪造
+    `.data/brief.json` 的文件年龄。
+    """
+    values: list[float] = []
+    for entry in _state.values():
+        if not isinstance(entry, dict):
+            continue
+        try:
+            values.append(float(entry.get("ts") or 0.0))
+        except (TypeError, ValueError):
+            continue
+    return max(values) if values else None
+
+
 def binding_key(binding: dict[str, str] | None) -> str:
     """绑定指纹：`emby:<id>|abs:<id>`；没绑定（缺省）就是 "default"。"""
     if not binding:
