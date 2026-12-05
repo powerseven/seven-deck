@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 
-from .audit import data_dir  # 兼容旧测试 monkeypatch；真实存储在 SQLite
+from .audit import data_dir as data_dir  # 兼容旧测试 monkeypatch；真实存储在 SQLite
 from .repository import activity as act_repo
 
 MAX_ROWS = 200

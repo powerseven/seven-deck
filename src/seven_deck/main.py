@@ -2636,6 +2636,8 @@ function stop(){{ if (t) clearInterval(t); t = null; el.textContent = '∞';
     @app.put("/api/annotations/{book_id}")
     async def api_annotations_put(book_id: str, request: Request) -> JSONResponse:
         """整本覆盖（前端发当前全集），重复执行结果一样。"""
+        if not await _calibre_ok(request):
+            return JSONResponse({"ok": False, "error": "need-calibre-login"}, status_code=401)
         # Calibre-Web 的 `session` 也是 Cookie 凭据：非安全方法必须过同源校验，
         # 不能只靠 SameSite（decisions/0085 G6）。Bearer 路径本来就不走这里。
         if not netutil.origin_ok(request.scope):

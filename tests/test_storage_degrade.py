@@ -32,7 +32,7 @@ def test_db_failure_after_login_returns_503_not_401(monkeypatch):
     """评审 P2-3：已登录用户在 DB 故障时得到 503，不能被 _current_user 吞成 401。"""
     app = create_app(mcp_token="")
     with TestClient(app, raise_server_exceptions=False) as client:
-        login = client.post("/api/login", json={"name": "七七", "password": "pass1234"})
+        login = client.post("/api/login", json={"name": "七七", "password": "pass123456"})
         assert login.status_code == 200, login.text
 
         def down(*_a, **_k):
