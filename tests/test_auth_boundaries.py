@@ -223,7 +223,7 @@ def test_login_host_matrix_rejects_application_and_unknown_public_hosts(monkeypa
             headers={"Host": host, "X-Forwarded-Proto": "https"},
         )
         assert r.status_code == 403, (host, r.status_code, r.text)
-        assert r.json()["error"] == "wrong_host"
+        assert r.json()["error"]["code"] == "wrong_host"
         assert not any(
             raw.startswith("deck_session=") and not raw.startswith('deck_session=""')
             for raw in r.headers.get_list("set-cookie")

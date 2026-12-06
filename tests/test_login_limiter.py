@@ -74,7 +74,7 @@ def test_login_api_sixth_attempt_is_429_and_audited():
         statuses.append(r.status_code)
         if r.status_code == 429:
             assert int(r.headers["retry-after"]) > 0
-            assert r.json()["error"] == "rate_limited"
+            assert r.json()["error"]["code"] == "rate_limited"
     assert statuses == [401, 401, 401, 401, 401, 429]
 
     rows = [r for r in audit.tail(50) if r.get("tool") == "auth.login.blocked"]

@@ -161,7 +161,8 @@ async function submitForm(ev){
       body: JSON.stringify({ name: $('name').value.trim(), password: $('pass').value })
     });
     const d = await r.json();
-    if (!r.ok) return fail(d.hint || d.error || '登录失败');
+    const msg = (d.error && d.error.message) || (d.error && d.error.code) || d.hint || (typeof d.error === 'string' ? d.error : '') || '登录失败';
+    if (!r.ok) return fail(msg);
     location.href = NEXT;
     return false;
   }catch(e){

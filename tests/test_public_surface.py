@@ -30,13 +30,18 @@ def _member_client(admin: TestClient) -> TestClient:
     return c
 
 
-def test_openapi_and_docs_are_closed():
+def test_openapi_requires_writable_login_and_docs_are_closed():
     c = _client()
-    assert c.get("/openapi.json").status_code == 404
+    anon = c.get("/openapi.json")
+    assert anon.status_code == 401
+    assert anon.json()["error"]["code"] == "unauthorized"
     assert c.get("/docs").status_code == 404
     assert c.get("/redoc").status_code == 404
     admin = _admin_client()
-    assert admin.get("/openapi.json").status_code == 404  # 登录后也不放开
+    schema = admin.get("/openapi.json")
+    assert schema.status_code == 200
+    assert schema.headers.get("cache-control") == "no-store"
+    assert "BookmarkCreate" in schema.json()["components"]["schemas"]
 
 
 def test_health_services_requires_login_and_health_stays_minimal():
@@ -119,7 +124,7 @@ def test_public_publish_requires_admin_and_does_not_write():
     r = member.post("/api/pages", json={
         "title": "m", "slug": "member-public", "html": "<div>x</div>", "public": True})
     assert r.status_code == 403
-    assert r.json()["error"] == "forbidden"
+    assert r.json()["error"]["code"] == "forbidden"
     assert pages.get_page("member-public") is None
     assert pages.list_pages() == before
 
@@ -150,7 +155,7 @@ def test_body_limit_non_media_and_publish_exception():
     r = admin.post("/api/bookmarks", content=big,
                    headers={"Content-Type": "application/json"})
     assert r.status_code == 413
-    assert r.json()["error"] == "payload_too_large"
+    assert r.json()["error"]["code"] == "payload_too_large"
 
     # /api/publish 上限 3 MiB：2 MiB 不该被 deck 413（业务解析失败可以）
     r2 = admin.post("/api/publish", content=big,

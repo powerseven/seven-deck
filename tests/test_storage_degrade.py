@@ -17,7 +17,7 @@ def test_storage_errors_map_to_503(monkeypatch):
         monkeypatch.setattr(db, "read_conn", down)
         r = client.post("/api/login", json={"name": "x", "password": "y"})
         assert r.status_code == 503
-        assert r.json()["error"] == "storage_unavailable"
+        assert r.json()["error"]["code"] == "storage_unavailable"
 
         def busy(*_a, **_k):
             raise db.StorageBusy("busy")
@@ -25,7 +25,7 @@ def test_storage_errors_map_to_503(monkeypatch):
         monkeypatch.setattr(db, "read_conn", busy)
         r = client.post("/api/login", json={"name": "x", "password": "y"})
         assert r.status_code == 503
-        assert r.json()["error"] == "storage_busy"
+        assert r.json()["error"]["code"] == "storage_busy"
 
 
 def test_db_failure_after_login_returns_503_not_401(monkeypatch):
@@ -42,7 +42,7 @@ def test_db_failure_after_login_returns_503_not_401(monkeypatch):
         for path in ("/api/deck", "/api/notifications", "/api/me"):
             r = client.get(path)
             assert r.status_code == 503, (path, r.status_code, r.text)
-            assert r.json()["error"] == "storage_unavailable", (path, r.text)
+            assert r.json()["error"]["code"] == "storage_unavailable", (path, r.text)
 
 
 def test_health_reports_db_unavailable(monkeypatch):
@@ -57,7 +57,7 @@ def test_health_reports_db_unavailable(monkeypatch):
         assert r.status_code == 503
         body = r.json()
         assert body["ok"] is False
-        assert body["db"]["ok"] is False
+        assert body["error"]["code"] == "storage_unavailable"
 
 
 def test_health_reports_integrity_failure(monkeypatch):

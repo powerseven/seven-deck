@@ -63,7 +63,7 @@ def test_me_binding_wrong_password_is_401_and_does_not_store(client):
     uid = users.find_user("kiwi")["id"]
     r = client.post("/api/me/bindings/abs", json={"username": "kiwi", "password": "wrong"})
     assert r.status_code == 401
-    assert r.json()["error"] == "auth_failed"
+    assert r.json()["error"]["code"] == "auth_failed"
     assert vault.has(uid, "abs") is False
 
 

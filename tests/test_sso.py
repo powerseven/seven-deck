@@ -352,7 +352,7 @@ def test_handoff_ticket_flow(bound_client, monkeypatch):
 
     # 没绑过的应用直接说不
     r = c.post("/api/handoff/emby", json={})
-    assert r.status_code == 400 and r.json()["error"] == "not_bound"
+    assert r.status_code == 400 and r.json()["error"]["code"] == "not_bound"
 
     r = c.post("/api/handoff/abs", json={"then": "/audiobookshelf/item/9"})
     assert r.status_code == 200
