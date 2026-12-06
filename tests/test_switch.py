@@ -50,7 +50,7 @@ def test_switch_rejects_unknown_member():
     _login(client, "七七", "pass123456")
     r = client.post("/api/switch", json={"id": "u_nobody"})
     assert r.status_code == 404
-    assert r.json()["error"] == "not_saved"
+    assert r.json()["error"]["code"] == "not_saved"
 
 
 def test_logout_keeps_others_switchable():

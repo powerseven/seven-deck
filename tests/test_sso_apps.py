@@ -266,4 +266,4 @@ def test_sso_apps_needs_login(client):
     assert r.status_code == 401
     body = r.json()
     assert "apps" not in body
-    assert body.get("error") == "unauthorized"
+    assert body["error"]["code"] == "unauthorized"

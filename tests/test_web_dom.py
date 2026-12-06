@@ -122,9 +122,9 @@ def test_personal_token_ui_offline_but_api_kept():
     assert "loadTokens(" not in html or "id=myTok" in html.replace("'", '"'), (
         "页面上还有 loadTokens 的调用点，却没有对应的面板节点"
     )
-    routes = (PAGE.parent.parent / "src" / "seven_deck" / "main.py").read_text(encoding="utf-8")
-    assert '@app.post("/api/tokens")' in routes
-    assert '@app.get("/api/tokens")' in routes
+    routes = (PAGE.parent.parent / "src" / "seven_deck" / "api" / "auth.py").read_text(encoding="utf-8")
+    assert '@router.post("/api/tokens"' in routes
+    assert '@router.get("/api/tokens"' in routes
 
 
 # ── 转义器要和上下文配对（decisions/0055，0054 留下的那一条）──────────────

@@ -118,7 +118,7 @@ def test_login_on_application_host_is_refused():
         headers={"Host": "book.tinyseven.cc:7777"},
     )
     assert r.status_code == 403
-    assert r.json()["error"] == "wrong_host"
+    assert r.json()["error"]["code"] == "wrong_host"
     assert not any("deck_session=" in x and '=""' not in x for x in r.headers.get_list("set-cookie"))
 
 

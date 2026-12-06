@@ -162,5 +162,5 @@ def test_api_requires_calibre_session_even_with_deck_login(client, monkeypatch):
     c = client
     r = c.put("/api/annotations/555", json={"items": []})
     assert r.status_code == 401
-    assert r.json()["error"] == "need-calibre-login"
+    assert r.json()["error"]["code"] == "need_calibre_login"
     assert c.get("/api/annotations/555").status_code == 401

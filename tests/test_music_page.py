@@ -101,7 +101,7 @@ def test_unbound_user_is_blocked(client, monkeypatch):
 
     r = client.get("/api/music/albums")
     assert r.status_code == 403
-    assert r.json()["error"] == "emby_not_bound"
+    assert r.json()["error"]["code"] == "emby_not_bound"
 
     # context 例外：页面要靠它判断「没绑」并显示登录表单
     r = client.get("/api/music/context")

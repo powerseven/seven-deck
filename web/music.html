@@ -860,7 +860,7 @@ async function bindEmby(ev){
     const r=await fetch('/api/bind/emby',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({username:$('gUser').value.trim(),password:$('gPass').value})});
     const d=await r.json().catch(()=>({}));
-    if(!r.ok){ err.textContent = d.hint || (d.error==='auth_failed'?'Emby 账号或密码不对':'登录失败'); return false; }
+    if(!r.ok){ const code=(d.error&&d.error.code)||(typeof d.error==='string'?d.error:''); err.textContent = (d.error&&d.error.message) || d.hint || (code==='auth_failed'?'Emby 账号或密码不对':'登录失败'); return false; }
     location.reload();
   }catch(e){ err.textContent='连不上服务端：'+e.message; }
   finally{ $('gGo').disabled=false; }
