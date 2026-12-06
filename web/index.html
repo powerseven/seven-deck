@@ -45,7 +45,11 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></button>
       <button class="iconbtn" data-action="ui:toggle-theme" title="主题" aria-label="切换深浅主题">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
-      <button class="iconbtn" id="btnAccount" data-action="admin:account" title="我的账号（用户管理 / 设置 / 注销）" aria-label="我的账号">
+      <!-- 2026-12-06：用户管理是后台功能，不再塞进个人头像下拉。
+           管理员多一枚独立图标；成员看不到（hidden 由 paintAdminEntry() 按角色打开）。 -->
+      <button class="iconbtn" id="btnAdmin" data-action="admin:users" title="用户管理（后台）" aria-label="用户管理" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg></button>
+      <button class="iconbtn" id="btnAccount" data-action="admin:account" title="我的账号（设置 / 注销）" aria-label="我的账号">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c0-3.6 3.2-6 7.5-6s7.5 2.4 7.5 6"/></svg></button>
     </div>
   </header>
@@ -198,9 +202,10 @@
 </div>
 
 <div class="ov" id="aov" data-action="ui:close" data-overlay="aov">
-    <div id="accMenu" style="display:grid;gap:6px;margin-bottom:12px"></div>
   <div class="pal" style="width:min(420px,92vw);padding:14px">
-    <!-- 2026-11-05：弹窗只留菜单（当前账号 / 入口 / 注销），不放任何说明或控件。 -->
+    <!-- 2026-12-06：菜单必须在这个面板里面。之前它在 .pal 外面，成了遮罩层
+         flex 容器的第二个子项，于是菜单和空面板并排渲染——截图里的错位就是这个。 -->
+    <div id="accMenu" class="acc-menu"></div>
   </div>
 </div>
 

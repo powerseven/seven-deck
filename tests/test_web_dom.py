@@ -306,6 +306,55 @@ def test_publish_and_token_panels_have_entry_points():
         assert call in html, f"没有入口：{call}"
 
 
+def test_account_menu_is_inside_its_panel():
+    """账号菜单必须待在 `#aov` 的 `.pal` 里面（0088）。
+
+    踩过：`#accMenu` 写在 `.pal` 外面，成了遮罩层 flex 容器的第二个子项，
+    于是菜单和空面板并排渲染——截图里的错位、层级和对齐全从这里来。
+    这条只认结构：`.pal` 开标签与菜单之间不许出现 `</div>`。
+    """
+    html = _page()
+    aov = html[html.index('id="aov"'):html.index('id="bmov"')]
+    pal = aov.index('class="pal"')
+    menu = aov.index('id="accMenu"')
+    assert pal < menu, "账号菜单跑到面板前面去了"
+    assert "</div>" not in aov[pal:menu], "账号菜单在 .pal 外面（又成了遮罩层的兄弟节点）"
+
+
+def test_admin_entry_is_not_in_the_personal_account_menu():
+    """用户管理是后台功能，不许再出现在个人头像下拉里（0088）。
+
+    页头给管理员一枚独立图标 `#btnAdmin`，默认 hidden，按角色打开；
+    账号菜单里只留「我的账号 / 切换账号 / 注销」这类个人操作。
+    """
+    html = _page()
+    js = _js("admin.js")
+    start = js.index("export function paintAccMenu(")
+    body = js[start:js.index("export function paintAdminEntry(", start)]
+    assert '"用户管理"' not in body, "账号菜单里又出现了「用户管理」入口"
+    assert 'item("/admin/users", "个人设置"' in body, "成员的个人设置入口没了"
+    assert 'id="btnAdmin"' in html and 'aria-label="用户管理" hidden' in html, (
+        "页头没有默认隐藏的管理员入口"
+    )
+    assert 'data-action="admin:users"' in html
+    assert '"admin:users"' in js, "点管理图标没有对应动作"
+    assert "paintAdminEntry" in _js("boot.js"), "角色拿到后没人打开管理图标"
+
+
+def test_account_menu_keeps_switch_and_logout():
+    """账号菜单里的「切换账号」和「注销」都要有真入口（0088）。
+
+    `openSwitch()` 早就写好，但页面上一直零调用点——「谁在用」只能靠记地址。
+    这次把它接回账号菜单；注销保持原动作不变。
+    """
+    js = _js("admin.js")
+    start = js.index("export function paintAccMenu(")
+    body = js[start:js.index("export function paintAdminEntry(", start)]
+    assert 'data-action="admin:switch-list"' in body
+    assert 'data-action="admin:logout"' in body
+    assert '"admin:switch-list": () => { closeAccount(); openSwitch(); }' in js
+
+
 def test_savepub_refreshes_with_the_live_renderer():
     """发布成功后要开新页、并让列表刷新。
 
