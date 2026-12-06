@@ -56,7 +56,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084、0085、0086、0087 = **86 条**，每条只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084、0085、0086、0087、0088 = **87 条**，每条只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -160,7 +160,7 @@
 | [0076](decisions/0076-homepage-music-card.md) | 首页加「音乐」卡片 | 已实施 | services.yaml 新增 music 卡片，指向 /music。 |
 | [0078](decisions/0078-karaoke-lyrics.md) | 全屏歌词「神火模式」+ 修歌词读不到 | 已实施 | 前端改用后端 r.lines 渲染全屏歌词，修歌词读不到。 |
 
-### H 前端、PWA、版式与安全出口（14 条）
+### H 前端、PWA、版式与安全出口（15 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
@@ -178,6 +178,7 @@
 | [0081](decisions/0081-subpath-app-host-matching.md) | 子路径应用被父应用吞掉：appOf 的域名匹配坑 | 已修 | appOf() 改为按完整主机名匹配，避免子路径应用被父应用吞掉。 |
 | [0082](decisions/0082-service-address-policy.md) | 服务地址规则：内容走公网，管理走 Tailscale | 已生效 | 内容类走公网地址，管理类走 Tailscale 地址，services.yaml 统一。 |
 | [0086](decisions/0086-frontend-es-modules.md) | 首页拆原生 ES modules，首屏合并为一次 bootstrap | 已实施 | index.html 拆出 web/js 模块，内联 onclick 改事件委托，首屏只打一次 /api/deck。 |
+| [0088](decisions/0088-account-menu.md) | 账号菜单归个人，用户管理回后台 | 已实施 | #accMenu 移进 .pal；账号菜单只留个人操作，管理员走页头 #btnAdmin。 |
 
 ### I 通知与提醒（2 条）
 

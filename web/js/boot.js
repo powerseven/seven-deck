@@ -67,6 +67,7 @@ async function refreshAll() {
   ask.syncAgents(d.agents || []);
   services.applyDeck(d.services || []);
   services.refreshHealth(d.services || []);
+  admin.paintAdminEntry();
   toast("已重新抓取");
   services.scheduleSvcBlock();
   bookmarks.paintExtBlock();
@@ -148,6 +149,7 @@ export async function init() {
   now.apply(d.now || []);
   ask.syncAgents(d.agents || []);
   services.applyDeck(d.services || []);
+  admin.paintAdminEntry();
   scheduleAfterFirstPaint();
 }
 
