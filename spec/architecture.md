@@ -56,7 +56,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084、0085、0086、0087 = **86 条**，每条只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（CI）、0084（SQLite）、0085、0086、0087、0088 = **88 个文件 / 87 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -86,6 +86,7 @@
 | [0010](decisions/0010-llm-ask.md) | 页面的提问接上 LLM | 已采纳 | 接 OpenAI 兼容接口做可选润色，缺 key/401/超时都退回规则路由。 |
 | [0020](decisions/0020-phase3-semantic-search.md) | Phase 3 跨库按意思搜：三库清单进 WeKnora 索引，搜索加语义层 | 已实施 | 三库清单同步进 WeKnora 的 deck-library，搜索加语义层。 |
 | [0021](decisions/0021-semantic-hybrid-fast-path.md) | 语义检索换 hybrid-search 快路：6–18s → ~1.2s | 已上线 | semantic_search 改走单库 hybrid-search，延迟从 6–18s 降到约 1.2s。 |
+| [0088](decisions/0088-media-catalog.md) | 媒体知识库接入：统一 Catalog、增量同步与只读问答（提案） | 提议（待拍板） | 统一三库 + 待定 Krea 的只读 Catalog，结构化/关键词/语义三层检索，按人 ACL；不碰写/下载。 |
 | [0022](decisions/0022-chat-markdown-rendering.md) | 提问回复的富文本渲染（Markdown 子集） | 已实施 | 机器人回复按 Markdown 子集渲染，用户消息保持纯文本。 |
 | [0023](decisions/0023-hermes-gateway-agent-chat.md) | 网页直接聊 Hermes 网关的 bot（先接 family） | 已实施 | deck 服务端直连 Hermes 网关，先接 family bot。 |
 | [0024](decisions/0024-hermes-multi-bot.md) | Hermes 多 bot：family 与 plato | 已实施 | HERMES_AGENTS 改成 profile=显示名列表，支持 family 与 plato。 |
@@ -186,12 +187,13 @@
 | [0026](decisions/0026-notification-center.md) | 页面内通知中心（主动巡检，不往站外推） | 已实施 | lifespan 里跑主动巡检，事件写 .data/notifications.json，页面铃铛展示与已读。 |
 | [0029](decisions/0029-reminders.md) | 提醒：一句话定个点，到点进铃铛 | 已实施 | 一句话定时间，存 .data/reminders.json，到点进铃铛。 |
 
-### J 工程质量（2 条）
+### J 工程质量（4 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
 | [0083](decisions/0083-normalization-cleanup.md) | 规范化整修：把「明显破的」修掉，并把测试基线拉回绿 | 已实施 | 修 24 个失败与九项不合规，测试基线回到绿；不改历史决策。 |
 | [0084](decisions/0084-ci-quality-gates.md) | CI 质量门禁：pytest + ruff + 覆盖率记录 | 已采纳 | GitHub Actions 跑 pytest + ruff，覆盖率只记录；main 要求 PR 且 test/lint 必绿。 |
+| [0084](decisions/0084-sqlite-state.md) | 状态文件迁移到 SQLite WAL（迁移/并发/备份恢复） | 已实施 | 旧 JSON 状态文件迁到 `.data/deck.db`，启动幂等迁移，支持备份与恢复演练。 |
 | [0087](decisions/0087-api-layering.md) | API 分层：routers / services / Pydantic 契约 / 统一错误信封 | 实施中（待人工验收） | main.py 只装配；api→services→repository/adapters→core；写请求模型、具名响应模型、统一错误信封与 OpenAPI 登录门。 |
 
 ## 6. 维护规则
