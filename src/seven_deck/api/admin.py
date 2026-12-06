@@ -378,7 +378,7 @@ async def api_family_delete(uid: str, request: Request) -> JSONResponse:
     try:
         out = await family_svc.deprovision(uid, admin_uid=admin.get("id") or "")
     except Exception as exc:  # noqa: BLE001
-        log.warning("family provision failed: %s", type(exc).__name__)
+        log.warning("family deprovision failed: %s", type(exc).__name__)
         return JSONResponse({"error": "failed",
                              "hint": f"{type(exc).__name__}: {exc}"}, status_code=500)
     return JSONResponse(out, headers={"Cache-Control": "no-store"})

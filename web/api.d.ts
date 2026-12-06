@@ -102,13 +102,21 @@ export interface MusicFavoriteUpdate {
   is_album?: boolean;
 }
 
+export interface VaultStatus {
+  username: string;
+}
+
 export interface User {
   id: string;
   name: string;
   role: "admin" | "member" | string;
-  bindings?: Record<string, unknown>;
-  vault?: Record<string, unknown>;
+  bindings?: Record<string, string>;
+  vault?: Record<string, boolean>;
   [key: string]: unknown;
+}
+
+export interface MeUser extends Omit<User, "vault"> {
+  vault?: Record<string, VaultStatus | null>;
 }
 
 export interface ServiceCard {
@@ -157,6 +165,7 @@ export interface BookmarkResponse {
 export interface HealthServicesResponse {
   ok: boolean;
   up: Record<string, boolean>;
+  error?: string;
 }
 
 export interface NowResponse {
@@ -198,7 +207,33 @@ export interface WhoamiResponse {
 
 export interface BindResponse {
   ok: boolean;
-  bind: Record<string, unknown>;
+  bind: Record<string, VaultStatus | null>;
+}
+
+/** 专辑行（`count` 可为 null，和曲目模型不是同一个形状）。 */
+export interface MusicAlbum {
+  id?: string;
+  ref: string;
+  count: number | null;
+  title: string;
+  sub?: string;
+  image?: string;
+  year?: number | null;
+}
+
+/** 艺人行。 */
+export interface MusicArtist {
+  ref: string;
+  title: string;
+  sub?: string;
+  image?: string;
+}
+
+/** 本地 m3u 歌单行。 */
+export interface MusicPlaylist {
+  name: string;
+  path: string;
+  count: number;
 }
 
 export interface PlayerResolveResponse {
@@ -249,7 +284,7 @@ export interface DeckResponse {
 
 export interface MeResponse {
   ok: true;
-  user: User;
+  user: MeUser;
 }
 
 export interface NotificationsResponse {

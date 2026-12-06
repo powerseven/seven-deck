@@ -50,13 +50,16 @@ def test_every_router_mounts_standalone_and_serves():
         app.include_router(module.router)
         assert module.router.routes
         c = TestClient(app, raise_server_exceptions=False)
-        first = module.router.routes[0]
-        path = first.path.replace("{svc}", "calibre").replace("{uid}", "missing")
-        path = path.replace("{slug}", "missing").replace("{book_id}", "1")
-        path = re.sub(r"\{[^}]+\}", "missing", path)
-        method = sorted(first.methods or {"GET"})[0]
-        r = c.request(method, path, follow_redirects=False)
-        assert r.status_code < 500, (module.__name__, path, r.status_code, r.text[:500])
+        for route in module.router.routes:
+            path = re.sub(r"\{[^}]+\}", "missing", route.path)
+            for method in sorted(route.methods or {"GET"}):
+                if method in {"HEAD", "OPTIONS"}:
+                    continue
+                kwargs = {"json": {}} if method in {"POST", "PUT", "PATCH"} else {}
+                r = c.request(method, path, follow_redirects=False, **kwargs)
+                assert r.status_code < 500, (
+                    module.__name__, method, path, r.status_code, r.text[:500]
+                )
 
 
 def test_api_only_depends_on_lower_layers():

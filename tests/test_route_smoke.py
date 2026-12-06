@@ -90,4 +90,39 @@ def test_route_matrix_matches_baseline(identities, monkeypatch):
                     )
             if resp.status_code >= 500:
                 failures.append(f"{label} {method} {path}: 5xx {resp.status_code}")
+
+    # ABS 是反代适配（proxy.mount），不是 APIRoute；同样逐方法 × 身份比对。
+    # 上游离线时登录态应稳定为 502，这是 manifest 从基线冻结的协议结果，
+    # 不是本次重构新增的 5xx；匿名态仍必须是 deck 自己的 401。
+    for row in MANIFEST["abs"]:
+        path = row["path"]
+        for label in IDENTITIES:
+            cookie = identities[label]
+            for method in row["methods"]:
+                client = TestClient(app, raise_server_exceptions=False)
+                client.cookies.clear()
+                headers = {"Origin": "http://testserver"}
+                if cookie:
+                    headers["Cookie"] = f"deck_session={cookie}"
+                kwargs = {"json": {}} if method in WRITE else {}
+                resp = client.request(
+                    method, fill_path(path), headers=headers,
+                    follow_redirects=False, **kwargs,
+                )
+                expected = row["status"][label][method]
+                if resp.status_code != expected:
+                    failures.append(
+                        f"{label} {method} {path} (ABS): {resp.status_code} != {expected} "
+                        f"{resp.text[:200]}"
+                    )
+                    continue
+                expected_keys = row["keys"][label].get(method) or {}
+                if resp.status_code == 200 and expected_keys:
+                    body = resp.json()
+                    assert isinstance(body, dict), (label, method, path, body)
+                    missing = set(expected_keys) - set(body)
+                    if missing:
+                        failures.append(
+                            f"{label} {method} {path} (ABS): 缺关键字段 {sorted(missing)}"
+                        )
     assert not failures, "\n".join(failures[:40])

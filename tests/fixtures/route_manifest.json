@@ -2022,7 +2022,41 @@
         "PATCH",
         "DELETE",
         "OPTIONS"
-      ]
+      ],
+      "status": {
+        "anon": {
+          "GET": 401,
+          "HEAD": 401,
+          "POST": 401,
+          "PUT": 401,
+          "PATCH": 401,
+          "DELETE": 401,
+          "OPTIONS": 401
+        },
+        "member": {
+          "GET": 502,
+          "HEAD": 502,
+          "POST": 502,
+          "PUT": 502,
+          "PATCH": 502,
+          "DELETE": 502,
+          "OPTIONS": 502
+        },
+        "admin": {
+          "GET": 502,
+          "HEAD": 502,
+          "POST": 502,
+          "PUT": 502,
+          "PATCH": 502,
+          "DELETE": 502,
+          "OPTIONS": 502
+        }
+      },
+      "keys": {
+        "anon": {},
+        "member": {},
+        "admin": {}
+      }
     },
     {
       "path": "/audiobookshelf/{rest:path}",
@@ -2034,7 +2068,41 @@
         "PATCH",
         "DELETE",
         "OPTIONS"
-      ]
+      ],
+      "status": {
+        "anon": {
+          "GET": 401,
+          "HEAD": 401,
+          "POST": 401,
+          "PUT": 401,
+          "PATCH": 401,
+          "DELETE": 401,
+          "OPTIONS": 401
+        },
+        "member": {
+          "GET": 502,
+          "HEAD": 502,
+          "POST": 502,
+          "PUT": 502,
+          "PATCH": 502,
+          "DELETE": 502,
+          "OPTIONS": 502
+        },
+        "admin": {
+          "GET": 502,
+          "HEAD": 502,
+          "POST": 502,
+          "PUT": 502,
+          "PATCH": 502,
+          "DELETE": 502,
+          "OPTIONS": 502
+        }
+      },
+      "keys": {
+        "anon": {},
+        "member": {},
+        "admin": {}
+      }
     }
   ],
   "websockets": [

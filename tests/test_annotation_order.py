@@ -75,3 +75,32 @@ def test_put_requires_deck_identity_after_calibre_and_csrf(monkeypatch):
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "need_user_identity"
     assert annotations.list_for("ghost", "1") == []
+
+
+def test_annotation_accepts_personal_bearer_after_calibre_session(monkeypatch):
+    """评审 P2-1：个人 Bearer 是 deck 身份回退，不能只认 Cookie。"""
+    import seven_deck.adapters.calibre as cal
+
+    async def ok(_settings, _token):
+        return True
+
+    async def name(_settings, _token):
+        return "someone"
+
+    monkeypatch.setattr(cal, "check_session", ok)
+    monkeypatch.setattr(cal, "session_username", name)
+    user = users.add_user("bearer-annotator", "pass123456", role="member")
+    token = users.issue_token(user["id"], "annotation-test")["token"]
+    c = TestClient(create_app(mcp_token=""))
+    headers = {
+        "Cookie": "session=CW",
+        "Authorization": f"Bearer {token}",
+        "Origin": "http://testserver",
+    }
+    item = {"id": "b1", "cfi": "cfi", "text": "bearer 写入"}
+    r = c.put("/api/annotations/77", json={"items": [item]}, headers=headers)
+    assert r.status_code == 200, r.text
+    got = c.get("/api/annotations/77", headers=headers)
+    assert got.status_code == 200, got.text
+    assert got.json()["items"][0]["text"] == "bearer 写入"
+    assert annotations.list_for(user["id"], "77")[0]["text"] == "bearer 写入"

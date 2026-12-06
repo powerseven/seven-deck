@@ -6,7 +6,14 @@ from typing import Any
 
 from pydantic import Field
 
-from .common import MyLinkModel, RequestModel, ResponseModel, UserModel, VisibilityModel
+from .common import (
+    MeUserModel,
+    MyLinkModel,
+    RequestModel,
+    ResponseModel,
+    UserModel,
+    VisibilityModel,
+)
 
 
 class AskRequest(RequestModel):
@@ -139,7 +146,7 @@ class ServicesResponse(ResponseModel):
 
 class MeResponse(ResponseModel):
     ok: bool = True
-    user: UserModel = Field(default_factory=UserModel)
+    user: MeUserModel = Field(default_factory=MeUserModel)
     visibility: VisibilityModel | None = None
     my_links: list[MyLinkModel] = Field(default_factory=list)
     modules: list[str] = Field(default_factory=list)

@@ -63,7 +63,7 @@ async def api_bookmarks_delete(bid: str, request: Request) -> JSONResponse:
 
 @router.get("/api/annotations/{book_id}", response_model=AnnotationsResponse)
 async def api_annotations_get(book_id: str, request: Request) -> JSONResponse:
-    uid, err = await _annotation_user(request)
+    uid, err = await _annotation_user(request, _current_user(request))
     if not uid:
         return JSONResponse({"ok": False, "error": err or "need-user-identity"}, status_code=401)
     try:
@@ -81,7 +81,7 @@ async def api_annotations_put(book_id: str, request: Request) -> JSONResponse:
     # 不能只靠 SameSite（decisions/0085 G6）。Bearer 路径本来就不走这里。
     if not net_svc.origin_ok(request.scope):
         return JSONResponse({"ok": False, "error": "csrf_rejected"}, status_code=403)
-    uid, err = await _annotation_user(request)
+    uid, err = await _annotation_user(request, _current_user(request))
     if not uid:
         return JSONResponse({"ok": False, "error": err or "need-user-identity"}, status_code=401)
     body = await read_model(request, AnnotationsReplace)

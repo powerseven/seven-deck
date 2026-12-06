@@ -82,12 +82,17 @@ def annotations_replace(uid: str, book_id: str, items: list[dict]) -> list[dict]
     return _anns.replace(uid, book_id, items)
 
 
-async def annotation_user(request) -> tuple[str | None, str]:
-    """批注身份：先过 Calibre 会话门，再解析 deck 用户。"""
+async def annotation_user(request, user: dict | None = None) -> tuple[str | None, str]:
+    """批注身份：先过 Calibre 会话门，再解析 deck 用户。
+
+    `user` 由 API 层用 `current_user()` 解析后注入：Cookie 优先、个人 Bearer
+    兜底。服务层拿不到请求级鉴权实现，但保留纯 Cookie 的兼容路径。
+    """
     ok, username = await calibre_who(request)
     if not ok:
         return None, "need-calibre-login"
-    user = _users.from_request(dict(request.cookies))
+    if user is None:
+        user = _users.from_request(dict(request.cookies))
     if user is not None:
         return str(user.get("id") or ""), ""
     if username:

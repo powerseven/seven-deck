@@ -57,6 +57,15 @@ def test_manifest_marks_baseline_and_excludes_openapi():
         assert "keys" in row, row
         for status in row["status"].values():
             assert status < 500, row
+    assert len(MANIFEST["abs"]) == 2
+    for row in MANIFEST["abs"]:
+        assert set(row["status"]) == {"anon", "member", "admin"}, row
+        assert set(row["keys"]) == {"anon", "member", "admin"}, row
+        for method in row["methods"]:
+            assert row["status"]["anon"][method] == 401, row
+            # 离线上游：登录态在 deck 鉴权之后得到 502，而不是绕过代理。
+            assert row["status"]["member"][method] == 502, row
+            assert row["status"]["admin"][method] == 502, row
 
 
 def test_abs_routes_precede_static_and_require_auth():

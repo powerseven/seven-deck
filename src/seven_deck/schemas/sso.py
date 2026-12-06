@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from .common import RequestModel, ResponseModel
+from .common import RequestModel, ResponseModel, VaultStatusModel
 
 
 class BindingCreate(RequestModel):
@@ -30,12 +30,12 @@ class BindCredentialModel(ResponseModel):
 
 class BindStatusResponse(ResponseModel):
     ok: bool = True
-    bind: dict[str, bool | None] = Field(default_factory=dict)
+    bind: dict[str, VaultStatusModel | None] = Field(default_factory=dict)
 
 
 class BindResponse(ResponseModel):
     ok: bool = True
-    bind: dict[str, bool | None] = Field(default_factory=dict)
+    bind: dict[str, VaultStatusModel | None] = Field(default_factory=dict)
     removed: bool = False
 
 

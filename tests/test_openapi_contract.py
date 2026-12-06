@@ -15,7 +15,8 @@ REQUIRED_MODELS = {
     "MusicAlbumListResponse", "MusicArtistListResponse",
     "MusicPlaylistListResponse", "MusicSearchResponse", "MusicFavoritesResponse",
     "PublishTokenListResponse", "AskResponse", "AgentChatResponse",
-    "VisibilityModel", "MyLinkModel",
+    "VisibilityModel", "MyLinkModel", "VaultStatusModel",
+    "MusicAlbumModel", "MusicArtistModel", "MusicPlaylistModel",
 }
 
 

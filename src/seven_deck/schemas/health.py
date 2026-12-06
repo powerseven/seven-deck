@@ -32,6 +32,7 @@ class VersionResponse(ResponseModel):
 class ServiceHealthResponse(ResponseModel):
     ok: bool = True
     up: dict[str, bool] = Field(default_factory=dict)
+    error: str = ""
 
 
 class SSOHealthStep(ResponseModel):

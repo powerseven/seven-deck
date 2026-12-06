@@ -157,15 +157,42 @@ def generate() -> dict:
                         row["keys"][label] = {}
             deck.append(row)
 
+    # ABS 是反代适配（proxy.mount），不是 FastAPI APIRoute；同样冻结三套身份
+    # 的状态码。上游指向死端口时登录态应为 502（deck 自己的 401 在转发前）。
+    abs_rows = []
+    for path in ("/audiobookshelf", "/audiobookshelf/{rest:path}"):
+        methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+        row = {"path": path, "methods": methods, "status": {}, "keys": {}}
+        for label, cookie in cookies.items():
+            row["status"][label] = {}
+            row["keys"][label] = {}
+            for method in methods:
+                client = TestClient(app, raise_server_exceptions=False)
+                client.cookies.clear()
+                headers = {"Origin": "http://testserver"}
+                if cookie:
+                    headers["Cookie"] = f"deck_session={cookie}"
+                kwargs = {"json": {}} if method in WRITE else {}
+                resp = client.request(
+                    method, _fill(path), headers=headers,
+                    follow_redirects=False, **kwargs,
+                )
+                row["status"][label][method] = resp.status_code
+                if resp.status_code == 200 and resp.headers.get(
+                    "content-type", ""
+                ).startswith("application/json"):
+                    try:
+                        row["keys"][label][method] = _keys(resp.json())
+                    except ValueError:
+                        pass
+        abs_rows.append(row)
+
     return {
         "generated_from": _git_commit(),
         "identities": ["anon", "member", "admin"],
         "excluded": ["/openapi.json"],
         "deck": deck,
-        "abs": [
-            {"path": "/audiobookshelf", "methods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]},
-            {"path": "/audiobookshelf/{rest:path}", "methods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]},
-        ],
+        "abs": abs_rows,
         "websockets": ["/audiobookshelf/socket.io/{rest:path}", "/socket.io/{rest:path}"],
         "mounts": ["/"],
     }

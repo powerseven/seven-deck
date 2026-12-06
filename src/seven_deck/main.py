@@ -146,16 +146,18 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     abs_proxy.mount(app)
 
     # 从内到外添加；RequestIdMiddleware 最后加 = 最外层。
+    # 相对基线（0085）保持同一相对顺序：MusicGate 在 CSRF/BodyLimit 外，
+    # calibre_sso 最内；ErrorEnvelope 包住全部业务中间件，RequestId 最外。
+    app.middleware("http")(calibre_sso_middleware)
     app.add_middleware(McpHttpMiddleware, mcp_app=mcp_app, token=token)
-    app.add_middleware(MusicGateMiddleware)
+    app.add_middleware(NoCacheHtmlMiddleware)
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(
         CsrfMiddleware,
         writable_cookie=accounts.writable_cookie,
         origin_ok=net.origin_ok,
     )
-    app.add_middleware(NoCacheHtmlMiddleware)
-    app.middleware("http")(calibre_sso_middleware)
+    app.add_middleware(MusicGateMiddleware)
     app.add_middleware(errors.ErrorEnvelopeMiddleware)
     app.add_middleware(SecurityHeadersMiddleware, https_of=net.is_https)
     app.add_middleware(RequestIdMiddleware)

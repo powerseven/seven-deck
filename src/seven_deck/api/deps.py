@@ -363,8 +363,8 @@ def music_emby_uid(user: dict) -> str:
     return music_svc.music_emby_uid(user)
 
 
-async def annotation_user(request: Request) -> tuple[str | None, str]:
-    return await media_svc.annotation_user(request)
+async def annotation_user(request: Request, user: dict | None = None) -> tuple[str | None, str]:
+    return await media_svc.annotation_user(request, user)
 
 
 async def publish_body(request: Request) -> tuple[dict | None, JSONResponse | None]:

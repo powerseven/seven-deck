@@ -59,7 +59,7 @@ async def api_music_album(request: Request, album_id: str) -> JSONResponse:
         return JSONResponse({"ok": False, "error": "专辑不存在或取不到"}, status_code=404)
     return JSONResponse({"ok": True, "album": row})
 
-@router.get("/api/music/artists/{artist_id}/albums", response_model=MusicArtistListResponse)
+@router.get("/api/music/artists/{artist_id}/albums", response_model=MusicAlbumListResponse)
 async def api_music_artist_albums(request: Request, artist_id: str) -> JSONResponse:
     user = _current_user(request)
     if user is None:

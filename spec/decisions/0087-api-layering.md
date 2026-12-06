@@ -30,9 +30,10 @@
    - 校验位置：**在 handler 自己的鉴权/顺序门之后**调用 `read_model()`。省略字段走模型默认值，让旧 handler 返回原来的 400/401/403/404；只有真正的类型不兼容才 422。
    - `/api/annotations/{book_id}` PUT 的顺序固定为 Calibre 会话 → CSRF → deck 身份 → `AnnotationsReplace`；非法 `items` 422 且绝不落盘。
    - 非 JSON 200（HTML/JS/manifest/SSE/音频）在 OpenAPI 声明正确 content-type；`/api/health` 503 仍走统一信封，`/api/health/sso` 401 保留 `steps`，`/api/dl-auth` 401 空 body（nginx auth_request 协议例外）。
+   - 同一语义字段在不同接口形状不同时，不复用模型：`/api/me` 的 `vault` 用 `VaultStatusModel | null`（账号名），其余用户视图仍是布尔摘要；音乐专辑/艺人/歌单分别用 `MusicAlbumModel`/`MusicArtistModel`/`MusicPlaylistModel`，不再复用 `MusicTrackModel`。
 5. **统一错误信封**：`{"ok":false,"error":{"code","message"},"request_id"}`；固定错误码闭集；旧形状由 `ErrorEnvelopeMiddleware` 在 HTTP 边界翻译。
 6. **OpenAPI 登录门**：匿名 401 信封；可写 `deck_session` 或合法 `MCP_TOKEN` 200；`/docs`、`/redoc` 仍 404；`/audiobookshelf/*` 不进 schema。
-7. **测试先行**：从 `ec7a337` 生成并冻结 112 deck + 2 ABS + 2 WS + 静态挂载的 manifest，每条含 anon/member/admin 状态码与 200 关键字段；冒烟逐条精确比对。另含路由顺序、AST 分层、错误信封、OpenAPI 具名模型/content-type、响应递归 key 子集、契约回归（13 个状态码 + 422 白名单）、lifespan 取消、异常纪律。
+7. **测试先行**：从 `ec7a337` 生成并冻结 112 deck + 2 ABS + 2 WS + 静态挂载的 manifest，每条含 anon/member/admin 状态码与 200 关键字段；ABS 逐方法记录三套身份状态，冒烟逐条精确比对。另含路由顺序、AST 分层、错误信封、OpenAPI 具名模型/content-type、响应递归 key + 值类型（`$ref`/`anyOf`/数组元素/`additionalProperties`）、契约回归（13 个状态码 + 422 白名单）、lifespan 取消、异常纪律。
 8. **分批迁移**：先测试，再 core，再每个 router 一批；每批全量 pytest + ruff。
 
 ## 备选与不选理由
@@ -56,7 +57,7 @@
 
 ```bash
 cd seven-deck
-uv run pytest -q                 # 基线 534 + 新增契约/安全网 = 592 passed
+uv run pytest -q                 # 基线 534 + 新增契约/安全网 = 598 passed
 uv run ruff check src tests
 wc -l src/seven_deck/main.py     # < 200
 ```

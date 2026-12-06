@@ -48,6 +48,23 @@ class MusicAlbumModel(ResponseModel):
     tracks: list[MusicTrackModel] = Field(default_factory=list)
 
 
+class MusicArtistModel(ResponseModel):
+    """`/api/music/artists` 的艺人行；不复用曲目模型。"""
+
+    ref: str = ""
+    title: str = ""
+    sub: str = ""
+    image: str = ""
+
+
+class MusicPlaylistModel(ResponseModel):
+    """本地 m3u 歌单行：名字 + 磁盘路径 + 条目数。"""
+
+    name: str = ""
+    path: str = ""
+    count: int = 0
+
+
 class MusicItemsResponse(ResponseModel):
     ok: bool = True
     items: list[MusicTrackModel] = Field(default_factory=list)
@@ -93,13 +110,19 @@ class MusicFavoriteResponse(ResponseModel):
 class MusicAlbumListResponse(MusicItemsResponse):
     """R4.3 具名模型：专辑列表。"""
 
+    items: list[MusicAlbumModel] = Field(default_factory=list)
+
 
 class MusicArtistListResponse(MusicItemsResponse):
-    """R4.3 具名模型：歌手/歌手专辑列表。"""
+    """R4.3 具名模型：歌手列表。"""
+
+    items: list[MusicArtistModel] = Field(default_factory=list)
 
 
 class MusicPlaylistListResponse(MusicItemsResponse):
     """R4.3 具名模型：歌单列表。"""
+
+    items: list[MusicPlaylistModel] = Field(default_factory=list)
 
 
 class MusicSearchResponse(MusicItemsResponse):

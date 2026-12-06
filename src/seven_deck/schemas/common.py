@@ -70,6 +70,12 @@ class VisibilityModel(ResponseModel):
     ext: list[str] | None = None
 
 
+class VaultStatusModel(ResponseModel):
+    """本人某个应用的绑定状态：只回账号名，绝不回密码/token。"""
+
+    username: str = ""
+
+
 class UserModel(ResponseModel):
     id: str = ""
     name: str = ""
@@ -81,3 +87,9 @@ class UserModel(ResponseModel):
     my_links: list[MyLinkModel] = Field(default_factory=list)
     last_login: str = ""
     enabled: bool = True
+
+
+class MeUserModel(UserModel):
+    """`/api/me` 的本人视图：vault 展开成账号名，而不是其它接口的布尔摘要。"""
+
+    vault: dict[str, VaultStatusModel | None] = Field(default_factory=dict)
