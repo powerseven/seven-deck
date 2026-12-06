@@ -108,7 +108,7 @@ async def library(user: dict, filter_name: str) -> dict:
     if not configured:
         return {
             "ok": False, "error": "Emby 未配置",
-            "default_used": default_used, "source": "emby",
+            "default_used": default_used, "source": "emby", "retry": False,
         }
     is_album = filter_name == "albums"
     params = {
@@ -130,7 +130,7 @@ async def library(user: dict, filter_name: str) -> dict:
         log.warning("music library fetch failed: %s", type(exc).__name__)
         return {
             "ok": False, "error": "取不到音乐库：%s" % type(exc).__name__,
-            "default_used": default_used, "source": "emby",
+            "default_used": default_used, "source": "emby", "retry": True,
         }
     base = st.emby_url.rstrip("/")
     rows = []

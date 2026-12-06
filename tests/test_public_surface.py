@@ -203,6 +203,11 @@ def test_reader_ting_pod_have_deck_back_entry():
         assert 'proxy_set_header Accept-Encoding "";' in block, loc
     assert "回七小站" in js
     assert "position:fixed" in js
+    # 返回目标不再写死 deck 域名：可用 window.SEVEN_DECK_HOME 覆盖，默认从
+    # 当前主机把首段换成 deck.*（评审 P3-2）。
+    assert "deck.tinyseven.cc" not in js
+    assert "SEVEN_DECK_HOME" in js
+    assert "deck.' + parts.slice(1)" in js
 
 
 def test_dl_ttl_zero_means_disabled(monkeypatch):

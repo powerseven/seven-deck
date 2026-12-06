@@ -86,7 +86,14 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
                 ) or ""
                 portal = portal.rstrip("/")
                 route = "show" if media_type == "podcast" else "item"
-                link = f"{portal}/#/{route}/{item_id}" if portal else f"{base}/ting/#/item/{item_id}"
+                # 未配置门户地址时按媒体类型退回对应外壳，播客不能落到听书
+                # 的 `/ting/#/item/`（评审 P3-4）。
+                fallback = "pod" if media_type == "podcast" else "ting"
+                link = (
+                    f"{portal}/#/{route}/{item_id}"
+                    if portal
+                    else f"{base}/{fallback}/#/{route}/{item_id}"
+                )
             else:
                 link = f"{base}/book/{item_id}"
             # 0021：封面直链，emby/abs 免鉴权，calibre 要会话（前端降级）

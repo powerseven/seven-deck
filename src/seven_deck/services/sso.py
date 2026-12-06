@@ -58,16 +58,18 @@ def public_url(spec) -> str:
             # handoff 的基址必须是 origin；配置里写成 /reader/ 时不能拼出
             # `https://book/reader/deck-go`（评审 P2-3）。
             parsed = urlparse(raw)
-            if parsed.scheme and parsed.netloc:
-                return f"{parsed.scheme}://{parsed.netloc}"
-            return raw
+            origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else raw
+            # 显式 READER/CALIBRE_PUBLIC_URL 也要过与账号中心同一个内网校验，
+            # 否则账号中心禁用「打开」、handoff 仍把内网地址下发（评审 P3-1）。
+            return "" if net.looks_internal(origin) else origin
     raw = getattr(settings, _PUBLIC_RAW.get(spec.key, ""), "") or ""
     if raw:
-        return raw.rstrip("/")
+        return "" if net.looks_internal(raw) else raw.rstrip("/")
     compat = getattr(settings, _PUBLIC_COMPAT.get(spec.key, ""), "") or ""
     if compat:
-        return compat.rstrip("/")
-    return (getattr(spec, "public_url", "") or "").rstrip("/")
+        return "" if net.looks_internal(compat) else compat.rstrip("/")
+    fallback = (getattr(spec, "public_url", "") or "").rstrip("/")
+    return "" if net.looks_internal(fallback) else fallback
 
 
 def internal_url(spec) -> str:

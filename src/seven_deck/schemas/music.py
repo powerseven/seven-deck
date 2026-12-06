@@ -73,12 +73,14 @@ class MusicItemsResponse(ResponseModel):
     filter: str = ""
     default_used: bool = False
     error: str = ""
+    retry: bool = False
 
 
 class MusicAlbumResponse(ResponseModel):
     ok: bool = True
     album: MusicAlbumModel = Field(default_factory=MusicAlbumModel)
     error: str = ""
+    retry: bool = False
 
 
 class MusicPlaylistResponse(ResponseModel):
@@ -88,6 +90,7 @@ class MusicPlaylistResponse(ResponseModel):
     missing: int = 0
     tracks: list[MusicTrackModel] = Field(default_factory=list)
     error: str = ""
+    retry: bool = False
 
 
 class EmbyUserModel(ResponseModel):
@@ -102,6 +105,8 @@ class MusicContextResponse(ResponseModel):
     configured: bool = False
     default_used: bool = False
     emby: EmbyUserModel | None = None
+    error: str = ""
+    retry: bool = False
 
 
 class MusicFavoriteResponse(ResponseModel):

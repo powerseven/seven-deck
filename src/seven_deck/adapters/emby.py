@@ -504,7 +504,7 @@ async def get_server_id(st: object) -> str:
 
 # ── 页面内播放器（decisions/0039）────────────────────────────────────
 
-async def audio_item(item_id: str) -> dict | None:
+async def audio_item(item_id: str, user_id: str = "") -> dict | None:
     """一首音乐的可播信息（decisions/0039）。
 
     实测（这版 Emby）：
@@ -518,13 +518,16 @@ async def audio_item(item_id: str) -> dict | None:
     （recon/emby.md 坑 5），继续卡也不给音乐出秒级进度，两边口径一致。
     """
     st = _settings()
-    if not (st.emby_url and st.emby_key and st.emby_user):
+    # 播放身份必须和列表/专辑接口同源：优先当前成员映射，其次家庭默认库
+    # （评审 P2-2）。只按成员绑定、没配 EMBY_USER_ID 的部署也能播。
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
         return None
     headers = {"X-Emby-Token": st.emby_key}
     async with make_client(st) as client:
         r = await get_retry(
             client,
-            f"{st.emby_url}/Users/{st.emby_user}/Items",
+            f"{st.emby_url}/Users/{uid}/Items",
             headers=headers,
             params={"Ids": item_id, "Fields": "MediaSources"},
         )
@@ -660,7 +663,7 @@ async def music_search(query: str, limit: int = 12, user_id: str = "") -> list[d
     return []
 
 
-async def music_lyrics(item_id: str) -> dict[str, Any] | None:
+async def music_lyrics(item_id: str, user_id: str = "") -> dict[str, Any] | None:
     """歌词（decisions/0042）：音频文件 FLAC 里内嵌的 LRC 字幕轨。
 
     实测这版 Emby：
@@ -671,13 +674,14 @@ async def music_lyrics(item_id: str) -> dict[str, Any] | None:
     没有内嵌歌词（没有 Subtitle 流）返回 None，页面不显示歌词区。
     """
     st = _settings()
-    if not (st.emby_url and st.emby_key and st.emby_user):
+    uid = user_id or st.emby_user
+    if not (st.emby_url and st.emby_key and uid):
         return None
     headers = {"X-Emby-Token": st.emby_key}
     async with make_client(st) as client:
         r = await get_retry(
             client,
-            f"{st.emby_url}/Users/{st.emby_user}/Items",
+            f"{st.emby_url}/Users/{uid}/Items",
             headers=headers,
             params={"Ids": str(item_id), "Fields": "MediaSources"},
         )

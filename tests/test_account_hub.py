@@ -388,3 +388,37 @@ def test_admin_page_has_no_prompt_bind_and_no_duplicate_ids(env, client):
     # 5 个必需 key 由服务端给；页面不再靠内网地址判断可打开。
     assert "internal_url" not in html
     assert catalog_svc.REQUIRED[0].key == "emby"
+
+
+def test_restoring_admin_mapping_clears_mismatch(env, client, monkeypatch):
+    """管理员把旧下拉映射改回正确值后，状态要立刻恢复，不能还显示需重绑（P3-3）。"""
+    uid = _uid()
+    assert client.post("/api/me/bindings/emby", json={"username": "hub", "password": "pw"}).status_code == 200
+    assert client.patch(f"/api/users/{uid}", json={"bindings": {}}).status_code == 200
+    assert user_repo.credential(uid, "emby")["verify_state"] == "mismatch"
+
+    assert client.patch(
+        f"/api/users/{uid}", json={"bindings": {"emby": "e111"}}
+    ).status_code == 200
+    row = user_repo.credential(uid, "emby")
+    assert row["remote_id"] == "e111"
+    assert row["verify_state"] == ""
+    assert row["last_verified_at"]
+
+    emby_row = next(
+        row for row in client.get("/api/me/bindings").json()["bindings"]
+        if row["key"] == "emby"
+    )
+    assert emby_row["status"] == "bound"
+    assert emby_row["needs_repair"] is False
+
+    monkeypatch.setattr(settings, "emby_user", "family-default", raising=False)
+    seen: dict[str, str] = {}
+
+    async def fake_albums(limit, start, sort, user_id):
+        seen["music_uid"] = user_id
+        return []
+
+    monkeypatch.setattr(emby_mod, "music_albums", fake_albums)
+    assert client.get("/api/music/albums").status_code == 200
+    assert seen["music_uid"] == "e111"

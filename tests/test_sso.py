@@ -348,6 +348,9 @@ def test_bind_calibre_and_handoff(bound_client, monkeypatch):
 
 
 def test_handoff_ticket_flow(bound_client, monkeypatch):
+    from seven_deck.config import settings
+
+    monkeypatch.setattr(settings, "abs_public_raw", "https://audiobook.example", raising=False)
     c = bound_client
     uid = users.find_user("kiwi")["id"]
     vault.set_credential(uid, "abs", "kiwi", "pw", "atok", "a222")
@@ -382,6 +385,21 @@ def test_handoff_ticket_flow(bound_client, monkeypatch):
     # 幂等（REUSE_WINDOW=60）：预取/重试拿到的同一张票要能继续走完
     again = c.get(url)
     assert again.status_code == 200 and "跳转失败" not in again.text
+
+
+def test_handoff_refuses_explicit_internal_public_url(bound_client, monkeypatch):
+    """公网地址被误填成内网时 handoff 要明确 400，不能把内网 URL 下发（P3-1）。"""
+    from seven_deck.config import settings
+
+    c = bound_client
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "qbittorrent", "kiwi", "pw", "qtok")
+    monkeypatch.setattr(settings, "qb_public_raw", "http://192.168.1.9:8085", raising=False)
+
+    r = c.post("/api/handoff/qbittorrent", json={})
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] == "not_configured"
+    assert "192.168" not in r.text
 
 
 def test_handoff_emby_helper_writes_credentials_blob(bound_client, monkeypatch):

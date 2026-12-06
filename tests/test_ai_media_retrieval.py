@@ -67,3 +67,31 @@ def test_no_result_says_so_and_has_no_cards(monkeypatch):
     reply, cards = asyncio.run(ask._reply_search_cards("不存在的东西"))
     assert cards == []
     assert "没搜到" in reply
+
+
+def test_semantic_podcast_without_portal_links_to_pod(monkeypatch):
+    """未配置 POD_PUBLIC_URL 时，语义播客结果也不能落到 ting/item（P3-4）。"""
+    from seven_deck import search as search_mod
+    from seven_deck.adapters import weknora
+
+    async def fake_kbs(st):
+        return [{"id": "dk", "name": weknora.DECK_KB_NAME}]
+
+    async def fake_semantic(st, query, limit, ids):
+        return [{
+            "knowledge_id": "k1",
+            "score": 0.9,
+            "title": "deck-item::abs::li-1::一档播客",
+            "media_type": "podcast",
+        }]
+
+    monkeypatch.setattr(settings, "pod_public", "", raising=False)
+    monkeypatch.setattr(settings, "ting_public", "", raising=False)
+    monkeypatch.setattr(settings, "abs_public", "https://abs.example", raising=False)
+    monkeypatch.setattr(settings, "abs_url", "http://abs.internal", raising=False)
+    monkeypatch.setattr(weknora, "list_knowledge_bases", fake_kbs)
+    monkeypatch.setattr(weknora, "semantic_search", fake_semantic)
+
+    hits, _note = asyncio.run(search_mod.search_semantic("播客", 5))
+    assert len(hits) == 1
+    assert hits[0].deep_link == "https://abs.example/pod/#/show/li-1"

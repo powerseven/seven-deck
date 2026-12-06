@@ -143,7 +143,7 @@ async def api_player_lyrics(source: str, ref: str, request: Request) -> JSONResp
     """歌词（decisions/0042）：Emby 音源内嵌 LRC。没有就回空行。"""
     if _current_user(request) is None:
         return _denied_user()
-    return JSONResponse(await player_svc.lyrics(source, ref))
+    return JSONResponse(await player_svc.lyrics(source, ref, _current_user(request)))
 
 @router.get("/api/player/{source}/{ref}", response_model=PlayerResolveResponse)
 async def api_player_resolve(source: str, ref: str, request: Request) -> JSONResponse:
@@ -151,7 +151,9 @@ async def api_player_resolve(source: str, ref: str, request: Request) -> JSONRes
     if user is None:
         return _denied_user()
     return JSONResponse(
-        await player_svc.resolve(source, ref, request.query_params.get("episode", ""))
+        await player_svc.resolve(
+            source, ref, request.query_params.get("episode", ""), user
+        )
     )
 
 @router.get("/api/player/{source}/{ref}/{index}")
@@ -163,7 +165,7 @@ async def api_player_audio(
     if user is None:
         return _denied_user()
     return await player_svc.stream(
-        source, ref, int(index), request.headers.get("range", "")
+        source, ref, int(index), request.headers.get("range", ""), user
     )
 
 @router.post("/api/player/{source}/{ref}/progress", response_model=PlayerProgressResponse)

@@ -26,8 +26,9 @@
 4. **自身 UI 边界**：本仓库只做外壳融合（入口、账号状态、返回入口、数据聚合）。阅读器
    版式、字体、批注交互必须在其源码仓库修改；未确认前不声称「已优化」。返回入口由
    `infra/web-front/static/deck-back.js` + `nginx.conf` 的 `sub_filter` 注入到
-   `/reader/`（ting/pod 同手法），目标是 `DECK_PUBLIC_URL` 默认的 deck 公网入口；
-   HTML 结构变化或 CSP 拦截需人工验收。
+   `/reader/`（ting/pod 同手法）。目标不写死域名：优先 `window.SEVEN_DECK_HOME`
+   （部署可注入），否则把当前主机的首段换成 `deck.*` 并保留端口；推导不出时退回
+   `/`。HTML 结构变化或 CSP 拦截需人工验收。
 
 ## 备选与不选理由
 

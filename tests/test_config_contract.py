@@ -11,8 +11,10 @@ from seven_deck import users
 from seven_deck.config import settings
 from seven_deck.main import create_app
 from seven_deck.registry import health_targets
+from seven_deck import sso as sso_mod
 from seven_deck.services import catalog as catalog_svc
 from seven_deck.services import health as health_svc
+from seven_deck.services import sso as sso_svc
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "seven_deck"
 
@@ -178,6 +180,18 @@ def test_public_url_fallback_refuses_lan_and_cgnat_card(monkeypatch):
     ):
         monkeypatch.setattr(catalog_svc, "service_url", lambda key, card=card: card)
         assert catalog_svc.public_url(spec) == ""
+
+
+def test_handoff_and_related_use_same_internal_url_guard(monkeypatch):
+    """handoff 与账号中心共用内网校验，显式内网地址不会从任一入口下发（P3-1）。"""
+    monkeypatch.setattr(settings, "qb_public_raw", "http://192.168.1.9:8085", raising=False)
+    assert sso_svc.public_url(sso_mod.get("qbittorrent")) == ""
+
+    monkeypatch.setattr(settings, "ting_public", "http://100.73.100.77:8099/ting", raising=False)
+    monkeypatch.setattr(settings, "pod_public", "https://pod.example", raising=False)
+    abs_spec = next(s for s in catalog_svc.REQUIRED if s.key == "abs")
+    related = catalog_svc.related(abs_spec)
+    assert related == [{"label": "播客", "url": "https://pod.example/"}]
 
 
 def test_health_services_is_structured_and_declares_unknown(monkeypatch):

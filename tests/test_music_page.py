@@ -13,6 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -147,6 +148,49 @@ def test_unbound_user_reads_family_default_library_when_configured(client, monke
     assert body["emby"]["id"] == "family-default"
 
 
+def test_emby_outage_degrades_without_500(client, monkeypatch):
+    """Emby 不可达时音乐接口只降级本块，绝不 500，也不把页面推回绑定门（MU4）。"""
+    _bind(monkeypatch)
+    monkeypatch.setattr(settings, "emby_url", "http://emby.invalid", raising=False)
+    monkeypatch.setattr(settings, "emby_key", "key", raising=False)
+
+    async def boom(*args, **kwargs):
+        raise httpx.ConnectError("emby down")
+
+    for name in (
+        "music_albums", "music_artists", "music_album", "music_artist_albums",
+        "music_search", "music_recent", "music_user",
+    ):
+        monkeypatch.setattr(emby, name, boom)
+
+    for path, key in (
+        ("/api/music/albums", "items"),
+        ("/api/music/artists", "items"),
+        ("/api/music/albums/a1", "album"),
+        ("/api/music/artists/ar1/albums", "items"),
+        ("/api/music/search?q=x", "items"),
+        ("/api/music/recent", "items"),
+    ):
+        r = client.get(path)
+        assert r.status_code == 200, f"{path} -> {r.status_code} {r.text[:200]}"
+        body = r.json()
+        assert body["ok"] is False, (path, body)
+        assert body.get("retry") is True, (path, body)
+        assert "ConnectError" in body["error"], (path, body)
+        assert body.get(key) in ([], {}), (path, body)
+
+    ctx = client.get("/api/music/context")
+    assert ctx.status_code == 200
+    body = ctx.json()
+    assert body["ok"] is True
+    assert body["bound"] is True and body["configured"] is True
+    assert body["emby"] is None
+    assert body["retry"] is True and "ConnectError" in body["error"]
+
+    # 音乐库故障不能拖垮门户其它块。
+    assert client.get("/api/deck").status_code == 200
+
+
 def test_music_boot_keeps_gate_and_family_library_in_sync():
     """页面启动分支：家庭默认库可进；未配置/未绑定必须显示 gate，不能空库（P1-1）。"""
     node = shutil.which("node")
@@ -162,19 +206,31 @@ const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
 
 const lc = page.match(/async function loadContext\(\)\{[\s\S]*?\n\}/)[0];
 const lcBody = lc.slice(lc.indexOf('{') + 1, lc.lastIndexOf('\n}'));
-const bs = page.match(/\(async function boot\(\)\{[\s\S]*?\}\)\(\);/)[0];
-const bootBody = bs.slice(bs.indexOf('{') + 1, bs.lastIndexOf('})();'));
+const bs = page.match(/async function boot\(\)\{[\s\S]*?\n\}/)[0];
+const bootBody = bs.slice(bs.indexOf('{') + 1, bs.lastIndexOf('\n}'));
 
 async function run(scenario) {
   const els = {
     foot: { textContent: '' },
     gErr: { textContent: '' },
+    libErrMsg: { textContent: '' },
     gate: { classList: { toggle(on) { ctx.gate = !!on; } } },
+    libErr: { classList: {
+      add() { ctx.libErr = true; },
+      remove() { ctx.libErr = false; },
+    } },
   };
-  const ctx = { gate: false, home: 0, playlists: 0, favorites: 0 };
+  const ctx = { gate: false, libErr: false, home: 0, playlists: 0, favorites: 0 };
   globalThis.$ = (id) => els[id];
-  globalThis.api = async () => scenario;
+  globalThis.api = async () => {
+    if (scenario === null) throw new Error('network down');
+    return scenario;
+  };
   globalThis.showGate = (on) => { ctx.gate = !!on; };
+  globalThis.showLibError = (msg) => {
+    ctx.libErr = true; ctx.gate = false; els.libErrMsg.textContent = msg || '';
+  };
+  globalThis.hideLibError = () => { ctx.libErr = false; };
   globalThis.loadPlaylists = async () => { ctx.playlists += 1; };
   globalThis.loadFavSet = async () => { ctx.favorites += 1; };
   globalThis.loadHome = async () => { ctx.home += 1; };
@@ -183,11 +239,13 @@ async function run(scenario) {
   await boot();
   return {
     gate: ctx.gate,
+    libErr: ctx.libErr,
     home: ctx.home,
     playlists: ctx.playlists,
     favorites: ctx.favorites,
     foot: els.foot.textContent,
     error: els.gErr.textContent,
+    libError: els.libErrMsg.textContent,
   };
 }
 
@@ -203,6 +261,11 @@ async function run(scenario) {
         {"ok": True, "bound": False, "default_used": False, "configured": True},
         {"ok": True, "bound": True, "default_used": False, "configured": True,
          "emby": {"name": "Melody"}},
+        {"ok": False, "error": "取不到音乐库：ConnectError", "retry": True,
+         "bound": True, "configured": True, "default_used": False},
+        {"ok": True, "error": "取不到音乐库：ConnectError", "retry": True,
+         "bound": True, "configured": True, "default_used": False},
+        None,
     ]
     out = subprocess.run(
         [node, "-e", script],
@@ -219,3 +282,7 @@ async function run(scenario) {
     assert data[2]["gate"] is True and data[2]["home"] == 0, data[2]
     assert data[3]["gate"] is False and data[3]["home"] == 1, data[3]
     assert data[3]["foot"] == "Emby · Melody", data[3]
+    # 上游 500 / context error / 网络断：显示「音乐库连不上」+ 重试，不是 gate。
+    for row in data[4:]:
+        assert row["gate"] is False and row["libErr"] is True, row
+        assert row["home"] == 0 and "连不上" in row["foot"], row

@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import ipaddress
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
@@ -23,6 +22,7 @@ from .. import sso as _sso
 from ..core.config import settings
 from ..registry import service_url
 from . import sso as sso_svc
+from .net import looks_internal
 
 
 @dataclass(frozen=True)
@@ -142,33 +142,6 @@ def configured(spec: ServiceSpec) -> bool:
     )
 
 
-#: 100.64/10 是 Tailscale/CGNAT 共享地址，不是全局可路由公网地址（评审 P2-1）。
-_INTERNAL_NETWORKS = (ipaddress.ip_network("100.64.0.0/10"),)
-
-
-def _looks_internal(origin: str) -> bool:
-    """账号中心「打开」地址是否只对内网可达。
-
-    显式 `*_PUBLIC_URL` 与 services.yaml 卡片回退都走这里；除 RFC1918/回环/
-    链路本地外，也拒绝 100.64/10 CGNAT 与 IPv6 回环/私网（评审 P2-1/P3-1/P3-3）。
-    """
-    host = (urlparse(origin).hostname or "").lower()
-    if not host:
-        return True
-    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    if any(ip.version == net.version and ip in net for net in _INTERNAL_NETWORKS):
-        return True
-    return bool(
-        ip.is_private or ip.is_loopback or ip.is_link_local
-        or ip.is_unspecified or ip.is_reserved or ip.is_multicast
-    )
-
-
 def public_url(spec: ServiceSpec) -> str:
     """账号中心下发的公网 origin，按「显式 → 卡片 → 空」解析。
 
@@ -189,10 +162,10 @@ def public_url(spec: ServiceSpec) -> str:
     if raw:
         origin = _origin(raw)
         # 运维误把内网地址填进 *_PUBLIC_URL 时也不能下发给浏览器（评审 P3-1）。
-        return "" if _looks_internal(origin) else origin
+        return "" if looks_internal(origin) else origin
     if spec.key in {"emby", "abs", "reader", "qbittorrent", "moviepilot"}:
         origin = _origin(service_url(spec.key))
-        return "" if _looks_internal(origin) else origin
+        return "" if looks_internal(origin) else origin
     return _origin(sso_svc.public_url(_sso.get(spec.binding_key)))
 
 
@@ -203,7 +176,7 @@ def related(spec: ServiceSpec) -> list[dict[str, str]]:
         # 未配置（也没有从 ABS_PUBLIC_URL 派生出来）就不给入口，页面自动禁用。
         out = []
         for label, url in (("听课", settings.ting_public), ("播客", settings.pod_public)):
-            if url:
+            if url and not looks_internal(url):
                 out.append({"label": label, "url": url.rstrip("/") + "/"})
         return out
     if spec.key == "emby":

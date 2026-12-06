@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import time
 from typing import Any
 
 from .. import db
@@ -179,11 +180,17 @@ def _replace_bindings(con: Any, uid: str, bindings: dict[str, str]) -> None:
             )
         else:
             con.execute("DELETE FROM bindings WHERE user_id=? AND service=?", (uid, svc))
+    verified_at = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
     for svc, remote in wanted.items():
+        # 管理员显式写回映射就是把冲突修好了：清掉 mismatch，并记一次
+        # 验证时间，避免「修复成功但页面仍显示需重绑」（评审 P3-3）。
         con.execute(
-            "INSERT INTO bindings(user_id, service, remote_id) VALUES(?,?,?) "
-            "ON CONFLICT(user_id, service) DO UPDATE SET remote_id=excluded.remote_id",
-            (uid, svc, remote),
+            "INSERT INTO bindings(user_id, service, remote_id, verify_state, last_verified_at) "
+            "VALUES(?,?,?,'',?) "
+            "ON CONFLICT(user_id, service) DO UPDATE SET "
+            "remote_id=excluded.remote_id, verify_state='', "
+            "last_verified_at=excluded.last_verified_at",
+            (uid, svc, remote, verified_at),
         )
 
 

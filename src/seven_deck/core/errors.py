@@ -35,6 +35,7 @@ class ErrorCode(str, Enum):
     WRONG_HOST = "wrong_host"
     AUTH_FAILED = "auth_failed"
     NOT_BOUND = "not_bound"
+    NOT_CONFIGURED = "not_configured"
     NOT_SAVED = "not_saved"
     NEED_CALIBRE_LOGIN = "need_calibre_login"
     NEED_USER_IDENTITY = "need_user_identity"
@@ -82,6 +83,7 @@ _DEFAULT_MESSAGE = {
     ErrorCode.WRONG_HOST: "请在 deck 主入口登录",
     ErrorCode.AUTH_FAILED: "账号或密码不正确",
     ErrorCode.NOT_BOUND: "这个应用还没给你建号",
+    ErrorCode.NOT_CONFIGURED: "服务还没配置公网地址",
     ErrorCode.NOT_SAVED: "这个人还没在这台设备上登录过",
     ErrorCode.NEED_CALIBRE_LOGIN: "需要 Calibre-Web 登录",
     ErrorCode.NEED_USER_IDENTITY: "需要 deck 用户身份",
@@ -114,6 +116,7 @@ _ALIASES = {
     "wrong_host": ErrorCode.WRONG_HOST,
     "auth_failed": ErrorCode.AUTH_FAILED,
     "not_bound": ErrorCode.NOT_BOUND,
+    "not_configured": ErrorCode.NOT_CONFIGURED,
     "not_saved": ErrorCode.NOT_SAVED,
     "emby_not_bound": ErrorCode.EMBY_NOT_BOUND,
     "ask_disabled": ErrorCode.ASK_DISABLED,
