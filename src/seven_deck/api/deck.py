@@ -31,13 +31,13 @@ async def api_reading(request: Request) -> JSONResponse:
                                follow_redirects=False) as client:
             r = await client.get(url, headers={"cookie": cookie, "accept": "application/json"})
         if r.status_code != 200:
-            return JSONResponse({"ok": False, "reason": f"reader {r.status_code}"},
+            return JSONResponse({"ok": False, "reason": f"reader {r.status_code}", "authenticated": False},
                                 headers={"Cache-Control": "no-store"})
         data = r.json()
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
     except Exception as exc:  # noqa: BLE001 - 阅读器挂了不能连累首页
         log.warning("reading proxy failed: %s", type(exc).__name__)
-        return JSONResponse({"ok": False, "reason": type(exc).__name__},
+        return JSONResponse({"ok": False, "reason": type(exc).__name__, "authenticated": False},
                             headers={"Cache-Control": "no-store"})
 
 @router.get("/api/services", response_model=ServicesResponse)
