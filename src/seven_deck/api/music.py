@@ -35,7 +35,7 @@ async def api_music_albums(
     if sort not in ("SortName", "DateCreated", "ProductionYear"):
         sort = "SortName"
     return JSONResponse(
-        {"ok": True, "items": await music_svc.music_albums(limit, start, sort, _music_emby_uid(user))}
+        {"ok": True, "items": await music_svc.music_albums(limit, start, sort, _music_effective_uid(user))}
     )
 
 @router.get("/api/music/artists", response_model=MusicArtistListResponse)
@@ -46,7 +46,7 @@ async def api_music_artists(
     if user is None:
         return _denied_user()
     return JSONResponse(
-        {"ok": True, "items": await music_svc.music_artists(limit, _music_emby_uid(user))}
+        {"ok": True, "items": await music_svc.music_artists(limit, _music_effective_uid(user))}
     )
 
 @router.get("/api/music/albums/{album_id}", response_model=MusicAlbumResponse)
@@ -54,7 +54,7 @@ async def api_music_album(request: Request, album_id: str) -> JSONResponse:
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    row = await music_svc.music_album(album_id, _music_emby_uid(user))
+    row = await music_svc.music_album(album_id, _music_effective_uid(user))
     if row is None:
         return JSONResponse({"ok": False, "error": "专辑不存在或取不到"}, status_code=404)
     return JSONResponse({"ok": True, "album": row})
@@ -68,7 +68,7 @@ async def api_music_artist_albums(request: Request, artist_id: str) -> JSONRespo
         {
             "ok": True,
             "items": await music_svc.music_artist_albums(
-                artist_id, user_id=_music_emby_uid(user)
+                artist_id, user_id=_music_effective_uid(user)
             ),
         }
     )
@@ -81,7 +81,7 @@ async def api_music_search(
     if user is None:
         return _denied_user()
     rows = (
-        await music_svc.music_search(q, limit, _music_emby_uid(user)) if q.strip() else []
+        await music_svc.music_search(q, limit, _music_effective_uid(user)) if q.strip() else []
     )
     return JSONResponse({"ok": True, "items": rows})
 
@@ -136,7 +136,7 @@ async def api_music_recent(
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    rows = await music_svc.music_recent(_music_emby_uid(user), limit)
+    rows = await music_svc.music_recent(_music_effective_uid(user), limit)
     source = "emby"
     if not rows:
         rows = [r for r in music_svc.plays_tail(limit) if str(r.get("src") or "") == "emby"]
@@ -149,15 +149,17 @@ async def api_music_context(request: Request) -> JSONResponse:
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    uid = _music_emby_uid(user)
-    bound = bool(uid)
-    fallback = settings.emby_user if not bound else ""
-    info = await music_svc.music_user(uid or fallback)
+    mapped = _music_emby_uid(user)
+    bound = bool(mapped)
+    default_used = (not bound) and bool(settings.emby_user)
+    uid = _music_effective_uid(user)
+    display_uid = uid or settings.emby_user
+    info = await music_svc.music_user(display_uid) if display_uid else None
     return JSONResponse({
         "ok": True,
         "bound": bound,
-        "default_used": (not bound) and bool(settings.emby_user),
-        "configured": bool(settings.emby_url and settings.emby_key and (uid or settings.emby_user)),
+        "default_used": default_used,
+        "configured": bool(settings.emby_url and settings.emby_key and uid),
         "emby": info,
     })
 

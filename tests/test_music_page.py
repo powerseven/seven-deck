@@ -7,11 +7,18 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from seven_deck import users, vault
 from seven_deck.adapters import emby
+from seven_deck.config import settings
 from seven_deck.main import create_app
 
 EMBY_UID = "emby-user-1"
@@ -28,33 +35,33 @@ def client(monkeypatch):
     c.__exit__(None, None, None)
 
 
-def _fake_adapter(monkeypatch):
+def _fake_adapter(monkeypatch, expected_uid: str = EMBY_UID):
     async def albums(limit=120, start=0, sort="SortName", user_id=""):
-        assert user_id == EMBY_UID, "必须按登录人的 Emby 身份取数"
+        assert user_id == expected_uid, "必须按登录人的 Emby 身份取数"
         return [{"ref": "a1", "title": "专辑", "sub": "艺人", "year": 2000, "image": "", "count": 1}]
 
     async def artists(limit=120, user_id=""):
-        assert user_id == EMBY_UID
+        assert user_id == expected_uid
         return [{"ref": "ar1", "title": "艺人", "sub": "艺人", "image": ""}]
 
     async def album(album_id, user_id=""):
-        assert user_id == EMBY_UID
+        assert user_id == expected_uid
         return {"ref": album_id, "title": "专辑", "sub": "艺人", "image": "", "tracks": [], "count": 0}
 
     async def artist_albums(artist_id, limit=120, user_id=""):
-        assert user_id == EMBY_UID
+        assert user_id == expected_uid
         return []
 
     async def search(q, limit=12, user_id=""):
-        assert user_id == EMBY_UID
+        assert user_id == expected_uid
         return []
 
     async def recent(user_id="", limit=50):
-        assert user_id == EMBY_UID
+        assert user_id == expected_uid
         return []
 
     async def user_info(user_id=""):
-        return {"id": EMBY_UID, "name": "melody", "image": ""}
+        return {"id": expected_uid, "name": "melody", "image": ""}
 
     for name, fn in {
         "music_albums": albums,
@@ -95,8 +102,10 @@ def test_every_music_route_works_when_bound(client, monkeypatch):
         assert r.status_code == 200, f"{path} -> {r.status_code} {r.text[:200]}"
 
 
-def test_unbound_user_is_blocked(client, monkeypatch):
+def test_unbound_user_is_blocked_when_no_family_library(client, monkeypatch):
+    """没绑且没有家庭默认库 → 数据接口 403，页面显示绑定表单（P1-1）。"""
     monkeypatch.setattr(vault, "get_credential", lambda uid, svc: None)
+    monkeypatch.setattr(settings, "emby_user", "", raising=False)
     _fake_adapter(monkeypatch)
 
     r = client.get("/api/music/albums")
@@ -106,4 +115,107 @@ def test_unbound_user_is_blocked(client, monkeypatch):
     # context 例外：页面要靠它判断「没绑」并显示登录表单
     r = client.get("/api/music/context")
     assert r.status_code == 200
-    assert r.json()["bound"] is False
+    body = r.json()
+    assert body["bound"] is False
+    assert body["default_used"] is False
+    assert body["configured"] is False
+
+
+def test_unbound_user_reads_family_default_library_when_configured(client, monkeypatch):
+    """家庭默认库要真正贯通门禁与数据面，而不是只改 footer（P1-1）。"""
+    monkeypatch.setattr(vault, "get_credential", lambda uid, svc: None)
+    monkeypatch.setattr(settings, "emby_user", "family-default", raising=False)
+    monkeypatch.setattr(settings, "emby_url", "http://emby.internal", raising=False)
+    monkeypatch.setattr(settings, "emby_key", "key", raising=False)
+    _fake_adapter(monkeypatch, expected_uid="family-default")
+
+    for path in [
+        "/api/music/albums",
+        "/api/music/artists",
+        "/api/music/albums/a1",
+        "/api/music/artists/ar1/albums",
+        "/api/music/search?q=x",
+        "/api/music/recent",
+    ]:
+        r = client.get(path)
+        assert r.status_code == 200, f"{path} -> {r.status_code} {r.text[:200]}"
+
+    body = client.get("/api/music/context").json()
+    assert body["bound"] is False
+    assert body["default_used"] is True
+    assert body["configured"] is True
+    assert body["emby"]["id"] == "family-default"
+
+
+def test_music_boot_keeps_gate_and_family_library_in_sync():
+    """页面启动分支：家庭默认库可进；未配置/未绑定必须显示 gate，不能空库（P1-1）。"""
+    node = shutil.which("node")
+    if not node:  # pragma: no cover
+        pytest.skip("没有 node")
+
+    page = Path(__file__).resolve().parent.parent / "web" / "music.html"
+    script = r"""
+const fs = require('fs');
+const page = fs.readFileSync(process.env.MUSIC_PAGE, 'utf8');
+const scenarios = JSON.parse(process.env.MUSIC_SCENARIOS);
+const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+
+const lc = page.match(/async function loadContext\(\)\{[\s\S]*?\n\}/)[0];
+const lcBody = lc.slice(lc.indexOf('{') + 1, lc.lastIndexOf('\n}'));
+const bs = page.match(/\(async function boot\(\)\{[\s\S]*?\}\)\(\);/)[0];
+const bootBody = bs.slice(bs.indexOf('{') + 1, bs.lastIndexOf('})();'));
+
+async function run(scenario) {
+  const els = {
+    foot: { textContent: '' },
+    gErr: { textContent: '' },
+    gate: { classList: { toggle(on) { ctx.gate = !!on; } } },
+  };
+  const ctx = { gate: false, home: 0, playlists: 0, favorites: 0 };
+  globalThis.$ = (id) => els[id];
+  globalThis.api = async () => scenario;
+  globalThis.showGate = (on) => { ctx.gate = !!on; };
+  globalThis.loadPlaylists = async () => { ctx.playlists += 1; };
+  globalThis.loadFavSet = async () => { ctx.favorites += 1; };
+  globalThis.loadHome = async () => { ctx.home += 1; };
+  globalThis.loadContext = new AsyncFunction(lcBody);
+  const boot = new AsyncFunction(bootBody);
+  await boot();
+  return {
+    gate: ctx.gate,
+    home: ctx.home,
+    playlists: ctx.playlists,
+    favorites: ctx.favorites,
+    foot: els.foot.textContent,
+    error: els.gErr.textContent,
+  };
+}
+
+(async () => {
+  const out = [];
+  for (const scenario of scenarios) out.push(await run(scenario));
+  console.log(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    scenarios = [
+        {"ok": True, "bound": False, "default_used": True, "configured": True},
+        {"ok": True, "bound": False, "default_used": True, "configured": False},
+        {"ok": True, "bound": False, "default_used": False, "configured": True},
+        {"ok": True, "bound": True, "default_used": False, "configured": True,
+         "emby": {"name": "Melody"}},
+    ]
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True, text=True, timeout=60,
+        env={**os.environ, "MUSIC_PAGE": str(page),
+             "MUSIC_SCENARIOS": json.dumps(scenarios)},
+    )
+    assert out.returncode == 0, out.stderr or out.stdout
+    data = json.loads(out.stdout.strip().splitlines()[-1])
+    assert data[0]["gate"] is False and data[0]["home"] == 1, data[0]
+    assert data[0]["foot"] == "家庭默认库（未绑定 Emby）", data[0]
+    assert data[1]["gate"] is True and data[1]["home"] == 0, data[1]
+    assert "配置" in data[1]["error"], data[1]
+    assert data[2]["gate"] is True and data[2]["home"] == 0, data[2]
+    assert data[3]["gate"] is False and data[3]["home"] == 1, data[3]
+    assert data[3]["foot"] == "Emby · Melody", data[3]

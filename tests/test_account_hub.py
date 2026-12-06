@@ -281,14 +281,51 @@ def test_unbind_stops_old_identity_in_music_and_now(env, client, monkeypatch):
     assert user_repo.credential(uid, "abs") is None
     assert users.binding_of(users.find_user_by_id(uid)) == {}
 
-    # 音乐接口不再拿旧 uid 去取数：门禁直接 403；context 只报家庭默认库。
+    # 音乐接口不再拿旧 uid：解绑后回退家庭默认库，且 context 如实标记。
     after = client.get("/api/music/albums")
-    assert after.status_code == 403
-    assert after.json()["error"]["code"] == "emby_not_bound"
-    assert client.get("/api/music/context").status_code == 200
+    assert after.status_code == 200, after.text
+    assert seen["music_uid"] == "family-default"
+    context = client.get("/api/music/context").json()
+    assert context["bound"] is False
+    assert context["default_used"] is True
     assert seen["context_uid"] == "family-default"
     client.get("/api/now?force=1")
     assert seen["binding"] == {}
+
+
+def test_clearing_admin_dropdown_stops_old_music_identity(env, client, monkeypatch):
+    """旧下拉清 id 后不得继续用 token_user_id：凭据保留但标记 mismatch（P3-2）。"""
+    uid = _uid()
+    assert client.post("/api/me/bindings/emby", json={"username": "hub", "password": "pw"}).status_code == 200
+    assert user_repo.credential(uid, "emby")["token_user_id"] == "e111"
+
+    monkeypatch.setattr(settings, "emby_user", "family-default", raising=False)
+    seen: dict[str, str] = {}
+
+    async def fake_albums(limit, start, sort, user_id):
+        seen["music_uid"] = user_id
+        return []
+
+    monkeypatch.setattr(emby_mod, "music_albums", fake_albums)
+
+    r = client.patch(f"/api/users/{uid}", json={"bindings": {}})
+    assert r.status_code == 200, r.text
+    row = user_repo.credential(uid, "emby")
+    assert row is not None
+    assert row["remote_id"] == ""
+    assert row["token_user_id"] == "e111", "凭据/换票身份仍保留，不能静默丢"
+    assert row["verify_state"] == "mismatch"
+
+    # 数据面：不能按旧 e111 取数；回退家庭默认库。
+    assert client.get("/api/music/albums").status_code == 200
+    assert seen["music_uid"] == "family-default"
+
+    emby_row = next(
+        row for row in client.get("/api/me/bindings").json()["bindings"]
+        if row["key"] == "emby"
+    )
+    assert emby_row["status"] == "stale"
+    assert emby_row["needs_repair"] is True
 
 
 def test_deck_go_records_last_used(env, client, monkeypatch):

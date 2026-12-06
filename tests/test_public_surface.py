@@ -189,6 +189,22 @@ def test_nginx_dl_and_deck_go_guards_are_present():
     assert text.count("client_max_body_size 1m;") >= 13  # 13 个 /deck-go + /dl
 
 
+def test_reader_ting_pod_have_deck_back_entry():
+    """reader/ting/pod 外壳必须有「回七小站」入口；真实生效留人工验收（P2-2）。"""
+    text = (ROOT / "infra/web-front/nginx.conf").read_text(encoding="utf-8")
+    js = (ROOT / "infra/web-front/static/deck-back.js").read_text(encoding="utf-8")
+    injection = "sub_filter '</body>' '<script src=\"/deck-back.js\" defer></script></body>';"
+    # reader + ting + pod 各一处，缺任何一处都会让一个入口没有返回链接。
+    assert text.count(injection) == 3
+    assert text.count("location = /deck-back.js {") == 2  # book 域 + audiobook 域
+    for loc in ("location /reader/ {", "location /ting/ {", "location /pod/ {"):
+        block = text[text.index(loc):]
+        assert injection in block, loc
+        assert 'proxy_set_header Accept-Encoding "";' in block, loc
+    assert "回七小站" in js
+    assert "position:fixed" in js
+
+
 def test_dl_ttl_zero_means_disabled(monkeypatch):
     from seven_deck.config import Settings
 

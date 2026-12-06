@@ -204,6 +204,12 @@ def get_credential(uid: str, svc: str) -> dict[str, Any] | None:
     }
 
 
+def verify_state_of(uid: str, svc: str) -> str:
+    """绑定验证状态（服务端内部用；不把凭据/内网地址带进 API）。"""
+    row = user_repo.credential(uid, svc)
+    return str((row or {}).get("verify_state") or "")
+
+
 def username_of(uid: str, svc: str) -> str:
     """只回应用账号名（展示用），不碰密文。"""
     row = user_repo.credential(uid, svc)

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
@@ -141,16 +142,31 @@ def configured(spec: ServiceSpec) -> bool:
     )
 
 
-#: 不允许作为账号中心「打开」地址的局域网/回环前缀。
-#: 100.64/10（Tailscale/CGNAT）是仓库 services.yaml 实际在用的展示地址，放行。
-_INTERNAL_ORIGIN_PREFIXES = (
-    "10.", "127.", "192.168.", "169.254.", "localhost", "0.0.0.0",
-) + tuple(f"172.{n}." for n in range(16, 32))
+#: 100.64/10 是 Tailscale/CGNAT 共享地址，不是全局可路由公网地址（评审 P2-1）。
+_INTERNAL_NETWORKS = (ipaddress.ip_network("100.64.0.0/10"),)
 
 
 def _looks_internal(origin: str) -> bool:
+    """账号中心「打开」地址是否只对内网可达。
+
+    显式 `*_PUBLIC_URL` 与 services.yaml 卡片回退都走这里；除 RFC1918/回环/
+    链路本地外，也拒绝 100.64/10 CGNAT 与 IPv6 回环/私网（评审 P2-1/P3-1/P3-3）。
+    """
     host = (urlparse(origin).hostname or "").lower()
-    return not host or host.startswith(_INTERNAL_ORIGIN_PREFIXES)
+    if not host:
+        return True
+    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if any(ip.version == net.version and ip in net for net in _INTERNAL_NETWORKS):
+        return True
+    return bool(
+        ip.is_private or ip.is_loopback or ip.is_link_local
+        or ip.is_unspecified or ip.is_reserved or ip.is_multicast
+    )
 
 
 def public_url(spec: ServiceSpec) -> str:
@@ -171,7 +187,9 @@ def public_url(spec: ServiceSpec) -> str:
         "moviepilot": settings.mp_public_raw,
     }.get(spec.key)
     if raw:
-        return _origin(raw)
+        origin = _origin(raw)
+        # 运维误把内网地址填进 *_PUBLIC_URL 时也不能下发给浏览器（评审 P3-1）。
+        return "" if _looks_internal(origin) else origin
     if spec.key in {"emby", "abs", "reader", "qbittorrent", "moviepilot"}:
         origin = _origin(service_url(spec.key))
         return "" if _looks_internal(origin) else origin

@@ -363,6 +363,10 @@ def music_emby_uid(user: dict) -> str:
     return music_svc.music_emby_uid(user)
 
 
+def music_effective_uid(user: dict) -> str:
+    return music_svc.music_effective_uid(user)
+
+
 async def annotation_user(request: Request, user: dict | None = None) -> tuple[str | None, str]:
     return await media_svc.annotation_user(request, user)
 
@@ -512,6 +516,7 @@ _calibre_who = media_svc.calibre_who
 _calibre_ok = media_svc.calibre_ok
 _bm_view = bookmark_view
 _music_emby_uid = music_emby_uid
+_music_effective_uid = music_effective_uid
 _go_page = go_page
 _helper_html = helper_html
 _cw_silent_login = sso_svc._cw_silent_login

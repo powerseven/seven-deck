@@ -848,6 +848,9 @@ async function loadContext(){
   const n=(r.emby&&r.emby.name)||'';
   if(r.default_used) $('foot').textContent = '家庭默认库（未绑定 Emby）';
   else if(r.bound) $('foot').textContent = `Emby · ${n}`;
+  // 配置没齐（EMBY_URL / EMBY_API_KEY / 默认 uid）时数据接口也会 403：
+  // 必须先显示绑定/配置提示，不能藏 gate 再拉一个空库（评审 P1-1）。
+  if(!r.configured){ $('gErr').textContent = '音乐库还没配置好，请联系管理员'; return false; }
   // 家庭默认库也能放：没绑的人不该被登录门拦住（decisions/0088）。
   return !!(r.bound || r.default_used);
 }

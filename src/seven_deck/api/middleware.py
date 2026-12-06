@@ -6,11 +6,16 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .deps import current_user, denied_user, music_emby_uid
+from .deps import current_user, denied_user, music_effective_uid
 
 
 class MusicGateMiddleware:
-    """`/api/music/*` 必须有 Emby 身份；`/context` 例外，用于说明还没绑。"""
+    """`/api/music/*` 必须能定位到一个 Emby 视角。
+
+    本人绑定优先；没绑但 Emby 已配好且有家庭默认 uid 时放行到家庭库
+    （decisions/0088）。两样都没有返回 403，页面据此显示绑定表单，
+    不能出现「gate 隐藏 + 接口 403 + 空库」（评审 P1-1）。
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -22,7 +27,7 @@ class MusicGateMiddleware:
                 user = current_user(Request(scope, receive))
                 if user is None:
                     resp = denied_user()
-                elif not music_emby_uid(user):
+                elif not music_effective_uid(user):
                     resp = JSONResponse(
                         {"ok": False, "error": "emby_not_bound",
                          "hint": "请先用 Emby 账号登录后再听"},

@@ -24,15 +24,42 @@ def __getattr__(name: str):
 
 
 def music_emby_uid(user: dict) -> str:
+    """返回绑定到当前 deck 用户的 Emby 上游身份；没绑返回空串。
+
+    旧管理员下拉清空映射后，凭据行还在，但 `verify_state=mismatch`——此时
+    **不能**再回退 `token_user_id` 继续按旧身份取数（评审 P3-2），否则页面
+    显示「需重绑」而音乐仍用旧账号。凭据坏了同样当作没绑。
+    """
     bound = str((accounts.binding_of(user) or {}).get("emby") or "")
     if bound:
         return bound
     try:
-        cred = accounts.get_credential(str(user.get("id") or ""), "emby") or {}
+        uid = str(user.get("id") or "")
+        cred = accounts.get_credential(uid, "emby") or {}
+        # 旧下拉清远程 id 时凭据行保留、verify_state=mismatch：不能再用
+        # token_user_id 冒充仍有效的映射（评审 P3-2）。
+        if accounts.verify_state_of(uid, "emby") == "mismatch":
+            return ""
         return str(cred.get("token_user_id") or "")
     except Exception as exc:  # noqa: BLE001 - 凭据坏了就当作没绑
         log.warning("music emby uid lookup failed: %s", type(exc).__name__)
         return ""
+
+
+def music_effective_uid(user: dict) -> str:
+    """音乐数据面实际使用的 Emby 视角：本人映射 → 家庭默认库。
+
+    只有 Emby 取数地址、API key 与家庭默认 uid 都配齐时才回退家庭库；
+    否则返回空串，门禁按「未绑定」处理，页面显示绑定表单而不是空库
+    （评审 P1-1）。`default_used` 由调用方按 `music_emby_uid()` 是否为空判断。
+    """
+    mapped = music_emby_uid(user)
+    if mapped:
+        return mapped
+    st = settings
+    if st.emby_url and st.emby_key and st.emby_user:
+        return st.emby_user
+    return ""
 
 
 def playlists_scan():

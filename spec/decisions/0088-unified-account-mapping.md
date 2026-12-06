@@ -28,7 +28,11 @@ Emby、ABS、Krea（现为 reader/七小书）、下载器与 MoviePilot 各有�
    读进度与换票同身份的服务）；历史数据不一致时**不静默覆盖**，状态标 `mismatch`，
    页面提示重绑。`binding_of()` 保持返回 `remote_id`，不破坏进度读取；但**解绑必须
    同时清 `remote_id` 并删除空行**，否则账号中心显示未绑定、`/api/music` 与 `/api/now`
-   仍按旧上游身份取数。旧管理员下拉只清 id 时标 `mismatch` 并写审计。
+   仍按旧上游身份取数。旧管理员下拉只清 id 时标 `mismatch` 并写审计；此时
+   `/api/music` 不再回退该行的 `token_user_id`，而是回退家庭默认库或 403。
+   音乐数据面统一走 `music_effective_uid()`：本人映射 → `EMBY_USER_ID` 家庭默认库；
+   只有 `EMBY_URL`/`EMBY_API_KEY`/默认 uid 都配齐才放行家庭库，否则门禁 403、页面
+   显示绑定表单，不能出现「隐藏 gate + 空库」。
 3. **账号中心就是现有 `/admin/users`**：不新增 `/account` 或 API 路由。能力目录放在
    `services/catalog.py`（纯数据），账号中心统一输出 5 个必需行 + 其余应用；`reader` 是
    `calibre` 的展示别名，不出现重复两行。页面展示的状态、能力、默认落点全部由服务端给。
@@ -78,5 +82,8 @@ uv run ruff check src tests
 - 错误密码 401 且不落库、不覆盖旧凭据。
 - ok/auth_failed/unreachable 三路状态正确；mismatch 标红、重绑修复。
 - 代绑 `source=admin`、本人 `source=self`、解绑幂等且清 `remote_id`；审计无密码。
-- 解绑后 `/api/music` 不再用旧 Emby uid、`/api/now` 不再带旧 ABS 身份。
+- 解绑后 `/api/music` 不再用旧 Emby uid（回退家庭默认库或 403）、`/api/now` 不再带旧 ABS 身份。
+- `/music` 在 `bound=false/default_used=true` 时可进家庭库；未配置时显示 gate。
+- reader/ting/pod 由前置 nginx `sub_filter` 注入「回七小站」入口（静态契约测试，
+  真实页面留人工验收）。
 - `binding.repair` 审计覆盖 bindcheck 静默重登与 ensure_token 身份回填。

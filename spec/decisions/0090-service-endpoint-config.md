@@ -24,6 +24,9 @@
 3. **公网输出**：`Settings` 额外保留 `emby_public_raw` 等原始值；账号中心先取显式
    raw 值，仍为空时回退 `services.yaml` 卡片 `url` 的 **origin**，绝不回退 `*_URL`
    的内网取数地址；其它深链继续沿用「未配置 PUBLIC 时回退内网」的兼容语义（`0005`）。
+   显式 raw 与卡片回退都要过内网校验：RFC1918、回环、链路本地、IPv6 私网/回环、
+   `100.64/10`（Tailscale/CGNAT）都返回空并禁用「打开」。`.env.example` 因此把
+   `QB_PUBLIC_URL` 写为 `https://qb.tinyseven.cc:7777`，不能拿 CGNAT 展示地址冒充公网。
 4. **删掉三处硬编码**：`bindcheck.py` 的内网 IP/端口、`inprogress.py` 的
    `audiobook.tinyseven.cc`/`book.tinyseven.cc`、`book_session.py` 的 CW IP。reader/CW
    基址为空时不发请求、只降级该块。
@@ -47,8 +50,8 @@
 ## 后果与风险
 
 - 未配置 `READER_*` 时账号中心「看书」为未配置；不影响 Emby/ABS/qB/MP。
-  `.env.example` 给出可直接工作的 reader 内网/公网示例，默认配置下 qB 与 reader
-  都能通过卡片 `url` 回退得到「打开」。
+  `.env.example` 给出可直接工作的 reader 内网/公网示例，`QB_PUBLIC_URL` 显式写公网；
+  默认配置下 qB 与 reader 都能得到「打开」，但 qB 不再依赖 CGNAT 卡片回退。
 - `ting/pod` 未配置公网时相关入口禁用，但 `/api/now` 仍可返回已解析条目（无链接）。
 - 回滚：删除新增配置键不会影响旧地址；`sso.py` 非必需应用字面量保持原样。
 - `probe_cache.status` 已加列，旧缓存按 up 布尔回退。
@@ -66,3 +69,5 @@ uv run ruff check src tests
   不再出现 `http://192.168.31`。
 - `/api/health/services` 返回结构化 `services` 与 `checked_at`，未配置优先返回
   `unconfigured`，不被旧探测缓存覆盖。
+- 账号中心 `public_url` 拒绝显式内网/CGNAT/IPv6 回环；默认 `.env.example` 的 qB
+  是 `https://qb.tinyseven.cc:7777`（`tests/test_config_contract.py`）。

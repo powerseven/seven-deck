@@ -116,8 +116,8 @@ def test_account_center_never_returns_internal_address(monkeypatch):
         c.__exit__(None, None, None)
 
 
-def test_account_center_public_url_falls_back_for_default_env(monkeypatch):
-    """默认 .env.example（qB/reader 没有 *PUBLIC_URL）也要有「打开」（P1-3）。"""
+def test_account_center_public_url_for_default_env(monkeypatch):
+    """默认 .env.example 下 qB 显式公网、reader 回退 book 域，都要能「打开」。"""
     for name, value in {
         "emby_url": "http://192.168.31.231:8396",
         "abs_url": "http://192.168.31.231:13378",
@@ -129,7 +129,8 @@ def test_account_center_public_url_falls_back_for_default_env(monkeypatch):
         "abs_public_raw": "",
         "reader_public_raw": "",
         "calibre_public_raw": "",
-        "qb_public_raw": "",
+        # .env.example 显式配置：不能回退到 services.yaml 的 CGNAT 展示地址。
+        "qb_public_raw": "https://qb.tinyseven.cc:7777",
         "mp_public_raw": "",
     }.items():
         monkeypatch.setattr(settings, name, value, raising=False)
@@ -137,22 +138,46 @@ def test_account_center_public_url_falls_back_for_default_env(monkeypatch):
     try:
         rows = c.get("/api/me/bindings", headers=h).json()["bindings"]
         by_key = {row["key"]: row for row in rows}
-        assert by_key["qbittorrent"]["public_url"] == "http://100.73.100.77:8085"
+        assert by_key["qbittorrent"]["public_url"] == "https://qb.tinyseven.cc:7777"
         assert by_key["reader"]["public_url"] == "https://book.tinyseven.cc:7777"
         assert by_key["reader"]["configured"] is True
         for key in ("qbittorrent", "reader"):
             assert by_key[key]["public_url"]
             assert "192.168" not in by_key[key]["public_url"]
+            assert "100." not in by_key[key]["public_url"]
     finally:
         c.__exit__(None, None, None)
 
 
-def test_public_url_fallback_refuses_lan_card(monkeypatch):
-    """services.yaml 万一写的是内网地址，也不能下发到账号中心。"""
-    monkeypatch.setattr(settings, "qb_public_raw", "", raising=False)
-    monkeypatch.setattr(catalog_svc, "service_url", lambda key: "http://192.168.31.231:8085")
+def test_public_url_rejects_explicit_internal_cgnat_and_ipv6(monkeypatch):
+    """显式 *_PUBLIC_URL 也要过内网校验，不能把内网/CGNAT 下发给浏览器（P3-1/3-3）。"""
     spec = next(s for s in catalog_svc.REQUIRED if s.key == "qbittorrent")
-    assert catalog_svc.public_url(spec) == ""
+    for bad in (
+        "http://192.168.1.9:8085",
+        "http://10.0.0.8:8085",
+        "http://172.20.0.8:8085",
+        "http://127.0.0.1:8085",
+        "http://100.73.100.77:8085",   # Tailscale/CGNAT，不是公网
+        "http://[::1]:8085",
+        "http://[fd00::1]:8085",
+        "http://localhost:8085",
+    ):
+        monkeypatch.setattr(settings, "qb_public_raw", bad, raising=False)
+        assert catalog_svc.public_url(spec) == "", bad
+    monkeypatch.setattr(settings, "qb_public_raw", "https://qb.example:7777", raising=False)
+    assert catalog_svc.public_url(spec) == "https://qb.example:7777"
+
+
+def test_public_url_fallback_refuses_lan_and_cgnat_card(monkeypatch):
+    """services.yaml 万一写的是内网/CGNAT 地址，也不能下发到账号中心。"""
+    monkeypatch.setattr(settings, "qb_public_raw", "", raising=False)
+    spec = next(s for s in catalog_svc.REQUIRED if s.key == "qbittorrent")
+    for card in (
+        "http://192.168.31.231:8085",
+        "http://100.73.100.77:8085",
+    ):
+        monkeypatch.setattr(catalog_svc, "service_url", lambda key, card=card: card)
+        assert catalog_svc.public_url(spec) == ""
 
 
 def test_health_services_is_structured_and_declares_unknown(monkeypatch):
@@ -222,3 +247,5 @@ def test_env_example_documents_new_keys():
     )
     assert lines["READER_URL"].strip()
     assert lines["READER_PUBLIC_URL"].strip().startswith("https://")
+    # qB 账号中心「打开」必须指向公网域，不能回退 services.yaml 的 100.64/10（P2-1）。
+    assert lines["QB_PUBLIC_URL"].strip().startswith("https://")
