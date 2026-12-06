@@ -71,6 +71,7 @@ class MusicItemsResponse(ResponseModel):
     total: int = 0
     source: str = ""
     filter: str = ""
+    default_used: bool = False
     error: str = ""
 
 
@@ -98,6 +99,8 @@ class EmbyUserModel(ResponseModel):
 class MusicContextResponse(ResponseModel):
     ok: bool = True
     bound: bool = False
+    configured: bool = False
+    default_used: bool = False
     emby: EmbyUserModel | None = None
 
 

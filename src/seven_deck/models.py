@@ -43,6 +43,9 @@ class SearchHit:
     # 封面直链（decisions/0021)。emby/abs 免鉴权可行（recon），calibre 要
     # 会话，前端 onerror 降级占位块。
     image_url: str = ""
+    # ABS 的条目类型：book / podcast（decisions/0088）。语义检索拿不到时为空，
+    # 深链默认按 ting 处理。
+    media_type: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

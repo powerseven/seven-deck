@@ -45,6 +45,11 @@ from .sso import APPS as _SSO_APPS
 SERVICES = tuple(a.key for a in _SSO_APPS)
 
 
+def now_iso() -> str:
+    """统一时间格式：UTC ISO8601（与 DB/健康探测一致，跨时区可比较）。"""
+    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+
+
 class VaultError(RuntimeError):
     """代登录失败（密码失效 / 应用挂了）。deck-go 的错误页与绑定界面共用。"""
 
@@ -142,6 +147,10 @@ def set_credential(
     server_id: str = "",
     refresh: str = "",
     extra: str = "",
+    *,
+    source: str = "self",
+    verify_state: str = "",
+    last_verified_at: str = "",
 ) -> None:
     """存某个成员在某个应用的登录凭据（加密）。重复执行 = 覆盖为最新。
 
@@ -169,6 +178,9 @@ def set_credential(
         token_user_id=token_user_id,
         server_id=server_id,
         updated=time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()),
+        source=source,
+        verify_state=verify_state,
+        last_verified_at=last_verified_at,
     )
 
 
@@ -252,6 +264,11 @@ def update_token(
             return
 
 
+def touch_used(uid: str, svc: str) -> bool:
+    """记录一次「会话真正交给应用」的时间（/deck-go 验票成功之后）。"""
+    return user_repo.touch_binding_used(uid, svc, used_at=now_iso())
+
+
 def find_user_by_svc_username(svc: str, username: str) -> str | None:
     """反查：这个应用上的这个账号，绑在哪位 deck 成员身上。
 
@@ -314,10 +331,12 @@ def seed_from_env() -> list[str]:
                 token=emby_token,
                 token_user_id=settings.emby_user,
                 server_id="",
+                source="env_seed",
             )
             seeded.append("emby")
         if abs_token and "abs" not in rows:
-            set_credential(uid, "abs", username=SEED_NAME, password="", token=abs_token)
+            set_credential(uid, "abs", username=SEED_NAME, password="", token=abs_token,
+                           source="env_seed")
             seeded.append("abs")
     return seeded
 
@@ -373,6 +392,9 @@ async def _seed_with_password(svc: str, username: str, password: str) -> list[st
             token_user_id=info.get("user_id", ""),
             refresh=info.get("refresh", ""),
             extra=info.get("extra", ""),
+            source="env_seed",
+            verify_state="ok",
+            last_verified_at=now_iso(),
         )
         seeded.append(svc)
     return seeded
@@ -381,6 +403,45 @@ async def _seed_with_password(svc: str, username: str, password: str) -> list[st
 # 播种时只用于展示的应用账号名：这就是 .env 密钥的主人（recon/emby.md、
 # recon/audiobookshelf.md 的管理员账号）。换人时清 vault 重播即可。
 SEED_NAME = "tinyseven"
+
+
+def _audit_repair(uid: str, svc: str, action: str, *, ok: bool = True) -> None:
+    """自动修复身份也要写审计（U13，评审 P2-4）；不含密码/令牌。"""
+    try:
+        from .services import audit as audit_svc
+
+        user = user_repo.get(uid) or {}
+        audit_svc.record(
+            "binding.repair",
+            {"service": svc, "trigger": "token_refresh", "action": action},
+            {"ok": bool(ok)},
+            user=str(user.get("name") or ""),
+        )
+    except Exception as exc:  # noqa: BLE001 - 审计失败不能回滚已完成的修复
+        log.warning("vault repair audit failed (%s): %s", svc, type(exc).__name__)
+
+
+def _reconcile_identity(uid: str, svc: str, token_user_id: str) -> None:
+    """静默重登后对齐 remote_id/token_user_id（decisions/0088）。
+
+    - remote_id 为空 → 回填成换票身份（不猜历史，只补空值）；
+    - 两者不一致 → 保持原值并标 mismatch，账号中心提示重绑，不静默覆盖；
+    - 一致 → verify_state=ok。
+
+    这三种结果都可能改变「读进度用谁」，自动路径必须留审计（评审 P2-4）。
+    """
+    row = user_repo.credential(uid, svc) or {}
+    remote = str(row.get("remote_id") or "")
+    token_user = str(token_user_id or row.get("token_user_id") or "")
+    if not remote and token_user:
+        user_repo.set_binding_identity(uid, svc, token_user)
+        user_repo.set_binding_verification(uid, svc, state="ok", verified_at=now_iso())
+        _audit_repair(uid, svc, "identity_backfilled")
+    elif remote and token_user and remote != token_user:
+        user_repo.set_binding_verification(uid, svc, state="mismatch", verified_at=now_iso())
+        _audit_repair(uid, svc, "identity_mismatch", ok=False)
+    else:
+        user_repo.set_binding_verification(uid, svc, state="ok", verified_at=now_iso())
 
 
 async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
@@ -406,7 +467,7 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
     # 体检过了才把账号密码交给页面（密码只在这一跳里出现一次）
     if spec.kind == "browser_login":
         if not cred["password"]:
-            raise VaultError(f"没存 {spec.label} 密码，请到「应用绑定」重新绑定")
+            raise VaultError(f"没存 {spec.label} 密码，请到「账号中心」重新绑定")
         try:
             await sso.resolve(spec.auth)(settings, cred["username"], cred["password"])
         except AuthError as exc:
@@ -423,9 +484,14 @@ async def ensure_token(svc: str, uid: str) -> dict[str, Any]:
         ok = True
     if not ok:
         if not cred["password"]:
-            raise VaultError("令牌已失效且没存密码，请到「应用绑定」重新绑定")
+            raise VaultError("令牌已失效且没存密码，请到「账号中心」重新绑定")
         cred = await auth(settings, cred["username"], cred["password"])
         update_token(uid, svc, cred["token"], cred.get("user_id", ""), cred.get("server_id", ""), cred.get("refresh", ""))
+        _reconcile_identity(uid, svc, cred.get("user_id", ""))
+        _audit_repair(uid, svc, "ensure_token_relogin")
+    else:
+        # 体检通过也算一次真实验证；不改 remote_id，只刷新验证时间。
+        user_repo.set_binding_verification(uid, svc, state="ok", verified_at=now_iso())
     if svc == "emby" and not cred.get("server_id"):
         from .adapters.emby import get_server_id as emby_server_id
 

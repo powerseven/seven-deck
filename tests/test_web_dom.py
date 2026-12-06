@@ -506,3 +506,40 @@ console.log(JSON.stringify({ lead: document.getElementById('lead').textContent, 
     data = json.loads(out.stdout.strip().splitlines()[-1])
     assert data["lead"] == "今天有 3 件事", f"标题没被写进 #lead，实际是 {data['lead']!r}"
     assert data["now"] == 0
+
+
+# ── 账号中心（admin.html）也要有静态 DOM 护栏（评审 P2-5/U10） ─────────────
+#
+# 之前这三类检查只扫 index.html；admin.html 在 12 月新增了整个账号中心，
+# 重复 id 或内联事件用 esc 拼 JS 串都不会被现有护栏发现。
+
+ADMIN = WEB / "admin.html"
+
+
+def _admin() -> str:
+    return ADMIN.read_text(encoding="utf-8")
+
+
+def test_admin_no_duplicate_ids():
+    dup = {k: v for k, v in Counter(_markup_ids(_admin())).items() if v > 1}
+    assert not dup, f"账号中心 id 撞了：{dup}"
+
+
+def test_admin_inline_events_use_jsq_not_esc():
+    """账号中心的内联事件参数位不许用 esc()（decisions/0055）。"""
+    html = _admin()
+    bad = []
+    for m in re.finditer(r'onclick="([^>]*)', html):
+        if "esc(" in m.group(1):
+            bad.append(html[:m.start()].count("\n") + 1)
+    assert not bad, f"账号中心内联事件仍用 esc() 拼 JS 串：行 {bad}"
+    assert "const jsq" in html
+
+
+def test_admin_account_center_has_mobile_and_open_entry_points():
+    html = _admin()
+    assert 'name="viewport"' in html
+    assert "必需服务账号" in html
+    assert "paintBindsFor(" in html
+    assert "openAppFor(" in html
+    assert "max-width:920px" in html

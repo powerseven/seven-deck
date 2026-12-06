@@ -150,8 +150,16 @@ async def api_music_context(request: Request) -> JSONResponse:
     if user is None:
         return _denied_user()
     uid = _music_emby_uid(user)
-    info = await music_svc.music_user(uid)
-    return JSONResponse({"ok": True, "bound": bool(uid), "emby": info})
+    bound = bool(uid)
+    fallback = settings.emby_user if not bound else ""
+    info = await music_svc.music_user(uid or fallback)
+    return JSONResponse({
+        "ok": True,
+        "bound": bound,
+        "default_used": (not bound) and bool(settings.emby_user),
+        "configured": bool(settings.emby_url and settings.emby_key and (uid or settings.emby_user)),
+        "emby": info,
+    })
 
 @router.get("/api/music", response_model=MusicItemsResponse)
 async def api_music(request: Request) -> JSONResponse:

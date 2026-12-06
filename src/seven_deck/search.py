@@ -19,6 +19,11 @@ SEARCHABLE: dict[str, type] = {
 # 语义命中回到哪个库 → 条目类型（SearchHit.kind）
 KIND_OF = {"emby": "video", "abs": "audio", "calibre": "book"}
 
+#: 媒体知识层（Orca item 10）的可替换缝：接口就绪后只替换这个函数，
+#: 不双写索引。默认返回 None = 继续走现有适配器（decisions/0088）。
+async def knowledge_search(query: str, limit: int = 10):
+    return None
+
 
 async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit], str]:
     """按意思搜：把 query 交给 WeKnora 的语义混合检索（decisions/0020）。
@@ -64,6 +69,7 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
                 continue
             base = getattr(settings, f"{source}_public", "") or getattr(settings, f"{source}_url", "")
             link = ""
+            media_type = str((h.get("media_type") if isinstance(h, dict) else "") or "")
             if source == "emby":
                 # 2026-11-05: 落详情页，不自动开播（见 decisions/0074 末节）
                 # 2026-11-29：serverId 以前误拼成 `?id=x_sid`（把下划线当分隔符），
@@ -72,7 +78,15 @@ async def search_semantic(query: str, limit: int = 10) -> tuple[list[SearchHit],
                 if server:
                     link += f"&serverId={server}"
             elif source == "abs":
-                link = f"{base}/audiobookshelf/item/{item_id}"
+                # 语义索引拿不到 media_type → 默认听书（ting）深链。
+                portal = getattr(
+                    settings,
+                    "pod_public" if media_type == "podcast" else "ting_public",
+                    "",
+                ) or ""
+                portal = portal.rstrip("/")
+                route = "show" if media_type == "podcast" else "item"
+                link = f"{portal}/#/{route}/{item_id}" if portal else f"{base}/ting/#/item/{item_id}"
             else:
                 link = f"{base}/book/{item_id}"
             # 0021：封面直链，emby/abs 免鉴权，calibre 要会话（前端降级）
@@ -127,6 +141,20 @@ async def search_all(query: str, limit: int = 10, source: str | None = None, mod
         names = list(SEARCHABLE)
 
     mode = mode if mode in ("auto", "rule", "semantic") else "auto"
+
+    semantic = await knowledge_search(query, limit)
+    if semantic is not None:
+        hits_k = list(semantic)
+        if source:
+            hits_k = [h for h in hits_k if h.source == source]
+        return {
+            "ok": True,
+            "query": query,
+            "mode": "knowledge",
+            "count": len(hits_k),
+            "hits": [h.to_dict() for h in hits_k],
+            "errors": [],
+        }
 
     async def _rule_pass() -> tuple[list[SearchHit], list[dict[str, str]]]:
         adapters = {name: SEARCHABLE[name](settings) for name in names}

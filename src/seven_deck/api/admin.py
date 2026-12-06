@@ -74,15 +74,21 @@ async def api_admin_user_link_delete(uid: str, lid: str, request: Request) -> JS
     return JSONResponse({"ok": True, "user": got})
 
 @router.get("/api/admin/users/{uid}/bindings", response_model=BindingListResponse)
-async def api_admin_bindings(uid: str, request: Request) -> JSONResponse:
+async def api_admin_bindings(
+    uid: str, request: Request, check: int = Query(0)
+) -> JSONResponse:
     me, deny = _require_admin(request)
     if deny:
         return deny
     u = _find_uid(uid)
     if u is None:
         return JSONResponse({"ok": False, "error": "没这个用户"}, status_code=404)
+    target_uid = u.get("id") or ""
+    if check:
+        # 只验目标成员，不验当前管理员：旧页面串用 /api/me/bindings/check 的 bug。
+        await bindcheck_svc.verify_many(target_uid)
     return JSONResponse({"ok": True, "user": {"id": u.get("id"), "name": u.get("name")},
-                         "bindings": _bindings_snapshot(u.get("id") or "")},
+                         "bindings": _bindings_snapshot(target_uid)},
                         headers={"Cache-Control": "no-store"})
 
 @router.post("/api/admin/users/{uid}/bindings/{svc}", response_model=BindingListResponse)
@@ -93,16 +99,35 @@ async def api_admin_bind(uid: str, svc: str, request: Request) -> JSONResponse:
     u = _find_uid(uid)
     if u is None:
         return JSONResponse({"ok": False, "error": "没这个用户"}, status_code=404)
+    try:
+        binding_key = catalog_svc.resolve(svc)
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "bad_request", "hint": "不认识的服务"},
+                            status_code=400)
     body = await read_model(request, BindingCreate)
     username = (body.username or "").strip()
     password = body.password
     if not username or not password:
         return JSONResponse({"ok": False, "error": "账号和密码都要填"}, status_code=400)
     try:
-        await _bind_user_svc(u.get("id") or "", svc, username, password)
+        await _bind_user_svc(u.get("id") or "", binding_key, username, password, source="admin")
     except Exception as exc:  # noqa: BLE001
         log.warning("admin bind user failed: %s", type(exc).__name__)
+        audit_svc.record(
+            "binding.bind",
+            {"service": binding_key, "requested": svc, "target": u.get("name") or "",
+             "username": username, "source": "admin"},
+            {"ok": False, "error": accounts.bind_error(exc)[1].get("error", "")},
+            user=me.get("name") or "",
+        )
         return _bind_error(exc)
+    audit_svc.record(
+        "binding.bind",
+        {"service": binding_key, "requested": svc, "target": u.get("name") or "",
+         "username": username, "source": "admin"},
+        {"ok": True},
+        user=me.get("name") or "",
+    )
     return JSONResponse({"ok": True, "bindings": _bindings_snapshot(u.get("id") or "")})
 
 @router.delete("/api/admin/users/{uid}/bindings/{svc}", response_model=BindingListResponse)
@@ -113,7 +138,18 @@ async def api_admin_unbind(uid: str, svc: str, request: Request) -> JSONResponse
     u = _find_uid(uid)
     if u is None:
         return JSONResponse({"ok": False, "error": "没这个用户"}, status_code=404)
-    vault_svc.clear(u.get("id") or "", svc)
+    try:
+        binding_key = catalog_svc.resolve(svc)
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "bad_request", "hint": "不认识的服务"},
+                            status_code=400)
+    removed = vault_svc.clear(u.get("id") or "", binding_key)
+    audit_svc.record(
+        "binding.unbind",
+        {"service": binding_key, "requested": svc, "target": u.get("name") or ""},
+        {"ok": bool(removed)},
+        user=me.get("name") or "",
+    )
     return JSONResponse({"ok": True, "bindings": _bindings_snapshot(u.get("id") or "")})
 
 @router.put("/api/admin/users/{uid}/role", response_model=OkResponse)
@@ -328,6 +364,20 @@ async def api_users_patch(uid: str, request: Request) -> JSONResponse:
             password=None,  # 密码只走 reset_password，别绕过代数
             bindings=bindings if isinstance(bindings, dict) else None,
         )
+        if user is not None and isinstance(bindings, dict):
+            # 旧管理员下拉分配/清空 id 也是改映射，必须留审计（评审 P2-4/P3-1）。
+            admin = _admin(request)
+            audit_svc.record(
+                "binding.bind",
+                {
+                    "service": "emby/abs",
+                    "target": user.get("name") or "",
+                    "bindings": {str(k): str(v) for k, v in bindings.items()},
+                    "source": "admin_dropdown",
+                },
+                {"ok": True},
+                user=(admin.get("name") or "") if isinstance(admin, dict) else "",
+            )
     except (ValueError, TypeError) as exc:
         return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
     if user is None:

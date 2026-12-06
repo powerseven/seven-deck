@@ -313,12 +313,41 @@ def probe_get_all() -> dict[str, tuple[bool, float]]:
         }
 
 
-def probe_put_many(results: dict[str, bool], *, checked_at: float) -> None:
+def probe_get_status() -> dict[str, dict[str, Any]]:
+    """带 up/down/timeout/unconfigured 的完整缓存（0088/0090）。"""
+    with db.read_conn() as con:
+        out: dict[str, dict[str, Any]] = {}
+        for r in con.execute("SELECT key, up, status, checked_at FROM probe_cache"):
+            up = bool(r["up"])
+            status = str(r["status"] or "")
+            if not status:
+                # 旧缓存行没有 status：按 up 布尔回退，绝不把未知显示成在线。
+                status = "up" if up else "down"
+            out[str(r["key"])] = {
+                "up": up,
+                "status": status,
+                "checked_at": float(r["checked_at"] or 0),
+            }
+        return out
+
+
+def probe_put_many(results: dict[str, Any], *, checked_at: float) -> None:
+    """写探测结果。值可以是 bool（旧调用）或 {up, status} 字典。"""
+    rows = []
+    for key, value in results.items():
+        if isinstance(value, dict):
+            status = str(value.get("status") or ("up" if value.get("up") else "down"))
+            up = bool(value.get("up", status == "up"))
+        else:
+            up = bool(value)
+            status = "up" if up else "down"
+        rows.append((key, 1 if up else 0, status, checked_at))
     with db.write_tx() as con:
         con.executemany(
-            "INSERT INTO probe_cache(key, up, checked_at) VALUES(?,?,?) "
-            "ON CONFLICT(key) DO UPDATE SET up=excluded.up, checked_at=excluded.checked_at",
-            [(k, 1 if v else 0, checked_at) for k, v in results.items()],
+            "INSERT INTO probe_cache(key, up, status, checked_at) VALUES(?,?,?,?) "
+            "ON CONFLICT(key) DO UPDATE SET up=excluded.up, status=excluded.status, "
+            "checked_at=excluded.checked_at",
+            rows,
         )
         # 本轮目标之外/7 天没更新过的行没有保留价值（评审 P2-5）。
         keys = list(results)

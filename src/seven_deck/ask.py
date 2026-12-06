@@ -537,6 +537,9 @@ async def _resume_out(binding: dict[str, str] | None) -> tuple[str, list[dict[st
             "subtitle": r.get("subtitle") or "",
             "deep_link": r.get("deep_link") or "",
             "image_url": r.get("image_url") or "",
+            "kind": str(r.get("kind") or ""),
+            "source": str(r.get("source") or ""),
+            "source_label": _source_label(str(r.get("source") or "")),
         })
         if player_payload is None and kind == "audio":
             raw = r.get("raw_extra") or {}
@@ -581,6 +584,13 @@ async def _reply_writes() -> str:
     )
 
 
+SOURCE_LABEL = {"emby": "Emby", "abs": "ABS", "calibre": "Calibre"}
+
+
+def _source_label(source: str) -> str:
+    return SOURCE_LABEL.get(str(source or ""), str(source or ""))
+
+
 async def _reply_search_cards(query: str) -> tuple[str, list[dict[str, str]]]:
     """搜索回复：文字行照旧，另外给前端一份封面卡（0021）。
 
@@ -602,6 +612,10 @@ async def _reply_search_cards(query: str) -> tuple[str, list[dict[str, str]]]:
                 "subtitle": h["subtitle"] or "",
                 "deep_link": h["deep_link"],
                 "image_url": h.get("image_url") or "",
+                # A1：标题、类型、来源、链接都要能从卡上读出来（decisions/0088）。
+                "kind": str(h.get("kind") or ""),
+                "source": str(h.get("source") or ""),
+                "source_label": _source_label(str(h.get("source") or "")),
             }
         )
     return "\n".join(lines), cards

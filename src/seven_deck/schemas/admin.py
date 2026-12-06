@@ -43,11 +43,31 @@ class AccountResponse(ResponseModel):
 
 
 class BindingModel(ResponseModel):
+    """账号中心的一行映射（decisions/0088）。
+
+    `internal_url` 已移除：旧实现把内网地址下发到浏览器（安全修复）。
+    需要跳转时页面用 `public_url` + `default_then`，没有公网地址就禁用。
+    """
+
     key: str = ""
     label: str = ""
+    binding_key: str = ""
     bound: bool = False
     username: str = ""
-    internal_url: str = ""
+    remote_user_id: str = ""
+    capability: str = "full"
+    required: bool = True
+    configured: bool = True
+    status: str = ""
+    status_label: str = ""
+    last_verified_at: str = ""
+    last_used_at: str = ""
+    shared: bool = False
+    source: str = ""
+    needs_repair: bool = False
+    default_then: str = ""
+    public_url: str = ""
+    related: list[dict[str, str]] = Field(default_factory=list)
     valid: bool | None = None
 
 
@@ -81,6 +101,8 @@ class SSOAppModel(ResponseModel):
     kind: str = ""
     prefix: str = ""
     default_then: str = ""
+    capability: str = "full"
+    configured: bool = True
 
 
 class SSOAppsResponse(ResponseModel):

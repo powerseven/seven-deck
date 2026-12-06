@@ -62,6 +62,9 @@ class AppSpec:
     allow_root: bool = True
     #: 播种用的 .env 键（账号、口令）
     seed_env: tuple[str, str] = field(default_factory=tuple)
+    #: 账号中心声明的能力：full / handoff_only / unsupported（decisions/0088）。
+    #: 这是「声明」，不是运行时探测结果；页面文案必须与它一致。
+    capability: str = "full"
 
 
 def _abs_inject() -> str:
@@ -214,35 +217,37 @@ def _hermes_inject() -> str:
 APPS: tuple[AppSpec, ...] = (
     AppSpec(
         key="emby", label="Emby", host="emby",
-        public_url="https://emby.tinyseven.cc:7777", internal_url="http://192.168.31.231:8396",
+        public_url="", internal_url="",
         kind="localstorage", then_prefix="/web", default_then="/web/index.html",
         allow_then=("/web/",),
         inject=_emby_inject(), auth="emby:authenticate", check="emby:check_token",
+        # 0079 已放弃 Emby Web 免登：这里只保证跳转，不承诺免登录（0088）。
+        capability="handoff_only",
     ),
     AppSpec(
         key="abs", label="Audiobookshelf", host="audiobook",
-        public_url="https://audiobook.tinyseven.cc:7777", internal_url="http://192.168.31.231:13378",
+        public_url="", internal_url="",
         kind="localstorage", then_prefix="/", default_then="/",   # 2026-11-03：ABS 现在是独立域（audiobook.tinyseven.cc）挂在根路径，   # 旧的 /audiobookshelf/ 前缀是当年"ABS 住在 deck 域下"的遗留——   # 落到那个路径只会拿到 SPA 外壳，前端路由不认，表现为"ABS 打不开"。
         allow_then=("/", "/item/", "/library/", "/audiobookshelf/", "/collections/", "/series/"),
         inject=_abs_inject(), auth="abs:authenticate", check="abs:check_token",
     ),
     AppSpec(
         key="calibre", label="Calibre-Web", host="book",
-        public_url="https://book.tinyseven.cc:7777", internal_url="http://192.168.31.231:8083",
+        public_url="", internal_url="",
         kind="browser_login", then_prefix="/", default_then="/",   # 2026-11-04：/book 是 Calibre-Web 住在 deck 子路径时代的前缀。   # book 域现在同时住着 CW（根）和 seven-reader（/reader/），   # 前缀卡死在 /book 会让 handoff 拒绝 then=/reader/ —— 点「看书」就被改道进 CW。
         allow_then=("/", "/book/", "/reader/", "/opds/", "/folio/"),
         login_js=_calibre_login_js(), auth="calibre:authenticate", check="calibre:check_session",
     ),
     AppSpec(
         key="moviepilot", label="MoviePilot", host="mp.",
-        public_url="https://mp.tinyseven.cc:7777", internal_url="http://192.168.31.231:3000",
+        public_url="", internal_url="",
         kind="localstorage", then_prefix="/#", default_then="/#/dashboard",
         allow_then=("/#/dashboard", "/#/subscribe", "/#/discover", "/#/recommend"),
         inject=_moviepilot_inject(), auth="moviepilot:authenticate", check="moviepilot:check_token",
     ),
     AppSpec(
         key="qbittorrent", label="qBittorrent", host="qb.",
-        public_url="https://qb.tinyseven.cc:7777", internal_url="http://192.168.31.231:8085",
+        public_url="", internal_url="",
         kind="cookie", then_prefix="/", default_then="/",
         allow_then=("/",),
         inject=_qb_cookie_inject(), cookie_name="SID",

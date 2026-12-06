@@ -51,6 +51,10 @@ def _decode_binding(row: Any) -> dict[str, Any]:
         "token_user_id": str(row["token_user_id"] or ""),
         "server_id": str(row["server_id"] or ""),
         "updated": str(row["updated"] or ""),
+        "verify_state": str(row["verify_state"] or ""),
+        "last_verified_at": str(row["last_verified_at"] or ""),
+        "last_used_at": str(row["last_used_at"] or ""),
+        "source": str(row["source"] or "legacy"),
     }
 
 
@@ -143,10 +147,11 @@ def insert_user(
 
 
 def _replace_bindings(con: Any, uid: str, bindings: dict[str, str]) -> None:
-    """事务内替换某人的 emby/abs 绑定：删掉新表里没有的 service，再 upsert。
+    """事务内替换某人的 emby/abs 绑定（旧管理员下拉用）。
 
-    旧实现只 upsert 不删除，管理员清空绑定后 `binding_of` 仍返回旧账号
-    （评审 P1-2）。
+    2026-12 起**不再因为清空下拉就删掉带凭据的行**：那会把 vault 里的应用
+    密码一起清掉（账号中心的映射也被误删）。只有「没有用户名、没有密文、
+    没有 token、remote 也为空」的空行才删除；有凭据的行只更新 remote_id。
     """
     wanted = {
         svc: str(remote).strip()
@@ -154,14 +159,26 @@ def _replace_bindings(con: Any, uid: str, bindings: dict[str, str]) -> None:
         if svc in ("emby", "abs") and str(remote).strip()
     }
     existing = {
-        str(row["service"])
+        str(row["service"]): row
         for row in con.execute(
-            "SELECT service FROM bindings WHERE user_id=? AND service IN ('emby','abs')",
+            "SELECT service, username, secret_enc, token_user_id FROM bindings "
+            "WHERE user_id=? AND service IN ('emby','abs')",
             (uid,),
         )
     }
-    for svc in existing - set(wanted):
-        con.execute("DELETE FROM bindings WHERE user_id=? AND service=?", (uid, svc))
+    for svc in set(existing) - set(wanted):
+        row = existing[svc]
+        has_cred = bool(row["username"] or row["secret_enc"] or row["token_user_id"])
+        if has_cred:
+            # 旧下拉清空 id：凭据仍在，但读进度身份没了。必须标成需修复，
+            # 不能留着 `verify_state=ok` 让页面显示「已绑定」（评审 P3-1）。
+            con.execute(
+                "UPDATE bindings SET remote_id='', verify_state='mismatch' "
+                "WHERE user_id=? AND service=?",
+                (uid, svc),
+            )
+        else:
+            con.execute("DELETE FROM bindings WHERE user_id=? AND service=?", (uid, svc))
     for svc, remote in wanted.items():
         con.execute(
             "INSERT INTO bindings(user_id, service, remote_id) VALUES(?,?,?) "
@@ -399,17 +416,80 @@ def set_credential(
     token_user_id: str = "",
     server_id: str = "",
     updated: str = "",
+    source: str = "self",
+    verify_state: str = "",
+    last_verified_at: str = "",
 ) -> None:
     with db.write_tx() as con:
         con.execute(
             "INSERT INTO bindings(user_id, service, remote_id, username, secret_enc, "
-            "token_user_id, server_id, updated) VALUES(?,?,'',?,?,?,?,?) "
+            "token_user_id, server_id, updated, source, verify_state, last_verified_at) "
+            "VALUES(?,?,'',?,?,?,?,?,?,?,?) "
             "ON CONFLICT(user_id, service) DO UPDATE SET "
             "username=excluded.username, secret_enc=excluded.secret_enc, "
             "token_user_id=excluded.token_user_id, server_id=excluded.server_id, "
-            "updated=excluded.updated",
-            (uid, svc, username, secret_enc, token_user_id, server_id, updated),
+            "updated=excluded.updated, source=excluded.source, "
+            "verify_state=excluded.verify_state, "
+            "last_verified_at=excluded.last_verified_at",
+            (
+                uid, svc, username, secret_enc, token_user_id, server_id, updated,
+                source, verify_state, last_verified_at,
+            ),
         )
+
+
+def set_binding_identity(uid: str, svc: str, remote_id: str) -> bool:
+    """把读进度用的 remote_id 写成与换票身份一致的值（decisions/0088）。"""
+    with db.write_tx() as con:
+        cur = con.execute(
+            "UPDATE bindings SET remote_id=? WHERE user_id=? AND service=?",
+            (str(remote_id or ""), uid, svc),
+        )
+        return cur.rowcount > 0
+
+
+def set_binding_verification(
+    uid: str,
+    svc: str,
+    *,
+    state: str = "",
+    verified_at: str = "",
+) -> bool:
+    """写验证状态；`state` 为空表示只更新时间（调用方决定）。"""
+    with db.write_tx() as con:
+        cur = con.execute(
+            "UPDATE bindings SET verify_state=?, last_verified_at=? "
+            "WHERE user_id=? AND service=?",
+            (str(state or ""), str(verified_at or ""), uid, svc),
+        )
+        return cur.rowcount > 0
+
+
+def touch_binding_used(uid: str, svc: str, *, used_at: str = "") -> bool:
+    """记录「真正把会话交给应用」的时间（/deck-go 验票成功之后）。"""
+    with db.write_tx() as con:
+        cur = con.execute(
+            "UPDATE bindings SET last_used_at=? WHERE user_id=? AND service=?",
+            (str(used_at or ""), uid, svc),
+        )
+        return cur.rowcount > 0
+
+
+def count_shared_identity(svc: str, identity: str) -> int:
+    """有多少个 deck 成员指向同一个上游身份（decisions/0088 的 shared 标记）。
+
+    identity 为空一律 0：空值不能互相匹配，否则所有未绑定行都会被算成共享。
+    """
+    identity = (identity or "").strip()
+    if not identity:
+        return 0
+    with db.read_conn() as con:
+        row = con.execute(
+            "SELECT COUNT(DISTINCT user_id) FROM bindings WHERE service=? AND ("
+            "remote_id=? OR token_user_id=? OR username=?)",
+            (svc, identity, identity, identity),
+        ).fetchone()
+        return int(row[0] or 0)
 
 
 def update_credential_token(
@@ -447,9 +527,14 @@ def clear_credential(uid: str, svc: str) -> bool:
         ).fetchone()
         if row is None:
             return False
+        # 解绑必须同时清掉读进度用的 `remote_id`：凭据没了却留着旧上游身份，
+        # `/api/music`、`/api/now` 仍会按旧账号取数，而账号中心显示未绑定
+        # （评审 P1-2）。清空后下面的 DELETE 会把整行移除。
         con.execute(
-            "UPDATE bindings SET username='', secret_enc='', token_user_id='', "
-            "server_id='', updated='' WHERE user_id=? AND service=?",
+            "UPDATE bindings SET remote_id='', username='', secret_enc='', "
+            "token_user_id='', server_id='', updated='', verify_state='', "
+            "last_verified_at='', last_used_at='', source='' "
+            "WHERE user_id=? AND service=?",
             (uid, svc),
         )
         con.execute(

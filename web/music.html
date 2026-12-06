@@ -282,7 +282,7 @@ main{overflow:auto;padding:0 30px 36px}
 
 <div class="app">
   <aside>
-    <div class="brand"><span class="logo">♪</span><div>七小站<small>MUSIC</small></div></div>
+    <a class="brand" href="/" title="回七小站" style="color:inherit;text-decoration:none"><span class="logo">♪</span><div>七小站<small>MUSIC</small></div></a>
     <nav>
       <button class="on" data-view="home"><span class="ico">⌂</span>首页</button>
       <button data-view="albums"><span class="ico">☰</span>专辑</button>
@@ -846,8 +846,10 @@ async function loadContext(){
   const r=await api('/api/music/context').catch(()=>null);
   if(!r||!r.ok) return false;
   const n=(r.emby&&r.emby.name)||'';
-  if(r.bound) $('foot').textContent = `Emby · ${n}`;
-  return !!r.bound;
+  if(r.default_used) $('foot').textContent = '家庭默认库（未绑定 Emby）';
+  else if(r.bound) $('foot').textContent = `Emby · ${n}`;
+  // 家庭默认库也能放：没绑的人不该被登录门拦住（decisions/0088）。
+  return !!(r.bound || r.default_used);
 }
 function showGate(on){
   $('gate').classList.toggle('on', !!on);

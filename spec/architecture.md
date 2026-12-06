@@ -56,7 +56,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084、0085、0086、0087、0088 = **87 条**，每条只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088（两条：账号菜单与统一账号映射）、0089、0090 = **91 个文件 / 89 个编号**，每个文件只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -193,7 +193,11 @@
 |---|---|---|---|
 | [0083](decisions/0083-normalization-cleanup.md) | 规范化整修：把「明显破的」修掉，并把测试基线拉回绿 | 已实施 | 修 24 个失败与九项不合规，测试基线回到绿；不改历史决策。 |
 | [0084](decisions/0084-ci-quality-gates.md) | CI 质量门禁：pytest + ruff + 覆盖率记录 | 已采纳 | GitHub Actions 跑 pytest + ruff，覆盖率只记录；main 要求 PR 且 test/lint 必绿。 |
+| [0084](decisions/0084-sqlite-state.md) | 状态文件迁移到 SQLite WAL | 已实施 | `.data/` 的 JSON/日志收进 SQLite，BEGIN IMMEDIATE 写事务、迁移/备份恢复。 |
 | [0087](decisions/0087-api-layering.md) | API 分层：routers / services / Pydantic 契约 / 统一错误信封 | 实施中（待人工验收） | main.py 只装配；api→services→repository/adapters→core；写请求模型、具名响应模型、统一错误信封与 OpenAPI 登录门。 |
+| [0088](decisions/0088-unified-account-mapping.md) | 统一账号映射：一张表、状态机与能力矩阵 | 实施中（待人工验收） | 复用 bindings 表加 4 列；绑定写齐 remote_id/token_user_id；账号中心 5 行 + 状态/能力/共享/审计；移除 internal_url；真实验证并发。 |
+| [0089](decisions/0089-reader-krea-alias.md) | 看书（Krea）与 reader 的别名边界 | 实施中（待人工验收） | Krea 暂等于 reader/七小书；账号沿用 calibre、展示 key=reader；独立 Krea 需 URL/认证/源码，否则 R3 UI 阻塞。 |
+| [0090](decisions/0090-service-endpoint-config.md) | 服务地址配置：Settings 与 services.yaml 的职责 | 实施中（待人工验收） | 必需服务地址从 Settings 解析；新增 READER/KREA/TING/POD/QB_PUBLIC 键；删 bindcheck/reader/ting/CW 硬编码；健康状态结构化。 |
 
 ## 6. 维护规则
 

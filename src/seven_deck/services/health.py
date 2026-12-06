@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .. import db as _db
 from ..registry import health_targets, load_services
-from ..probe import probe_health
+from ..probe import probe_health, probe_status
 from ..core.config import settings
 
 
@@ -41,7 +41,13 @@ async def probe():
     return await probe_health(settings, health_targets())
 
 
+async def probe_detail():
+    """结构化探测（up/down/timeout + checked_at），保留 60s 缓存。"""
+    return await probe_status(settings, health_targets())
+
+
 __all__ = [
     "DatabaseError", "db_available", "db_initialize", "db_verify",
-    "health_targets", "load_services", "probe", "probe_health",
+    "health_targets", "load_services", "probe", "probe_detail", "probe_health",
+    "probe_status",
 ]

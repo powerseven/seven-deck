@@ -67,11 +67,22 @@ async def recent(uid: str, limit: int) -> tuple[list[dict], str]:
 
 
 async def library(user: dict, filter_name: str) -> dict:
-    """音乐页聚合：本人 Emby token 读最近播放 / 专辑。"""
+    """音乐页聚合：本人 Emby token 读最近播放 / 专辑。
+
+    2026-12（decisions/0088）：uid 统一走 `music_emby_uid()`（remote_id →
+    token_user_id），与其它音乐接口同源；未绑定回退家庭默认库时显式标注
+    `default_used`，页面不再把别人的库冒充成自己的。
+    """
     st = settings
-    uid = str((accounts.binding_of(user) or {}).get("emby") or st.emby_user or "")
-    if not (st.emby_url and st.emby_key and uid):
-        return {"ok": False, "error": "Emby 未配置"}
+    mapped = music_emby_uid(user)
+    default_used = (not mapped) and bool(st.emby_user)
+    uid = mapped or st.emby_user
+    configured = bool(st.emby_url and st.emby_key and uid)
+    if not configured:
+        return {
+            "ok": False, "error": "Emby 未配置",
+            "default_used": default_used, "source": "emby",
+        }
     is_album = filter_name == "albums"
     params = {
         "api_key": st.emby_key,
@@ -90,7 +101,10 @@ async def library(user: dict, filter_name: str) -> dict:
             data = r.json() if r.status_code == 200 else {}
     except Exception as exc:  # noqa: BLE001 - 页面要一句话，不要 500
         log.warning("music library fetch failed: %s", type(exc).__name__)
-        return {"ok": False, "error": "取不到音乐库：%s" % type(exc).__name__}
+        return {
+            "ok": False, "error": "取不到音乐库：%s" % type(exc).__name__,
+            "default_used": default_used, "source": "emby",
+        }
     base = st.emby_url.rstrip("/")
     rows = []
     for it in (data.get("Items") or []):
@@ -115,5 +129,8 @@ async def library(user: dict, filter_name: str) -> dict:
                 "is_album": False,
                 "image_url": "%s/Items/%s/Images/Primary?maxHeight=240" % (base, iid),
             })
-    return {"ok": True, "filter": filter_name, "total": data.get("TotalRecordCount") or len(rows),
-            "items": rows}
+    return {
+        "ok": True, "filter": filter_name,
+        "total": data.get("TotalRecordCount") or len(rows),
+        "items": rows, "default_used": default_used, "source": "emby",
+    }

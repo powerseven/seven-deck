@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 
+from ..config import settings
 from ..models import AdapterResult, ResumeItem, SearchHit, Signal
 from .base import Adapter, AuthError, SearchError, WriteError, get_retry, make_client
 
@@ -75,15 +76,26 @@ def search_hit(hit: dict, kind: str, base: str) -> SearchHit | None:
         subtitle = "播客"
 
     year = meta.get("publishedYear")
+    # 2026-12（decisions/0088）：听书主入口是 ting / pod，不再把搜索结果
+    # 一律甩进 ABS 后台。未配置门户地址时退回 ABS 域名，至少不产生死链。
+    portal = (settings.pod_public if kind == "podcast" else settings.ting_public) or ""
+    route = "show" if kind == "podcast" else "item"
+    portal = portal.rstrip("/")
+    deep_link = (
+        f"{portal}/#/{route}/{item_id}"
+        if portal
+        else f"{base}/audiobookshelf/item/{item_id}"
+    )
     return SearchHit(
         source="abs",
         kind="audio",
         title=title,
         subtitle=subtitle,
-        deep_link=f"{base}/audiobookshelf/item/{item_id}",
+        deep_link=deep_link,
         year=year if isinstance(year, int) else None,
         id=str(item_id),
         image_url=f"{base}/api/items/{item_id}/cover?width=300",  # 实测免鉴权 200
+        media_type=kind,
     )
 
 

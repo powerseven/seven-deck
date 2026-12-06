@@ -201,6 +201,7 @@ class TeamFeedResponse(ResponseModel):
     ok: bool = True
     decisions: list[TeamDecisionModel] = Field(default_factory=list)
     current: TeamCurrentModel = Field(default_factory=TeamCurrentModel)
+    updated_at: str = ""
 
 
 class SummaryModel(ResponseModel):
@@ -259,6 +260,19 @@ class SearchHitModel(ResponseModel):
     year: int | None = None
     id: str = ""
     image_url: str = ""
+    media_type: str = ""
+
+
+class AskCardModel(ResponseModel):
+    """AI 资源卡：只带展示字段，不含上游 token/内网地址（decisions/0088）。"""
+
+    title: str = ""
+    subtitle: str = ""
+    deep_link: str = ""
+    image_url: str = ""
+    kind: str = ""
+    source: str = ""
+    source_label: str = ""
 
 
 class AskResponse(ResponseModel):
@@ -274,6 +288,8 @@ class AskResponse(ResponseModel):
     preview: dict[str, Any] | None = None
     summary: str = ""
     hits: list[SearchHitModel] = Field(default_factory=list)
+    cards: list[AskCardModel] = Field(default_factory=list)
+    player: dict[str, Any] | None = None
 
 
 class AskConfirmResponse(ResponseModel):

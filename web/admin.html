@@ -42,6 +42,8 @@ button:disabled{opacity:.5;cursor:default}
 let DATA = null, OPEN = null;
 const $ = s => document.querySelector(s);
 const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 内联事件属性里的 JS 串：先按 JS 规则转义，再过 HTML 属性层（decisions/0055）。
+const jsq = s => esc(String(s==null?"":s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n'));
 function toast(t){ const el=$('#toast'); el.textContent=t; el.classList.add('on'); setTimeout(()=>el.classList.remove('on'),1800); }
 
 async function load(){
@@ -76,7 +78,7 @@ function paint(){
         body += '<option value="member"' + ((u.role === 'member') ? ' selected' : '') + '>member</option>';
         body += '<option value="admin"' + ((u.role === 'admin') ? ' selected' : '') + '>admin</option>';
         body += '</select>';
-        body += '<button onclick="saveRole(\'' + esc(u.id) + '\')">保存角色</button>';
+        body += '<button onclick="saveRole(\'' + jsq(u.id) + '\')">保存角色</button>';
       } else {
         body += '<b>' + esc(u.role || 'member') + '</b>';
       }
@@ -84,7 +86,7 @@ function paint(){
       body += '</div>';
       body += '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">';
       body += '<input type="password" id="pw-' + esc(u.id) + '" placeholder="新密码（≥6 位）" style="flex:1;min-width:130px;font:inherit;padding:6px 9px;border:1px solid var(--line2);border-radius:7px">';
-      body += '<button onclick="setPw(\'' + esc(u.id) + '\')">重置密码</button>';
+      body += '<button onclick="setPw(\'' + jsq(u.id) + '\')">重置密码</button>';
       body += '<span id="pwmsg-' + esc(u.id) + '" style="font-size:12px;color:var(--tx3)"></span>';
       body += '</div>';
 
@@ -115,20 +117,24 @@ function paint(){
       body += '<div class="row" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'
             + '<input type="text" id="ln-' + esc(u.id) + '" placeholder="名称" style="flex:1;min-width:90px;font:inherit;padding:6px 9px;border:1px solid var(--line2);border-radius:7px">'
             + '<input type="url" id="lu-' + esc(u.id) + '" placeholder="https://..." style="flex:1.4;min-width:120px;font:inherit;padding:6px 9px;border:1px solid var(--line2);border-radius:7px">'
-            + `<button onclick="addLinkFor('${esc(u.id)}')">帮他加</button>`
+            + `<button onclick="addLinkFor('${jsq(u.id)}')">帮他加</button>`
             + '</div>';
-      // 2026-11-05：该用户的应用绑定（含失效红点）
-      body += '<div class="sect">应用绑定</div>';
+      // 2026-12（decisions/0088）：账号中心——必需 5 行 + 更多应用。
+      body += '<div class="sect">必需服务账号</div>';
+      body += '<div style="font-size:12px;color:var(--tx3);margin-bottom:8px">'
+            + '一个入口绑定一次；状态由服务端给出，页面不猜。密码只进服务端加密凭据库。</div>';
       body += '<div id="binds-' + esc(u.id) + '" style="font-size:12px;color:var(--tx3)">加载中…</div>';
-      body += '<div style="margin-top:8px"><button onclick="checkBinds(\'' + esc(u.id) + '\')">检测有效性</button></div>';
+      body += '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">'
+            + '<button onclick="checkBinds(\'' + jsq(u.id) + '\')">检测全部</button>'
+            + '<button onclick="paintBindsFor(\'' + jsq(u.id) + '\')">刷新状态</button></div>';
       body += '<div class="btns">'
-            + `<button class="primary" onclick="save('${esc(u.id)}')">保存</button>`
-            + `<button onclick="reset('${esc(u.id)}')">恢复角色默认</button>`
-            + `<button onclick="copyFrom('${esc(u.id)}')">复制别人的配置</button>`
+            + `<button class="primary" onclick="save('${jsq(u.id)}')">保存</button>`
+            + `<button onclick="reset('${jsq(u.id)}')">恢复角色默认</button>`
+            + `<button onclick="copyFrom('${jsq(u.id)}')">复制别人的配置</button>`
             + '<button onclick="closePanel()">取消</button></div>';
     }
     return `<div class="card">
-      <div class="urow" onclick="openPanel('${esc(u.id)}')">
+      <div class="urow" onclick="openPanel('${jsq(u.id)}')">
         <div class="avatar">${esc((u.name||'?').slice(0,1))}</div>
         <div style="flex:1;min-width:0">
           <div class="uname">${esc(u.name)} <span class="badge ${u.role==='admin'?'admin':''}">${esc(u.role)}</span></div>
@@ -142,113 +148,181 @@ function paint(){
   document.getElementById('list').innerHTML = html || '<div class="card">还没有用户</div>';
 }
 
-async function paintBindsFor(uid, check){
+window.BIND_CACHE = window.BIND_CACHE || {};
+window.BIND_SVC = window.BIND_SVC || {};
+
+function capLabel(c){
+  if (c === 'handoff_only') return '仅跳转';
+  if (c === 'unsupported') return '不支持代登';
+  return '免登录';
+}
+function statusTone(st){
+  if (st === 'bound') return 'var(--ok)';
+  if (st === 'stale') return '#c4342f';
+  if (st === 'service_offline') return '#b7791f';
+  if (st === 'unconfigured') return 'var(--tx3)';
+  return 'var(--tx3)';
+}
+function shortTime(v){
+  if (!v) return '未验证';
+  return String(v).replace('T',' ').replace('+00:00',' UTC').slice(0,16);
+}
+async function bindingsUrl(uid, check){
+  const self = uid === window.ME_ID;
+  if (self) return check ? '/api/me/bindings/check' : '/api/me/bindings';
+  return '/api/admin/users/' + encodeURIComponent(uid) + '/bindings' + (check ? '?check=1' : '');
+}
+async function paintBindsFor(uid){
   const box = document.getElementById('binds-' + uid);
   if (!box) return;
-  const base = '/api/admin/users/' + encodeURIComponent(uid) + '/bindings';
   try{
-    const r = await fetch(base, {cache:'no-store'});
+    const r = await fetch(await bindingsUrl(uid, false), {cache:'no-store'});
     if (!r.ok){ box.textContent = '取不到（' + r.status + '）'; return; }
     const d = await r.json();
-    const bs = d.bindings || [];
-    box.innerHTML = bs.map(x => {
-      const dot = x.valid === false ? '<span style="color:#c4342f">● 需重绑</span>' :
-                  x.valid === true  ? '<span style="color:#2d9c4a">● 有效</span>' : '';
-      const who = x.bound ? ('账号：' + esc(x.username)) : '<span style="color:var(--tx3)">未绑定</span>';
-      return `<div style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid ${x.valid===false?'#e8c4c2':'var(--line)'};border-radius:7px;margin-bottom:4px;background:var(--panel2)">`
-        + `<span style="flex:1;min-width:0"><span style="font-size:12px;color:var(--tx)">${esc(x.label)}</span>`
-        + `<span style="font-size:11px;color:var(--tx3);margin-left:6px">${who} ${dot}</span></span>`
-        + (x.bound
-            ? `<button style="padding:3px 9px;font-size:11px" onclick="adminUnbind('${esc(uid)}','${esc(x.key)}')">解绑</button>`
-            : `<button style="padding:3px 9px;font-size:11px" onclick="adminBind('${esc(uid)}','${esc(x.key)}','${esc(x.label)}')">帮他绑</button>`)
-        + `</div>`;
-    }).join('');
+    renderBindsBox(uid, d.bindings || []);
   }catch(e){ box.textContent = '取不到'; }
 }
 async function checkBinds(uid){
   const box = document.getElementById('binds-' + uid);
-  if (box) box.textContent = '检测中…';
-  const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/bindings', {cache:'no-store'});
-  if (!r.ok){ if (box) box.textContent = '检测失败'; return; }
-  const d = await r.json();
-  const bs = d.bindings || [];
-  // 对已绑的项逐项真登验证（只在点「检测」时做，不拖慢默认展开）
-  for (const x of bs){
-    if (!x.bound) { x.valid = null; continue; }
-    try{
-      const c = await fetch('/api/me/bindings/check', {cache:'no-store'});
-      if (c.ok){ const cd = await c.json(); const mine = (cd.bindings||[]).find(y=>y.key===x.key); x.valid = mine?mine.valid:null; }
-    }catch(e){ x.valid = null; }
+  if (box) box.textContent = '检测中…（逐项真实登录，最多几秒）';
+  try{
+    const r = await fetch(await bindingsUrl(uid, true), {cache:'no-store'});
+    if (!r.ok){ if (box) box.textContent = '检测失败（' + r.status + '）'; return; }
+    const d = await r.json();
+    renderBindsBox(uid, d.bindings || []);
+    toast('检测完成');
+  }catch(e){ if (box) box.textContent = '检测失败'; }
+}
+function bindRow(uid, x){
+  const st = x.status || (x.bound ? 'bound' : 'unbound');
+  const tone = statusTone(st);
+  const cap = capLabel(x.capability);
+  const who = x.bound
+    ? ('账号：' + esc(x.username || '') + (x.remote_user_id && x.remote_user_id !== x.username ? ' · id ' + esc(x.remote_user_id) : ''))
+    : '<span style="color:var(--tx3)">未绑定</span>';
+  const shared = x.shared ? '<span class="badge" style="margin-left:6px">共享账号</span>' : '';
+  const repair = x.needs_repair ? '<span class="badge" style="margin-left:6px;color:#c4342f;border-color:#e8c4c2">需重绑</span>' : '';
+  const related = (x.related || []).map(function(l){
+    return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener" style="margin-left:8px;color:var(--tx2)">' + esc(l.label) + '↗</a>';
+  }).join('');
+  const self = uid === window.ME_ID;
+  const canOpen = !!(x.configured !== false && x.public_url && self);
+  const buttons = [];
+  if (x.configured === false){
+    buttons.push('<span style="font-size:11px;color:var(--tx3)">管理员配置</span>');
+  } else {
+    if (canOpen) buttons.push('<button style="padding:3px 9px;font-size:11px" onclick="openAppFor(\'' + jsq(uid) + '\',\'' + jsq(x.binding_key) + '\')">打开</button>');
+    if (x.bound) {
+      buttons.push('<button style="padding:3px 9px;font-size:11px" onclick="adminUnbind(\'' + jsq(uid) + '\',\'' + jsq(x.binding_key) + '\')">解绑</button>');
+      buttons.push('<button style="padding:3px 9px;font-size:11px" onclick="openBind(\'' + jsq(uid) + '\',\'' + jsq(x.binding_key) + '\',\'' + jsq(x.label) + '\')">重绑</button>');
+    } else {
+      buttons.push('<button style="padding:3px 9px;font-size:11px" onclick="openBind(\'' + jsq(uid) + '\',\'' + jsq(x.binding_key) + '\',\'' + jsq(x.label) + '\')">绑定</button>');
+    }
   }
-  if (box){ box.dataset.cached = JSON.stringify(bs); }
-  renderBindsBox(uid, bs);
+  return '<div style="display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid ' + (st === 'stale' ? '#e8c4c2' : 'var(--line)') + ';border-radius:7px;margin-bottom:4px;background:var(--panel2)">'
+    + '<span style="flex:1;min-width:0">'
+    + '<span style="font-size:12px;color:var(--tx)">' + esc(x.label) + '</span>'
+    + '<span class="badge" style="margin-left:6px">' + esc(cap) + '</span>'
+    + '<span class="badge" style="margin-left:6px;color:' + tone + ';border-color:' + tone + '">' + esc(x.status_label || '') + '</span>'
+    + shared + repair
+    + '<span style="display:block;font-size:11px;color:var(--tx3);margin-top:2px">' + who
+    + ' · 最近验证 ' + esc(shortTime(x.last_verified_at)) + related + '</span>'
+    + '</span>'
+    + '<span style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">' + buttons.join('') + '</span>'
+    + '</div>';
 }
-// ── 2026-11-05：改角色（仅 admin）──
-async function saveRole(uid) {
-  const sel = document.getElementById('role-' + uid);
-  if (!sel) return;
-  try {
-    const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/role', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: sel.value })
-    });
-    const d = await r.json();
-    if (r.ok && d.ok) { toast('角色已改为 ' + d.role); setTimeout(function () { location.reload(); }, 700); }
-    else { toast('改角色失败：' + (d.error || r.status)); }
-  } catch (e) { toast('改角色出错'); }
-}
-
-// ── 2026-11-05：重置密码（admin 改任何人；member 只改自己）──
-async function setPw(uid) {
-  const inp = document.getElementById('pw-' + uid);
-  const msg = document.getElementById('pwmsg-' + uid);
-  const pw = ((inp && inp.value) || '').trim();
-  if (pw.length < 6) { if (msg) msg.textContent = '至少 6 位'; return; }
-  try {
-    const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/password', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pw })
-    });
-    const d = await r.json();
-    if (r.ok && d.ok) { if (msg) msg.textContent = '已重置'; if (inp) inp.value = ''; }
-    else if (msg) { msg.textContent = d.error || ('失败 ' + r.status); }
-  } catch (e) { if (msg) msg.textContent = '出错'; }
-}
-
 function renderBindsBox(uid, bs){
   const box = document.getElementById('binds-' + uid);
   if (!box) return;
-  box.innerHTML = bs.map(x => {
-    const dot = x.valid === false ? '<span style="color:#c4342f">● 需重绑</span>' :
-                x.valid === true  ? '<span style="color:#2d9c4a">● 有效</span>' : '';
-    const who = x.bound ? ('账号：' + esc(x.username)) : '<span style="color:var(--tx3)">未绑定</span>';
-    return `<div style="display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid ${x.valid===false?'#e8c4c2':'var(--line)'};border-radius:7px;margin-bottom:4px;background:var(--panel2)">`
-      + `<span style="flex:1;min-width:0"><span style="font-size:12px;color:var(--tx)">${esc(x.label)}</span>`
-      + `<span style="font-size:11px;color:var(--tx3);margin-left:6px">${who} ${dot}</span></span>`
-      + (x.bound
-          ? `<button style="padding:3px 9px;font-size:11px" onclick="adminUnbind('${esc(uid)}','${esc(x.key)}')">解绑</button>`
-          : `<button style="padding:3px 9px;font-size:11px" onclick="adminBind('${esc(uid)}','${esc(x.key)}','${esc(x.label)}')">帮他绑</button>`)
-      + `</div>`;
-  }).join('');
+  window.BIND_CACHE[uid] = bs;
+  const req = bs.filter(function(x){ return x.key === 'emby' || x.key === 'abs' || x.key === 'reader' || x.key === 'qbittorrent' || x.key === 'moviepilot'; });
+  const rest = bs.filter(function(x){ return req.indexOf(x) < 0; });
+  let h = req.map(function(x){ return bindRow(uid, x); }).join('');
+  if (rest.length){
+    h += '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:11.5px;color:var(--tx3)">更多应用（' + rest.length + '）</summary>'
+      + rest.map(function(x){ return bindRow(uid, x); }).join('') + '</details>';
+  }
+  h += '<div id="bindform-' + esc(uid) + '" style="display:none;margin-top:8px;padding:9px;border:1px dashed var(--line2);border-radius:8px">'
+    + '<div id="bindlabel-' + esc(uid) + '" style="font-size:12px;margin-bottom:6px"></div>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+    + '<input id="bindu-' + esc(uid) + '" autocomplete="username" placeholder="应用账号" style="flex:1;min-width:120px;font:inherit;padding:6px 9px;border:1px solid var(--line2);border-radius:7px">'
+    + '<input id="bindp-' + esc(uid) + '" type="password" autocomplete="new-password" placeholder="应用密码" style="flex:1;min-width:120px;font:inherit;padding:6px 9px;border:1px solid var(--line2);border-radius:7px">'
+    + '<button id="bindgo-' + esc(uid) + '" onclick="submitBind(\'' + jsq(uid) + '\')">绑定</button>'
+    + '<button onclick="cancelBind(\'' + jsq(uid) + '\')">取消</button>'
+    + '</div><div id="bindmsg-' + esc(uid) + '" style="font-size:11.5px;color:var(--tx3);margin-top:5px"></div></div>';
+  box.innerHTML = h;
 }
-async function adminBind(uid, svc, label){
-  const u = prompt(label + ' 的账号');
-  if (!u) return;
-  const p = prompt(label + ' 的密码');
-  if (!p) return;
-  const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/bindings/' + encodeURIComponent(svc), {
-    method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({username:u, password:p})
-  });
-  if (r.ok){ toast('已绑定'); paintBindsFor(uid); } else toast('绑定失败');
+function openBind(uid, svc, label){
+  window.BIND_SVC[uid] = svc;
+  const f = document.getElementById('bindform-' + uid);
+  const l = document.getElementById('bindlabel-' + uid);
+  const msg = document.getElementById('bindmsg-' + uid);
+  if (msg) msg.textContent = '密码只发给服务端，验证通过才落库；错误不会覆盖旧绑定。';
+  if (l) l.textContent = '绑定 ' + (label || svc);
+  if (f) f.style.display = 'block';
+  const u = document.getElementById('bindu-' + uid);
+  if (u) u.focus();
+}
+function cancelBind(uid){
+  const f = document.getElementById('bindform-' + uid);
+  if (f) f.style.display = 'none';
+  window.BIND_SVC[uid] = '';
+}
+async function submitBind(uid){
+  const svc = window.BIND_SVC[uid];
+  if (!svc) return;
+  const u = (document.getElementById('bindu-' + uid) || {}).value || '';
+  const p = (document.getElementById('bindp-' + uid) || {}).value || '';
+  const msg = document.getElementById('bindmsg-' + uid);
+  const go = document.getElementById('bindgo-' + uid);
+  if (!u.trim() || !p){ if (msg) msg.textContent = '账号和密码都要填'; return; }
+  if (go) go.disabled = true;
+  try{
+    const self = uid === window.ME_ID;
+    const url = self
+      ? '/api/me/bindings/' + encodeURIComponent(svc)
+      : '/api/admin/users/' + encodeURIComponent(uid) + '/bindings/' + encodeURIComponent(svc);
+    const r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({username:u.trim(), password:p})});
+    const d = await r.json().catch(function(){ return {}; });
+    if (!r.ok){
+      const code = (d.error && d.error.code) || (typeof d.error === 'string' ? d.error : '');
+      if (msg) msg.textContent = (d.error && d.error.message) || d.hint || (code === 'auth_failed' ? '应用账号或密码不对' : ('绑定失败 ' + r.status));
+      return;
+    }
+    toast('已绑定');
+    const p2 = document.getElementById('bindp-' + uid); if (p2) p2.value = '';
+    cancelBind(uid);
+    await paintBindsFor(uid);
+  }catch(e){ if (msg) msg.textContent = '连不上服务端'; }
+  finally{ if (go) go.disabled = false; }
 }
 async function adminUnbind(uid, svc){
-  if (!confirm('解除这个绑定？')) return;
-  const r = await fetch('/api/admin/users/' + encodeURIComponent(uid) + '/bindings/' + encodeURIComponent(svc), {method:'DELETE'});
-  if (r.ok){ toast('已解除'); paintBindsFor(uid); } else toast('解除失败');
+  if (!confirm('解除这个绑定？只清 deck 侧凭据，不动上游账号。')) return;
+  const self = uid === window.ME_ID;
+  const url = self
+    ? '/api/me/bindings/' + encodeURIComponent(svc)
+    : '/api/admin/users/' + encodeURIComponent(uid) + '/bindings/' + encodeURIComponent(svc);
+  const r = await fetch(url, {method:'DELETE'});
+  if (r.ok){ toast('已解除'); await paintBindsFor(uid); } else toast('解除失败');
 }
-
+async function openAppFor(uid, svc){
+  const bs = window.BIND_CACHE[uid] || [];
+  const row = bs.find(function(x){ return x.binding_key === svc; }) || {};
+  const fallback = (row.public_url || '') + (row.default_then || '/');
+  try{
+    const r = await fetch('/api/handoff/' + encodeURIComponent(svc), {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({then: row.default_then || ''})
+    });
+    const d = await r.json().catch(function(){ return {}; });
+    if (r.ok && d.url){ window.open(d.url, '_blank', 'noopener'); return; }
+    if (fallback) { window.open(fallback, '_blank', 'noopener'); toast('仅跳转：这次没能自动登录'); }
+    else toast('管理员还没配置这个服务的公网地址');
+  }catch(e){
+    if (fallback) window.open(fallback, '_blank', 'noopener');
+    else toast('打不开：服务端暂时联系不上');
+  }
+}
 function openPanel(id){
   OPEN = (OPEN===id?null:id);
   paint();
@@ -272,7 +346,7 @@ async function paintLinksFor(uid){
       + `<span style="font-size:12px;color:var(--tx)">${esc(L.name)}</span>`
       + `<span style="font-size:10.5px;color:var(--tx3);margin-left:6px">${esc(String(L.url||'').slice(0,28))}</span>`
       + `</span>`
-      + `<button class="del" style="color:#c4342f;border-color:#e8c4c2;padding:3px 9px;font-size:11px" onclick="delLinkFor('${esc(uid)}','${esc(L.id)}')">删</button>`
+      + `<button class="del" style="color:#c4342f;border-color:#e8c4c2;padding:3px 9px;font-size:11px" onclick="delLinkFor('${jsq(uid)}','${jsq(L.id)}')">删</button>`
       + `</div>`
     ).join('') : '<div style="color:var(--tx3);font-size:12px">还没有自己的链接</div>';
   }catch(e){ box.textContent = '取不到'; }
@@ -373,6 +447,7 @@ fetch('/api/me', { cache: 'no-store' })
   .then(function (r) { return r.ok ? r.json() : {}; })
   .then(function (d) {
     window.ME_ROLE = ((d || {}).user || {}).role || 'member';
+    window.ME_ID = ((d || {}).user || {}).id || '';
     // 2026-11-05：member 看到的是「个人设置」，不该显示「用户管理」
     if (window.ME_ROLE !== 'admin') {
       document.title = '个人设置 · 七小站';
