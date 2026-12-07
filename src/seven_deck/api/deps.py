@@ -180,7 +180,7 @@ from ..schemas.sso import BindResponse, BindStatusResponse, HandoffResponse
 from ..services import accounts, admin as admin_svc, agents as agents_svc
 from ..services import annotations as annotations_svc, audit as audit_svc
 from ..services import bindcheck as bindcheck_svc, book as book_svc
-from ..services import bookmarks as bookmarks_svc, deck as deck_svc
+from ..services import bookmarks as bookmarks_svc, catalog as catalog_svc, deck as deck_svc
 from ..services import family as family_svc, favorites as favorites_svc
 from ..services import handoff as handoff_svc, health as health_svc, http as http_svc
 from ..services import inprogress as inprogress_svc, login_limit as login_limit_svc
@@ -363,6 +363,10 @@ def music_emby_uid(user: dict) -> str:
     return music_svc.music_emby_uid(user)
 
 
+def music_effective_uid(user: dict) -> str:
+    return music_svc.music_effective_uid(user)
+
+
 async def annotation_user(request: Request, user: dict | None = None) -> tuple[str | None, str]:
     return await media_svc.annotation_user(request, user)
 
@@ -512,6 +516,7 @@ _calibre_who = media_svc.calibre_who
 _calibre_ok = media_svc.calibre_ok
 _bm_view = bookmark_view
 _music_emby_uid = music_emby_uid
+_music_effective_uid = music_effective_uid
 _go_page = go_page
 _helper_html = helper_html
 _cw_silent_login = sso_svc._cw_silent_login

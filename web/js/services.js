@@ -125,26 +125,41 @@ export async function paintHealth(services) {
   const el = document.getElementById("health");
   if (!el) return;
   let up = {};
+  let rows = [];
   try {
     const d = await api("/api/health/services", { silent: true });
     up = (d && d.up) || {};
-  } catch (e) { up = {}; }
-  const names = Object.keys(up);
-  if (!names.length) {
+    rows = (d && d.services) || [];
+  } catch (e) { up = {}; rows = []; }
+  // 兼容旧服务端：没有 services 数组时退回 up 布尔表。
+  if (!rows.length) {
+    rows = Object.keys(up).map((id) => ({
+      id, status: up[id] ? "up" : "down", checked_at: "", required: false,
+    }));
+  }
+  if (!rows.length) {
     el.innerHTML = '<span class="dot" style="background:var(--tx3)"></span>未探测';
     el.title = "探测接口没有返回结果";
     return;
   }
-  const alive = names.filter((n) => up[n]).length;
-  const tone = alive === names.length ? "ok" : (alive ? "warn" : "bad");
-  el.innerHTML = `<span class="dot" style="background:var(--${tone})"></span>${alive} / ${names.length} 在线`;
-  const down = names.filter((n) => !up[n]).join("、");
-  el.title = down ? ("离线：" + down) : `探过 ${names.length} 个服务，全部在线`;
+  const labels = { up: "在线", down: "离线", timeout: "超时", unconfigured: "未配置", unknown: "未探测" };
+  const alive = rows.filter((r) => r.status === "up").length;
+  const tone = alive === rows.length ? "ok" : (alive ? "warn" : "bad");
+  el.innerHTML = `<span class="dot" style="background:var(--${tone})"></span>${alive} / ${rows.length} 在线`;
+  const bad = rows.filter((r) => r.status !== "up")
+    .map((r) => `${r.name || r.id}（${labels[r.status] || r.status || "未知"}）`).join("、");
+  // 最近探测时间：取所有 checked_at 里的最大值，没有就明说没探过。
+  const stamps = rows.map((r) => r.checked_at).filter(Boolean).sort();
+  const stamp = stamps.length ? String(stamps[stamps.length - 1]).replace("T", " ").slice(0, 16) : "";
+  el.title = (bad ? ("未在线：" + bad) : `探过 ${rows.length} 个服务，全部在线`)
+    + (stamp ? ` · 最近探测 ${stamp}` : " · 还没有探测时间");
+  const statusOf = {};
+  rows.forEach((r) => { statusOf[r.id] = r.status; });
   (services || []).forEach((s) => {
     const key = s.key || s.id;
-    if (!key || !(key in up)) return;
+    if (!key || !(key in statusOf)) return;
     const dot = document.querySelector(`[data-svc="${key}"] .dot`);
-    if (dot) dot.style.background = up[key] ? "var(--ok)" : "var(--bad)";
+    if (dot) dot.style.background = statusOf[key] === "up" ? "var(--ok)" : "var(--bad)";
   });
 }
 
@@ -283,7 +298,10 @@ export async function paintFeed() {
   const todos = cur.todo || [];
   if (!dec.length && !cur.doing && !cur.blocked && !todos.length) { wrap.hidden = true; return; }
   wrap.hidden = false;
-  if (note) note.textContent = dec.length + " 条决策 · 来自 team/";
+  const stamp = d && d.updated_at
+    ? String(d.updated_at).replace("T", " ").replace("+00:00", " UTC").slice(0, 22)
+    : "";
+  if (note) note.textContent = dec.length + " 条决策 · 来自 team/" + (stamp ? (" · 更新于 " + stamp) : "");
   const row = (left, body, dim) =>
     '<div style="display:flex;gap:10px;padding:7px 11px;border-bottom:1px solid var(--line);font-size:12.5px;line-height:1.55">' +
     '<span style="flex:none;color:var(--tx3);font-size:11.5px;min-width:56px">' + esc(left) + '</span>' +

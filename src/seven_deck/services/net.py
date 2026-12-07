@@ -6,6 +6,9 @@ core/security.py 只保留纯协议中间件；依赖 settings / Host / 公网�
 
 from __future__ import annotations
 
+import ipaddress
+from urllib.parse import urlparse
+
 from fastapi import Request
 
 from .. import netutil
@@ -67,3 +70,30 @@ def is_deck_host(request: Request) -> bool:
     if host.endswith(".tinyseven.cc"):
         return False
     return netutil.is_lan_host(host)
+
+
+#: 100.64/10 是 Tailscale/CGNAT 共享地址，不是全局可路由公网地址。
+_INTERNAL_NETWORKS = (ipaddress.ip_network("100.64.0.0/10"),)
+
+
+def looks_internal(origin: str) -> bool:
+    """地址是否只对内网可达（账号中心与 handoff 共用，评审 P3-1）。
+
+    除 RFC1918/回环/链路本地/保留段外，也拒绝 100.64/10 CGNAT 与
+    IPv6 回环/私网；没有 host 的裸路径一律按不可公网访问处理。
+    """
+    host = (urlparse(origin).hostname or "").lower()
+    if not host:
+        return True
+    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if any(ip.version == net.version and ip in net for net in _INTERNAL_NETWORKS):
+        return True
+    return bool(
+        ip.is_private or ip.is_loopback or ip.is_link_local
+        or ip.is_unspecified or ip.is_reserved or ip.is_multicast
+    )

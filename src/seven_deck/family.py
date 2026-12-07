@@ -20,7 +20,6 @@ reader 侧也没有删除接口（只有建号/改密/改角色），所以 `dep
 from __future__ import annotations
 
 import logging
-import os
 import secrets
 import string
 from typing import Any, Awaitable, Callable
@@ -52,7 +51,7 @@ def login_name(name: str) -> str:
 
 
 def _reader_base() -> str:
-    return (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/")
+    return (settings.reader_url or "").rstrip("/")
 
 
 # ── Emby ────────────────────────────────────────────────────────────────
@@ -299,7 +298,7 @@ async def provision(
             "svc": "calibre",
             "label": "Calibre-Web",
             "why": "CW 没有官方 API，需要管理员在管理页点一次",
-            "url": "https://book.tinyseven.cc:7777/admin/user",
+            "url": (settings.calibre_public or "").rstrip("/") + "/admin/user",
             "username": username,
             "password": secrets_out.get("calibre") or _mk_pwd(),
         }],

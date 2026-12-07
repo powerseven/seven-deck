@@ -38,6 +38,19 @@ def _resolve(configured: str, *fallbacks: str) -> str | None:
     return None
 
 
+def _base(st: object) -> str:
+    """Calibre-Web 取数地址：CW_URL 优先，CALIBRE_URL 兜底（评审 P2-2）。
+
+    设置对象可以只有 `calibre_url`（测试/旧调用），所以按属性依次取，
+    不假设 `Settings` 的 property 一定存在。
+    """
+    for name in ("effective_calibre_url", "cw_url", "calibre_url"):
+        value = getattr(st, name, "")
+        if value:
+            return str(value).rstrip("/")
+    return ""
+
+
 def _csrf(html: str) -> str:
     m = _CSRF_RE.search(html) or _CSRF_RE_ALT.search(html)
     return m.group(1) if m else ""
@@ -62,9 +75,9 @@ async def authenticate(st: object, username: str, password: str) -> dict:
     "Wrong Username or Password"），不是重定向回登录页——所以 401 就是
     「账号或密码不对」，别当成网络问题。
     """
-    url = getattr(st, "calibre_url", "")
+    url = _base(st)
     if not url:
-        raise WriteError("未配置 CALIBRE_URL")
+        raise WriteError("未配置 CW_URL / CALIBRE_URL")
     try:
         async with make_client(st) as client:
             page = await client.get(f"{url}/login")
@@ -107,7 +120,7 @@ async def authenticate(st: object, username: str, password: str) -> dict:
 
 async def session_username(st: object, token: str) -> str:
     """带这条 CW 会话 GET /，从用户区抠出用户名（抠不到返回空串）。"""
-    url = getattr(st, "calibre_url", "")
+    url = _base(st)
     if not (url and token):
         return ""
     try:
@@ -131,7 +144,7 @@ async def session_username(st: object, token: str) -> str:
 
 async def check_session(st: object, token: str) -> bool:
     """这份会话 cookie 还认不认：带它 GET /，200 就是登录态（重定向到 /login 就是过期）。"""
-    url = getattr(st, "calibre_url", "")
+    url = _base(st)
     if not (url and token):
         return False
     async with make_client(st) as client:

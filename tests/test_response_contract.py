@@ -327,7 +327,7 @@ def test_health_services_probe_failure_is_declared(monkeypatch):
     async def boom():
         raise RuntimeError("probe down")
 
-    monkeypatch.setattr("seven_deck.services.health.probe", boom)
+    monkeypatch.setattr("seven_deck.services.health.probe_detail", boom)
     payload = _get(c, "GET", "/api/health/services", h)
     assert payload["ok"] is False
     assert payload["error"] == "probe down"

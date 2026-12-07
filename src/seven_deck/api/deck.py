@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 
 from .deps import *
 
@@ -25,7 +24,7 @@ async def api_reading(request: Request) -> JSONResponse:
     import httpx
 
     cookie = net_svc.strip_deck_cookies(request.headers.get("cookie", ""))
-    url = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/") + "/reader/api/home"
+    url = (settings.reader_url or "").rstrip("/") + "/reader/api/home"
     try:
         async with http_svc.make_client(settings, timeout=httpx.Timeout(1.5, connect=0.8),
                                follow_redirects=False) as client:
@@ -84,22 +83,39 @@ async def api_team_feed(request: Request) -> Response:
     import re as _re
     from pathlib import Path as _Path
 
-    base = _Path("/app/.data/team")          # 容器内挂载点（见 compose）
+    import os as _os
+
+    # 固定路径读取（容器内挂载点），测试可用 DECK_TEAM_DIR 指到临时目录。
+    base = _Path(_os.getenv("DECK_TEAM_DIR", "/app/.data/team"))
     dec_file = base / "decisions.md"
     cur_file = base / "current.md"
 
+    mtimes: list[float] = []
+
+    def _read(path):
+        """固定路径读取 + 兜底：文件缺失/不可读只返回空串，绝不 500。"""
+        try:
+            mtimes.append(float(path.stat().st_mtime))
+            return path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+
     decisions: list[dict] = []
-    if dec_file.exists():
-        txt = dec_file.read_text(encoding="utf-8", errors="replace")
+    dec_text = _read(dec_file) if dec_file.exists() else ""
+    if dec_text:
         # 每条以 "## YYYY-MM-DD 标题" 开头
-        for m in _re.finditer(r"(?m)^##\s+(\d{4}-\d{2}-\d{2})\s+(.+?)\s*$", txt):
-            decisions.append({"date": m.group(1), "title": m.group(2).strip(), "who": ""})
+        try:
+            for m in _re.finditer(r"(?m)^##\s+(\d{4}-\d{2}-\d{2})\s+(.+?)\s*$", dec_text):
+                decisions.append({"date": m.group(1), "title": m.group(2).strip(), "who": ""})
+        except Exception as exc:  # noqa: BLE001 - 解析失败按空态处理
+            log.warning("team-feed decisions parse failed: %s", type(exc).__name__)
+            decisions = []
     decisions.reverse()                       # 最新的在前
     decisions = decisions[:5]
 
     current: dict = {"doing": "", "todo": [], "blocked": ""}
-    if cur_file.exists():
-        txt = cur_file.read_text(encoding="utf-8", errors="replace")
+    txt = _read(cur_file) if cur_file.exists() else ""
+    if txt:
 
         def _section(name: str) -> str:
             m = _re.search(r"(?ms)^##\s*" + name + r"\s*$(.*?)(?=^##\s|\Z)", txt)
@@ -137,8 +153,15 @@ async def api_team_feed(request: Request) -> Response:
                     current["blocked"] = body
                     break
 
+    from datetime import datetime, timezone
+
+    updated_at = (
+        datetime.fromtimestamp(max(mtimes), tz=timezone.utc).isoformat(timespec="seconds")
+        if mtimes
+        else ""
+    )
     return JSONResponse(
-        {"ok": True, "decisions": decisions, "current": current},
+        {"ok": True, "decisions": decisions, "current": current, "updated_at": updated_at},
         headers={"Cache-Control": "no-store"})
 
 @router.post("/api/summary", response_model=SummaryResponse)

@@ -30,18 +30,19 @@ async def deck_go(request: Request, ticket: str = Query("")) -> HTMLResponse:
         return _go_page("这个 deck 账号已经不存在了。")
     try:
         cred = await vault_svc.ensure_token(svc, user["id"])
+        vault_svc.touch_used(user["id"], svc)
     except vault_svc.VaultError as exc:
         spec = sso_apps_svc.get(svc)
         label = spec.label if spec else svc
-        target = (spec.public_url + spec.default_then) if spec else "/"
+        target = (sso_svc.public_url(spec) + spec.default_then) if spec else "/"
         return _go_page(
             f"还没绑定 {label}（或绑定的密码已失效）。<br>"
-            f"2 秒后跳到它的登录页，登录成功后到 deck 右上角「应用绑定」补绑即可。",
+            f"2 秒后跳到它的登录页，登录成功后到 deck 右上角「账号中心」补绑即可。",
             redirect=target)
     except Exception as exc:  # noqa: BLE001 - 应用侧网络故障别报 500
         log.warning("deck-go ensure_token failed: %s", type(exc).__name__)
         spec = sso_apps_svc.get(svc)
-        target = (spec.public_url + spec.default_then) if spec else "/"
+        target = (sso_svc.public_url(spec) + spec.default_then) if spec else "/"
         return _go_page(
             f"自动登录失败（应用那边暂时联系不上）：{type(exc).__name__}。<br>"
             f"2 秒后直接跳过去，你可以手动登录。", redirect=target)
@@ -52,19 +53,43 @@ async def deck_go(request: Request, ticket: str = Query("")) -> HTMLResponse:
 
 @router.post("/api/handoff/{svc}", response_model=HandoffResponse)
 async def api_handoff(svc: str, request: Request) -> JSONResponse:
+    """签发一次性跳转票据。
+
+    2026-12（decisions/0091）：接受 `reader`/`krea` 别名并解析到 `calibre`；
+    `capability=unsupported` 的服务直接 400；别名未指定落点时用展示层默认值
+    （reader → `/reader/`，不是 calibre 的 `/`）。票据仍只绑底层服务。
+    """
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    if not vault_svc.has(user["id"], svc):
+    try:
+        binding_key = catalog_svc.resolve(svc)
+    except ValueError as exc:
+        return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
+    spec = sso_apps_svc.get(binding_key)
+    if spec is not None and getattr(spec, "capability", "full") == "unsupported":
         return JSONResponse(
-            {"error": "not_bound", "hint": "先在「应用绑定」里绑定这个应用的账号"},
+            {"error": "unsupported", "hint": "这个应用不支持免登录跳转"},
+            status_code=400,
+        )
+    if not vault_svc.has(user["id"], binding_key):
+        return JSONResponse(
+            {"error": "not_bound", "hint": "先在「账号中心」里绑定这个应用的账号"},
             status_code=400,
         )
     body = await read_model(request, HandoffRequest)
     then = body.then
+    if not then and binding_key != (svc or "").strip().lower():
+        then = catalog_svc.default_then(svc)
     try:
-        base, host = _handoff_url_base(svc, request)
-        ticket = handoff_svc.issue(svc, user["id"], then, host=host)
+        base, host = _handoff_url_base(binding_key, request)
+        if not base:
+            # 没有公网地址时票据无处落地（host 绑定会失败），明确让管理员先配置。
+            return JSONResponse(
+                {"error": "not_configured", "hint": "这个服务还没有配置公网地址"},
+                status_code=400,
+            )
+        ticket = handoff_svc.issue(binding_key, user["id"], then, host=host)
     except ValueError as exc:
         return JSONResponse({"error": "bad_request", "hint": str(exc)}, status_code=400)
     return JSONResponse({"ok": True, "url": f"{base}/deck-go?ticket={ticket}"})
@@ -233,5 +258,11 @@ async def api_sso_apps(request: Request) -> JSONResponse:
             "kind": a.kind,
             "prefix": a.then_prefix,
             "default_then": a.default_then,
+            "capability": getattr(a, "capability", "full") or "full",
+            # 这里按应用自身地址判断，不能借用 reader 别名（calibre 同时是
+            # 看书行的底层凭据，两者的配置依赖不同）。
+            "configured": bool(
+                sso_svc.public_url(a) or sso_svc.internal_url(a)
+            ),
         })
     return JSONResponse({"ok": True, "apps": apps})

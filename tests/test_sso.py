@@ -218,6 +218,14 @@ def test_ensure_token_reauths_on_stale():
         abs_mod.check_token, abs_mod.authenticate = o_check, o_auth
     assert cred["token"] == "new"
     assert vault.get_credential(uid, "abs")["token"] == "new"
+    # 自动重登/身份回填必须留下审计（P2-4/U13），且不含密码。
+    from seven_deck.services import audit as audit_svc
+
+    repairs = [x for x in audit_svc.tail(50) if x["tool"] == "binding.repair"]
+    assert any(x["params"].get("action") == "identity_backfilled" for x in repairs)
+    assert any(x["params"].get("action") == "ensure_token_relogin" for x in repairs)
+    dump = str(repairs)
+    assert "new" not in dump and "password" not in dump.lower()
 
 
 def test_ensure_token_no_password_and_dead_token_raises():
@@ -340,6 +348,9 @@ def test_bind_calibre_and_handoff(bound_client, monkeypatch):
 
 
 def test_handoff_ticket_flow(bound_client, monkeypatch):
+    from seven_deck.config import settings
+
+    monkeypatch.setattr(settings, "abs_public_raw", "https://audiobook.example", raising=False)
     c = bound_client
     uid = users.find_user("kiwi")["id"]
     vault.set_credential(uid, "abs", "kiwi", "pw", "atok", "a222")
@@ -359,8 +370,9 @@ def test_handoff_ticket_flow(bound_client, monkeypatch):
     url = r.json()["url"]
     # 2026-11-03 起 ABS 是独立域（audiobook.tinyseven.cc）；票据的基址读表，不写死 testserver
     from seven_deck import sso
+    from seven_deck.services import sso as sso_svc
 
-    assert url.startswith(sso.get("abs").public_url + "/deck-go?ticket=")
+    assert url.startswith(sso_svc.public_url(sso.get("abs")) + "/deck-go?ticket=")
 
     page = c.get(url)
     assert page.status_code == 200
@@ -373,6 +385,21 @@ def test_handoff_ticket_flow(bound_client, monkeypatch):
     # 幂等（REUSE_WINDOW=60）：预取/重试拿到的同一张票要能继续走完
     again = c.get(url)
     assert again.status_code == 200 and "跳转失败" not in again.text
+
+
+def test_handoff_refuses_explicit_internal_public_url(bound_client, monkeypatch):
+    """公网地址被误填成内网时 handoff 要明确 400，不能把内网 URL 下发（P3-1）。"""
+    from seven_deck.config import settings
+
+    c = bound_client
+    uid = users.find_user("kiwi")["id"]
+    vault.set_credential(uid, "qbittorrent", "kiwi", "pw", "qtok")
+    monkeypatch.setattr(settings, "qb_public_raw", "http://192.168.1.9:8085", raising=False)
+
+    r = c.post("/api/handoff/qbittorrent", json={})
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] == "not_configured"
+    assert "192.168" not in r.text
 
 
 def test_handoff_emby_helper_writes_credentials_blob(bound_client, monkeypatch):
@@ -421,7 +448,7 @@ def test_deck_go_unbound_member_explains(bound_client, monkeypatch):
     vault.clear(uid, "abs")
     t = handoff.issue("abs", uid, "", host="testserver")
     page = c.get("/deck-go?ticket=" + t)
-    assert "应用绑定" in page.text  # 引导去绑定，而不是崩溃页
+    assert "账号中心" in page.text  # 引导去绑定，而不是崩溃页
 
 
 # ── ABS 原生代理 ────────────────────────────────────────────────────────

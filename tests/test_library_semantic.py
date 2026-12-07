@@ -247,7 +247,7 @@ def test_search_semantic_maps_hits_and_links(monkeypatch):
     assert not note, note
     assert len(hits) == 1
     assert hits[0].source == "abs" and hits[0].kind == "audio"
-    assert hits[0].deep_link == "https://abs.test/audiobookshelf/item/88"
+    assert hits[0].deep_link == "https://abs.test/ting/#/item/88"
 
 
 def test_search_all_semantic_hit_skips_rule(monkeypatch):
