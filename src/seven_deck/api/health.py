@@ -130,7 +130,7 @@ async def service_health(request: Request) -> Response:
             status = str(item.get("status") or ("up" if item.get("up") else "down"))
             checked_at = _iso(item.get("checked_at") or 0)
         else:
-            # 已配置但不在本轮探测目标里：绝不冒充在线（0088/0090）。
+            # 已配置但不在本轮探测目标里：绝不冒充在线（0091/0093）。
             status, checked_at = "unknown", ""
         rows.append({
             "id": spec.key,

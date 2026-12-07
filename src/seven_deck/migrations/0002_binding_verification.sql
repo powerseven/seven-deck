@@ -1,4 +1,4 @@
--- 0002_binding_verification.sql — 统一账号映射的验证状态与来源（decisions/0088）
+-- 0002_binding_verification.sql — 统一账号映射的验证状态与来源（decisions/0091）
 --
 -- 只加列、不删列、不改旧列语义；0001 的旧行默认可读。
 -- `remote_id` 与 `token_user_id` 仍是两个物理列（读进度 / 换票各用一份），

@@ -612,7 +612,7 @@ async def _reply_search_cards(query: str) -> tuple[str, list[dict[str, str]]]:
                 "subtitle": h["subtitle"] or "",
                 "deep_link": h["deep_link"],
                 "image_url": h.get("image_url") or "",
-                # A1：标题、类型、来源、链接都要能从卡上读出来（decisions/0088）。
+                # A1：标题、类型、来源、链接都要能从卡上读出来（decisions/0091）。
                 "kind": str(h.get("kind") or ""),
                 "source": str(h.get("source") or ""),
                 "source_label": _source_label(str(h.get("source") or "")),

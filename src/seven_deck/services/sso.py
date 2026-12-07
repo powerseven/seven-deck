@@ -19,7 +19,7 @@ from .accounts import issue_session_cookies
 
 log = logging.getLogger(__name__)
 
-#: 必需服务 → Settings 字段（decisions/0090）。账号中心与 handoff 都从这里取，
+#: 必需服务 → Settings 字段（decisions/0093）。账号中心与 handoff 都从这里取，
 #: 不再在代码里写死内网 IP/公网域名。
 _PUBLIC_RAW = {
     "emby": "emby_public_raw",

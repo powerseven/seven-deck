@@ -1,4 +1,4 @@
-"""绑定有效性检测（decisions/0088）。
+"""绑定有效性检测（decisions/0091）。
 
 旧实现写死内网 IP 与端口、在 async 路由里串行跑同步 `urllib`，
 最多 14 项 × 6s。现在改为：
@@ -135,7 +135,7 @@ def _audit_repair(uid: str, key: str, action: str, *, ok: bool = True) -> None:
 
 
 def _record(uid: str, key: str, state: str) -> None:
-    """写回验证状态；写失败只记日志，不影响本次返回（0088）。"""
+    """写回验证状态；写失败只记日志，不影响本次返回（0091）。"""
     try:
         user_repo.set_binding_verification(uid, key, state=state, verified_at=vault.now_iso())
     except Exception as exc:  # noqa: BLE001

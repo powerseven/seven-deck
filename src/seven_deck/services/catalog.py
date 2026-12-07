@@ -1,4 +1,4 @@
-"""统一账号的能力目录与状态机（decisions/0088/0089/0090）。
+"""统一账号的能力目录与状态机（decisions/0091/0092/0093）。
 
 这里是「账号中心要显示哪些行、每行绑到哪个底层服务、打开落到哪、能力是什么」
 的唯一来源。纯数据 + 解析，不访问网络、不写库。
@@ -95,7 +95,7 @@ def spec_for_binding(binding_key: str) -> ServiceSpec | None:
 def default_then(svc: str) -> str:
     """别名服务用展示层的默认落点，避免 reader/krea 落到 calibre 的根路径。
 
-    `krea` 是 `reader` 的另一个展示别名（decisions/0089），必须在查 SSO 表
+    `krea` 是 `reader` 的另一个展示别名（decisions/0092），必须在查 SSO 表
     之前先映射到底层 `calibre`，再找回 `reader` 展示行；否则 `/api/handoff/krea`
     会落到 `/`（评审 P2-1）。
     """

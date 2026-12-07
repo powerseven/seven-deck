@@ -13,7 +13,7 @@ class MusicGateMiddleware:
     """`/api/music/*` 必须能定位到一个 Emby 视角。
 
     本人绑定优先；没绑但 Emby 已配好且有家庭默认 uid 时放行到家庭库
-    （decisions/0088）。两样都没有返回 403，页面据此显示绑定表单，
+    （decisions/0091）。两样都没有返回 403，页面据此显示绑定表单，
     不能出现「gate 隐藏 + 接口 403 + 空库」（评审 P1-1）。
     """
 

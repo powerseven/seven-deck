@@ -87,7 +87,7 @@ async def bind_user(
 ) -> None:
     """把某个用户的某应用账号绑进 vault：先真登一次拿 token，再落库。
 
-    `svc` 先解析成底层绑定 key（`reader`/`krea` → `calibre`，decisions/0088）；
+    `svc` 先解析成底层绑定 key（`reader`/`krea` → `calibre`，decisions/0091）；
     失败不落库、不覆盖旧凭据。成功后写 `remote_id = token_user_id`（仅
     Emby/ABS 这类读进度也走同一身份的服务），并把验证时间记下来。
     """

@@ -111,7 +111,7 @@ async def api_me_bindings(request: Request) -> JSONResponse:
 async def api_me_bindings_check(request: Request, svc: str = Query("")) -> JSONResponse:
     """用已存凭据**真实登录**一次，标出失效项（2026-11-05）。
 
-    2026-12（decisions/0088）：可选 `?svc=` 只验一项；不传则对全部绑定项
+    2026-12（decisions/0091）：可选 `?svc=` 只验一项；不传则对全部绑定项
     并发验证。别名 `reader`/`krea` 解析到 `calibre`，响应仍用展示 key。
     """
     u = _current_user(request)

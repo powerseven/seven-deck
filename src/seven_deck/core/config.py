@@ -90,7 +90,7 @@ class Settings:
         self.mp_user = os.getenv("MP_USER", "")
         self.mp_pass = os.getenv("MP_PASSWORD", "")
 
-        # 看书 / Krea（decisions/0089）：仓库里只有 reader/七小书，Krea 暂按
+        # 看书 / Krea（decisions/0092）：仓库里只有 reader/七小书，Krea 暂按
         # 同一个系统的别名处理。KREA_* 优先，READER_* 兜底；两套地址不会同时生效。
         self.reader_url = _url("KREA_URL") or _url("READER_URL")
         self.reader_public_raw = _url("KREA_PUBLIC_URL") or _url("READER_PUBLIC_URL")

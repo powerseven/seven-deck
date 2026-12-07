@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""映射状态机与真实验证（decisions/0088）：ok/auth_failed/unreachable/mismatch。"""
+"""映射状态机与真实验证（decisions/0091）：ok/auth_failed/unreachable/mismatch。"""
 
 from __future__ import annotations
 

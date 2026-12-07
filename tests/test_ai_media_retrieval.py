@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""AI 媒体问答（decisions/0088）：资源卡标题/类型/来源/链接，ABS 深链不串库。"""
+"""AI 媒体问答（decisions/0091）：资源卡标题/类型/来源/链接，ABS 深链不串库。"""
 
 from __future__ import annotations
 

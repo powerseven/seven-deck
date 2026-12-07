@@ -264,7 +264,7 @@ class SearchHitModel(ResponseModel):
 
 
 class AskCardModel(ResponseModel):
-    """AI 资源卡：只带展示字段，不含上游 token/内网地址（decisions/0088）。"""
+    """AI 资源卡：只带展示字段，不含上游 token/内网地址（decisions/0091）。"""
 
     title: str = ""
     subtitle: str = ""

@@ -55,7 +55,7 @@ async def deck_go(request: Request, ticket: str = Query("")) -> HTMLResponse:
 async def api_handoff(svc: str, request: Request) -> JSONResponse:
     """签发一次性跳转票据。
 
-    2026-12（decisions/0088）：接受 `reader`/`krea` 别名并解析到 `calibre`；
+    2026-12（decisions/0091）：接受 `reader`/`krea` 别名并解析到 `calibre`；
     `capability=unsupported` 的服务直接 400；别名未指定落点时用展示层默认值
     （reader → `/reader/`，不是 calibre 的 `/`）。票据仍只绑底层服务。
     """

@@ -446,7 +446,7 @@ def set_credential(
 
 
 def set_binding_identity(uid: str, svc: str, remote_id: str) -> bool:
-    """把读进度用的 remote_id 写成与换票身份一致的值（decisions/0088）。"""
+    """把读进度用的 remote_id 写成与换票身份一致的值（decisions/0091）。"""
     with db.write_tx() as con:
         cur = con.execute(
             "UPDATE bindings SET remote_id=? WHERE user_id=? AND service=?",
@@ -483,7 +483,7 @@ def touch_binding_used(uid: str, svc: str, *, used_at: str = "") -> bool:
 
 
 def count_shared_identity(svc: str, identity: str) -> int:
-    """有多少个 deck 成员指向同一个上游身份（decisions/0088 的 shared 标记）。
+    """有多少个 deck 成员指向同一个上游身份（decisions/0091 的 shared 标记）。
 
     identity 为空一律 0：空值不能互相匹配，否则所有未绑定行都会被算成共享。
     """

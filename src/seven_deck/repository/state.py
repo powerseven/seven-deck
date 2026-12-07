@@ -314,7 +314,7 @@ def probe_get_all() -> dict[str, tuple[bool, float]]:
 
 
 def probe_get_status() -> dict[str, dict[str, Any]]:
-    """带 up/down/timeout/unconfigured 的完整缓存（0088/0090）。"""
+    """带 up/down/timeout/unconfigured 的完整缓存（0091/0093）。"""
     with db.read_conn() as con:
         out: dict[str, dict[str, Any]] = {}
         for r in con.execute("SELECT key, up, status, checked_at FROM probe_cache"):

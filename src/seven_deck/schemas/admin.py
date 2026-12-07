@@ -43,7 +43,7 @@ class AccountResponse(ResponseModel):
 
 
 class BindingModel(ResponseModel):
-    """账号中心的一行映射（decisions/0088）。
+    """账号中心的一行映射（decisions/0091）。
 
     `internal_url` 已移除：旧实现把内网地址下发到浏览器（安全修复）。
     需要跳转时页面用 `public_url` + `default_then`，没有公网地址就禁用。

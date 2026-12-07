@@ -20,7 +20,7 @@ SEARCHABLE: dict[str, type] = {
 KIND_OF = {"emby": "video", "abs": "audio", "calibre": "book"}
 
 #: 媒体知识层（Orca item 10）的可替换缝：接口就绪后只替换这个函数，
-#: 不双写索引。默认返回 None = 继续走现有适配器（decisions/0088）。
+#: 不双写索引。默认返回 None = 继续走现有适配器（decisions/0091）。
 async def knowledge_search(query: str, limit: int = 10):
     return None
 

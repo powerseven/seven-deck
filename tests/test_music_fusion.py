@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""音乐模块融合（decisions/0088）：按登录人取 Emby 视角、家庭默认库标注。"""
+"""音乐模块融合（decisions/0091）：按登录人取 Emby 视角、家庭默认库标注。"""
 
 from __future__ import annotations
 

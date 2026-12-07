@@ -428,7 +428,7 @@ def _audit_repair(uid: str, svc: str, action: str, *, ok: bool = True) -> None:
 
 
 def _reconcile_identity(uid: str, svc: str, token_user_id: str) -> None:
-    """静默重登后对齐 remote_id/token_user_id（decisions/0088）。
+    """静默重登后对齐 remote_id/token_user_id（decisions/0091）。
 
     - remote_id 为空 → 回填成换票身份（不猜历史，只补空值）；
     - 两者不一致 → 保持原值并标 mismatch，账号中心提示重绑，不静默覆盖；

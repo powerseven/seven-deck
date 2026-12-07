@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""看书（Krea/reader）入口与「正在进行」书泳道（decisions/0089）。
+"""看书（Krea/reader）入口与「正在进行」书泳道（decisions/0092）。
 
 不连真实 reader：深链按配置拼，取数用假 AsyncClient。
 """

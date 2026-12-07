@@ -96,7 +96,7 @@ async def recent(uid: str, limit: int) -> tuple[list[dict], str]:
 async def library(user: dict, filter_name: str) -> dict:
     """音乐页聚合：本人 Emby token 读最近播放 / 专辑。
 
-    2026-12（decisions/0088）：uid 统一走 `music_emby_uid()`（remote_id →
+    2026-12（decisions/0091）：uid 统一走 `music_emby_uid()`（remote_id →
     token_user_id），与其它音乐接口同源；未绑定回退家庭默认库时显式标注
     `default_used`，页面不再把别人的库冒充成自己的。
     """

@@ -76,7 +76,7 @@ def search_hit(hit: dict, kind: str, base: str) -> SearchHit | None:
         subtitle = "播客"
 
     year = meta.get("publishedYear")
-    # 2026-12（decisions/0088）：听书主入口是 ting / pod，不再把搜索结果
+    # 2026-12（decisions/0091）：听书主入口是 ting / pod，不再把搜索结果
     # 一律甩进 ABS 后台。未配置门户地址时退回 ABS 域名，至少不产生死链。
     portal = (settings.pod_public if kind == "podcast" else settings.ting_public) or ""
     route = "show" if kind == "podcast" else "item"

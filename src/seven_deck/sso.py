@@ -62,7 +62,7 @@ class AppSpec:
     allow_root: bool = True
     #: 播种用的 .env 键（账号、口令）
     seed_env: tuple[str, str] = field(default_factory=tuple)
-    #: 账号中心声明的能力：full / handoff_only / unsupported（decisions/0088）。
+    #: 账号中心声明的能力：full / handoff_only / unsupported（decisions/0091）。
     #: 这是「声明」，不是运行时探测结果；页面文案必须与它一致。
     capability: str = "full"
 
@@ -221,7 +221,7 @@ APPS: tuple[AppSpec, ...] = (
         kind="localstorage", then_prefix="/web", default_then="/web/index.html",
         allow_then=("/web/",),
         inject=_emby_inject(), auth="emby:authenticate", check="emby:check_token",
-        # 0079 已放弃 Emby Web 免登：这里只保证跳转，不承诺免登录（0088）。
+        # 0079 已放弃 Emby Web 免登：这里只保证跳转，不承诺免登录（0091）。
         capability="handoff_only",
     ),
     AppSpec(

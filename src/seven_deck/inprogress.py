@@ -72,7 +72,7 @@ def _key(src: str, ref: str, ep: str) -> tuple[str, str, str]:
 
 
 def _portal_link(lens: str, item_id: str) -> str:
-    """听课/播客深链：按 Settings 的显式公网地址拼，不写死域名（decisions/0090）。
+    """听课/播客深链：按 Settings 的显式公网地址拼，不写死域名（decisions/0093）。
 
     优先 `TING/POD_PUBLIC_URL`（或从 ABS_PUBLIC_URL 派生值）；都没配时退回
     ABS 自身的公网地址 + `/ting|/pod`（0005 的局域网回退口径），保证链接不丢。
