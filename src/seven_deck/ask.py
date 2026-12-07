@@ -206,6 +206,83 @@ def search_keywords(text: str) -> list[str]:
     return out
 
 
+# ── 自然语言搜索的媒体类型 ──────────────────────────────────────────────
+# 「二战的电影」里的「电影」是类型限定：关键词「二战」要留着，类型也不能丢，
+# 否则语义检索会把二战相关的播客/有声书也当成命中（decisions/0097）。
+
+#: 类型词 → 内部类型。长的复合词必须排在短的前面（有声书 先于 书，电视剧 先于 剧）。
+_SEARCH_TYPE_WORDS: tuple[tuple[str, str], ...] = (
+    ("有声读物", "audio"),
+    ("有声书", "audio"),
+    ("播客", "audio"),
+    ("音频", "audio"),
+    ("电视剧", "video"),
+    ("纪录片", "video"),
+    ("电影", "video"),
+    ("影片", "video"),
+    ("片子", "video"),
+    ("剧集", "video"),
+    ("音乐剧", "music"),
+    ("剧", "video"),
+    ("电子书", "book"),
+    ("小说", "book"),
+    ("书", "book"),
+    ("音乐", "music"),
+    ("歌曲", "music"),
+    ("专辑", "music"),
+    ("歌", "music"),
+)
+_SEARCH_TYPE_RE = re.compile(
+    "|".join(re.escape(word) for word, _ in sorted(_SEARCH_TYPE_WORDS, key=lambda x: -len(x[0])))
+)
+_SEARCH_TYPE_OF = dict(_SEARCH_TYPE_WORDS)
+
+#: 每种类型能落到哪个库、允许哪种 SearchHit.kind（music 在 Emby 里是 Audio → audio）。
+_SEARCH_TYPE_SPEC: dict[str, dict[str, Any]] = {
+    "video": {"source": "emby", "kinds": ("video",), "label": "电影/剧集"},
+    "book": {"source": "calibre", "kinds": ("book",), "label": "电子书"},
+    "audio": {"source": "abs", "kinds": ("audio",), "label": "有声书/播客"},
+    "music": {"source": "emby", "kinds": ("audio", "music"), "label": "音乐"},
+}
+
+
+def search_media_type(text: str) -> str | None:
+    """从原句里认出要搜的媒体类型；没有类型词返回 None（维持跨库搜索）。
+
+    同一句出现多个类型词时取**最后**一个：中文的中心词通常在后面
+    （「小说改编的电影」是电影，「电影里的音乐」是音乐）。复合词按最长匹配。
+    「听」只在没有任何类型名词时算音频提示；「好听」「听说」不算。
+    """
+    t = text or ""
+    found: str | None = None
+    for m in _SEARCH_TYPE_RE.finditer(t):
+        word = m.group(0)
+        start, end = m.span()
+        # 单字「歌」在「诗歌」「歌手」「歌唱」里不是音乐类型
+        if word == "歌" and (
+            (start > 0 and t[start - 1] == "诗")
+            or (end < len(t) and t[end] in "手唱词")
+        ):
+            continue
+        found = _SEARCH_TYPE_OF[word]
+    if found:
+        return found
+    if re.search(r"(?<!好)听(?!说|到|见|起来)", t):
+        return "audio"
+    return None
+
+
+def _hit_type_label(hit: dict[str, Any]) -> str:
+    """搜索结果在回复里的类型标签：和用户问的类型对得上（0097）。"""
+    kind = str(hit.get("kind") or "")
+    source = str(hit.get("source") or "")
+    if kind == "audio":
+        if source == "emby":
+            return "音乐"
+        return "播客" if hit.get("media_type") == "podcast" else "有声书"
+    return {"video": "影音", "book": "电子书", "music": "音乐"}.get(kind, kind)
+
+
 def _reply_open(target: str) -> dict[str, Any]:
     """「打开 X」（decisions/0047 勘误）：收藏里认得出就给启动页链接。
 
@@ -514,7 +591,12 @@ def parse_intent(text: str) -> dict[str, Any]:
         query = re.sub(r"(这本书|那本书|本书|这本|那本|这部电影|那部电影|这部|那部|的)$", "", query)
         query = query.strip("「」\"' 　")
         # 显式搜法仍先按用户原词搜；keywords 只在零命中后兜底（decisions/0096）
-        return {"kind": "search", "query": query, "keywords": search_keywords(query)}
+        return {
+            "kind": "search",
+            "query": query,
+            "keywords": search_keywords(query),
+            "media_type": search_media_type(t),
+        }
 
     # 统计类（多少/几部/一共）不是搜索：交给带工具的 LLM 去数（decisions/0037）
     if COUNT_HINTS.search(t):
@@ -527,11 +609,13 @@ def parse_intent(text: str) -> dict[str, Any]:
     ):
         # soft：自然问法。query 保留整句（语义搜索可能直接命中），
         # keywords 是剥掉外壳后的短词，整句零命中时再试（decisions/0096）。
+        # media_type 是「电影/书/播客…」这类限定，检索层据此过滤（decisions/0097）。
         return {
             "kind": "search",
             "query": t.strip("？?。！ 　"),
             "soft": True,
             "keywords": search_keywords(t),
+            "media_type": search_media_type(t),
         }
 
     return {"kind": "unknown", "text": t}
@@ -660,7 +744,7 @@ def _source_label(source: str) -> str:
 
 
 async def _reply_search_cards(
-    query: str, keywords: list[str] | None = None
+    query: str, keywords: list[str] | None = None, media_type: str | None = None
 ) -> tuple[str, list[dict[str, str]]]:
     """搜索回复：文字行照旧，另外给前端一份封面卡（0021）。
 
@@ -669,33 +753,74 @@ async def _reply_search_cards(
 
     自然问法（decisions/0096）：整句先搜一次；零命中再依次试剥出来的关键词，
     命中就返回。整句已经命中时不重复搜，省掉明显的浪费。
+
+    类型限定（decisions/0097）：「二战的电影」不能拿二战播客凑数。有类型词时
+    只搜对应的库（`source`），返回结果（含语义命中）再按 `kind` 过滤一遍；
+    过滤后为空就如实说没搜到该类型，不拿别的类型充数。
     """
+    spec = _SEARCH_TYPE_SPEC.get(str(media_type or ""))
+    source = str(spec["source"]) if spec else None
+    allowed: set[str] | None = set(spec["kinds"]) if spec else None
+    type_label = str(spec["label"]) if spec else ""
+
+    def _split(hits: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """按类型拆成 (要的, 其它)。source 也一起核对：WeKnora 命中同样要过这一关。"""
+        kept: list[dict[str, Any]] = []
+        rest: list[dict[str, Any]] = []
+        for h in hits:
+            if source and h.get("source") != source:
+                rest.append(h)
+            elif allowed is not None and h.get("kind") not in allowed:
+                rest.append(h)
+            else:
+                kept.append(h)
+        return kept, rest
+
+    async def _search(q: str) -> dict[str, Any]:
+        # 没有类型词时保持原调用形状（旧的 search_all 替身只认 query/limit）。
+        if source:
+            return await search_all(q, limit=8, source=source)
+        return await search_all(q, limit=8)
+
     tried: list[str] = [(query or "").strip()]
-    result = await search_all(query, limit=8)
-    if not result["hits"]:
+    result = await _search(query)
+    hits, other_hits = _split(result["hits"])
+    if not hits:
         for kw in keywords or []:
             kw = (kw or "").strip()
             if not kw or any(kw.lower() == t.lower() for t in tried):
                 continue
             tried.append(kw)
-            result = await search_all(kw, limit=8)
-            if result["hits"]:
+            result = await _search(kw)
+            hits, others = _split(result["hits"])
+            if hits:
                 break
-    if not result["hits"]:
+            if others:
+                other_hits = others
+    if not hits:
         errs = "；".join(e["error"] for e in (result.get("errors") or []) if e.get("error"))
         extra = [t for t in tried[1:] if t]
         tried_note = ("我也试过：" + "、".join(f"「{t}」" for t in extra) + "。") if extra else ""
         example = extra[0] if extra else "更短的关键词"
+        typed_note = f"的{type_label}" if type_label else ""
+        # 有同名的其它类型时只提一句，不输出错误的资源卡。
+        other_note = ""
+        if other_hits:
+            names = "、".join(
+                f"《{h['title']}》（{_hit_type_label(h)}）" for h in other_hits[:3]
+            )
+            other_note = f"库里倒是有别的类型：{names}；不是你要的{type_label}，就不列卡片了。"
         return (
-            f"没搜到「{query}」。{tried_note}"
+            f"没搜到「{query}」{typed_note}。{tried_note}"
             f"换个关键词试试，或直接说「搜 {example}」。"
+            + other_note
             + (f"（{errs}）" if errs else ""),
             [],
         )
     lines = []
     cards: list[dict[str, str]] = []
-    for h in result["hits"]:
-        kind = {"video": "影音", "audio": "有声书", "book": "电子书"}.get(h["kind"], h["kind"])
+    for h in hits:
+        kind = _hit_type_label(h)
         lines.append(f"· {h['title']}（{kind}｜{h['subtitle']}）\n  {h['deep_link']}")
         cards.append(
             {
@@ -917,7 +1042,9 @@ async def ask_rules(
     if kind == "writes":
         return {"ok": True, "reply": await _reply_writes(), "pending": None}
     if kind == "search":
-        reply, cards = await _reply_search_cards(intent["query"], intent.get("keywords"))
+        reply, cards = await _reply_search_cards(
+            intent["query"], intent.get("keywords"), intent.get("media_type")
+        )
         # 「赛博朋克风格的科幻电影」这类自然问法，索引里没有 Gerne char 就地没救了，
         # 让 AI 用它自己的知识补一手——仅 soft 且整句+关键词都空时，代价只有 miss 那几秒
         if intent.get("soft") and llm_enabled() and reply.startswith("没搜到"):
