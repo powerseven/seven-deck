@@ -47,6 +47,19 @@ from ..schemas.admin import (
     UserListResponse,
     UserResponse,
 )
+from ..schemas.bookshelf import (
+    BookshelfAdd,
+    BookshelfItemModel,
+    BookshelfItemResponse,
+    BookshelfListResponse,
+    CandidateListResponse,
+    CandidateModel,
+    ReadingRecordItemModel,
+    ReadingRecordListResponse,
+    ReadingRecordResponse,
+    ReadingRecordUpsert,
+    RecordStateModel,
+)
 from ..schemas.auth import (
     AdminPasswordReset,
     ExtUpdate,
@@ -180,6 +193,7 @@ from ..schemas.sso import BindResponse, BindStatusResponse, HandoffResponse
 from ..services import accounts, admin as admin_svc, agents as agents_svc
 from ..services import annotations as annotations_svc, audit as audit_svc
 from ..services import bindcheck as bindcheck_svc, book as book_svc
+from ..services import bookshelf as bookshelf_svc
 from ..services import bookmarks as bookmarks_svc, catalog as catalog_svc, deck as deck_svc
 from ..services import family as family_svc, favorites as favorites_svc
 from ..services import handoff as handoff_svc, health as health_svc, http as http_svc

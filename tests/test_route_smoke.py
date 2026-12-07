@@ -1,6 +1,6 @@
 """三套身份 × 全部路由的冒烟安全网（decisions/0087）。
 
-manifest 来自基线 ec7a337：每条 method+path 冻结 anon/member/admin 的
+manifest 来自基线（生成时固定）：每条 method+path 冻结 anon/member/admin 的
 状态码与 200 JSON 顶层关键字段。行为漂移必须在这里失败，而不是只保证
 「没有 500」。
 """
@@ -56,7 +56,7 @@ def _offline(monkeypatch):
     monkeypatch.setattr(settings, "dl_ttl_days", 0)
 
 
-def test_route_matrix_matches_baseline(identities, monkeypatch):
+def test_route_matrix_matches_baseline(identities, calibre_metadata, monkeypatch):
     _offline(monkeypatch)
     app = create_app(mcp_token="")
     failures: list[str] = []

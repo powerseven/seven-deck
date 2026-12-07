@@ -68,6 +68,7 @@ class BindingModel(ResponseModel):
     default_then: str = ""
     public_url: str = ""
     related: list[dict[str, str]] = Field(default_factory=list)
+    hints: list[str] = Field(default_factory=list)
     valid: bool | None = None
 
 

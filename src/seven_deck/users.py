@@ -84,15 +84,20 @@ def validate_new_password(password: str, role: str) -> None:
 
 # ── 可见性配置（2026-11-05，decisions/0076）──────────────────────────
 # 每个用户一份 visibility：管他首页看到什么。
-#   modules  : 模块开关（now/services/music/ask/brief）
+#   modules  : 模块开关（now/bookshelf/services/music/ask/brief）
 #   services : 服务 id 白名单（来自 services.yaml）；None/缺省 = 按角色默认
 #   ext      : 外网收藏 id 白名单（ext-*）
 # 没配置时按角色给默认：admin 全开（None 表示不过滤）；member 只有内容入口。
 
-MODULES = ["now", "services", "music", "ask", "brief"]
+MODULES = ["now", "bookshelf", "services", "music", "ask", "brief"]
 
 # 2026-11-05 用户要求：今日简报整块没用了，默认关闭（键保留，管理员可给个别人开）
-DEFAULT_MODULES = ["now", "services", "music", "ask"]
+DEFAULT_MODULES = ["now", "bookshelf", "services", "music", "ask"]
+
+#: 可见性结构版本：老用户存盘里没有 `bookshelf` 时，读取补一次；
+#: 用户自己保存过（带 modules_rev）后，主动关掉的模块不会被再次加回。
+MODULES_REV = 1
+MODULES_ADDED = {"bookshelf": 1}
 
 # member 默认可见的服务（5 个内容入口）
 # 2026-11-29：`emby-music` 已并入 `music`（services.yaml 去重，0083）。
@@ -115,7 +120,11 @@ def visibility_of(user: dict[str, Any]) -> dict[str, Any]:
     vis = user.get("visibility")
     role = user.get("role") or "member"
     if not isinstance(vis, dict):
-        return default_visibility(role)
+        out = default_visibility(role)
+        # 让 `visibility_of(public_view(u))` 幂等：public_view 已经归一过，
+        # 若不再带 rev，二次调用会把用户主动关掉的 bookshelf 又补回来（评审 P1-1）。
+        out["modules_rev"] = MODULES_REV
+        return out
     base = default_visibility(role)
     services = vis.get("services") if isinstance(vis.get("services"), list) else base["services"]
     if isinstance(services, list):
@@ -127,16 +136,30 @@ def visibility_of(user: dict[str, Any]) -> dict[str, Any]:
             if new_sid not in mapped:
                 mapped.append(new_sid)
         services = mapped
+    modules = vis.get("modules") if isinstance(vis.get("modules"), list) else base["modules"]
+    modules = list(modules)
+    try:
+        rev = int(vis.get("modules_rev") or 0)
+    except (TypeError, ValueError):
+        rev = 0
+    if rev < MODULES_REV:
+        for key, since in MODULES_ADDED.items():
+            if since > rev and key not in modules:
+                modules.append(key)
     out = {
-        "modules": vis.get("modules") if isinstance(vis.get("modules"), list) else base["modules"],
+        "modules": modules,
         "services": services,
         "ext": vis.get("ext") if isinstance(vis.get("ext"), list) else base["ext"],
+        # rev 随视图一起返回；已归一的 visibility 二次读取时不再重复补默认模块。
+        "modules_rev": MODULES_REV,
     }
     return out
 
 
 def set_visibility(uid: str, vis: dict[str, Any]) -> dict[str, Any] | None:
     """写入某人的可见性。传 None 表示恢复角色默认。"""
+    if isinstance(vis, dict):
+        vis = {**vis, "modules_rev": MODULES_REV}
     got = user_repo.set_visibility(uid, vis)
     return public_view(got) if got else None
 
@@ -195,6 +218,7 @@ def set_modules(uid: str, modules: list[str]) -> dict[str, Any] | None:
     def _mutate(vis: dict[str, Any] | None, role: str) -> dict[str, Any]:
         base = vis if isinstance(vis, dict) else default_visibility(role)
         base["modules"] = [m for m in modules if m in MODULES]
+        base["modules_rev"] = MODULES_REV
         return base
 
     got = user_repo.mutate_visibility(uid, _mutate)

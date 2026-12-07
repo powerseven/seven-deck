@@ -77,15 +77,20 @@ _INTERNAL_NETWORKS = (ipaddress.ip_network("100.64.0.0/10"),)
 
 
 def looks_internal(origin: str) -> bool:
-    """地址是否只对内网可达（账号中心与 handoff 共用，评审 P3-1）。
+    """地址是否只对内网可达（账号中心、handoff 与书架链接共用，评审 P2-1）。
 
-    除 RFC1918/回环/链路本地/保留段外，也拒绝 100.64/10 CGNAT 与
-    IPv6 回环/私网；没有 host 的裸路径一律按不可公网访问处理。
+    主机名口径复用 `netutil.is_lan_host()`：`localhost`、`.local`/`.lan`/
+    `.internal`/`.home`/`.localdomain` 后缀与单标签主机名（Docker 服务名等）
+    都算内网，不能当成公网 origin 下发给浏览器。公网域名（如
+    `book.tinyseven.cc`）仍返回 False。
+
+    IP 口径在 `netutil` 的私网/回环/链路本地之外，再拒绝 100.64/10 CGNAT、
+    保留段与组播；没有 host 的裸路径一律按不可公网访问处理。
     """
     host = (urlparse(origin).hostname or "").lower()
     if not host:
         return True
-    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+    if netutil.is_lan_host(host):
         return True
     try:
         ip = ipaddress.ip_address(host)

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import re
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..models import AdapterResult, SearchHit, Signal
@@ -152,10 +154,148 @@ async def check_session(st: object, token: str) -> bool:
     return resp.status_code == 200
 
 
+@dataclass(frozen=True)
+class CalibreBook:
+    """书目统一形状：服务层不出现 Calibre 原始列名。"""
+
+    book_id: str
+    title: str
+    author: str
+    has_cover: bool
+
+
+class BookSourceUnavailable(RuntimeError):
+    """家庭书库不可读/缺表/schema 不符；调用方应降级或 502，不能当「没有书」。"""
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _meta_path(configured: str) -> str | None:
+    return _resolve(
+        configured,
+        "/tmp/calibre/metadata.db",
+        "/volume2/Books/calibre book/metadata.db",
+    )
+
+
+def _ro_query(db_path: str, sql: str, args: tuple = ()) -> list[tuple]:
+    """只读查询；任何打不开/schema 不符都抛 `BookSourceUnavailable`。"""
+    try:
+        uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+        con = sqlite3.connect(uri, uri=True, timeout=3)
+        try:
+            con.execute("PRAGMA query_only=ON")
+            return con.execute(sql, args).fetchall()
+        finally:
+            con.close()
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        raise BookSourceUnavailable(f"家庭书库不可读：{type(exc).__name__}") from exc
+
+
+def _books_by_ids(meta_db: str, ids: list[str]) -> dict[str, CalibreBook]:
+    if not ids:
+        return {}
+    out: dict[str, CalibreBook] = {}
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        placeholders = ",".join("?" * len(chunk))
+        rows = _ro_query(
+            meta_db,
+            "select id, title, sort, has_cover from books "
+            f"where id in ({placeholders})",
+            tuple(chunk),
+        )
+        if not rows:
+            continue
+        names: dict[int, list[str]] = {}
+        for book_id, name in _ro_query(
+            meta_db,
+            "select l.book, a.name from books_authors_link l "
+            "join authors a on a.id = l.author "
+            f"where l.book in ({placeholders})",
+            tuple(chunk),
+        ):
+            names.setdefault(int(book_id), []).append(str(name))
+        for book_id, title, sort, has_cover in rows:
+            bid = str(book_id)
+            out[bid] = CalibreBook(
+                book_id=bid,
+                title=str(title or sort or ""),
+                author="、".join(names.get(int(book_id), [])),
+                has_cover=bool(has_cover),
+            )
+    return out
+
+
+def _search_books(meta_db: str, query: str, offset: int, limit: int) -> tuple[list[CalibreBook], int]:
+    q = (query or "").strip()
+    where = ""
+    args: tuple = ()
+    if q:
+        like = f"%{_escape_like(q)}%"
+        where = (
+            "where b.title like ? escape '\\' or b.sort like ? escape '\\' "
+            "or a.name like ? escape '\\'"
+        )
+        args = (like, like, like)
+    total_rows = _ro_query(
+        meta_db,
+        "select count(distinct b.id) from books b "
+        "left join books_authors_link l on l.book = b.id "
+        "left join authors a on a.id = l.author "
+        + where,
+        args,
+    )
+    total = int(total_rows[0][0]) if total_rows else 0
+    rows = _ro_query(
+        meta_db,
+        "select distinct b.id, b.title, b.sort, b.has_cover from books b "
+        "left join books_authors_link l on l.book = b.id "
+        "left join authors a on a.id = l.author "
+        + where
+        + " order by b.sort, cast(b.id as integer) limit ? offset ?",
+        args + (limit, offset),
+    )
+    ids = [str(row[0]) for row in rows]
+    details = _books_by_ids(meta_db, ids)
+    items = [
+        details.get(str(bid))
+        or CalibreBook(
+            book_id=str(bid),
+            title=str(title or sort or ""),
+            author="",
+            has_cover=bool(has_cover),
+        )
+        for bid, title, sort, has_cover in rows
+    ]
+    return items, total
+
+
 class CalibreAdapter(Adapter):
     """Calibre 没有阅读进度（recon/calibre.md），只出统计信号，不产 ResumeItem。"""
 
     name = "calibre"
+
+    async def search_books(
+        self, query: str, offset: int = 0, limit: int = 20
+    ) -> tuple[list[CalibreBook], int]:
+        """按书名/排序名/作者只读搜索，分页在 SQL 内完成。"""
+        meta_db = _meta_path(self.st.calibre_metadata_db)
+        if meta_db is None:
+            raise BookSourceUnavailable("家庭书库不存在或未挂载")
+        return await asyncio.to_thread(_search_books, meta_db, query, offset, limit)
+
+    async def books_by_ids(self, ids: list[str]) -> dict[str, CalibreBook]:
+        """批量取书目元数据；空列表直接返回空。"""
+        clean = [str(i) for i in ids if str(i)]
+        if not clean:
+            return {}
+        meta_db = _meta_path(self.st.calibre_metadata_db)
+        if meta_db is None:
+            raise BookSourceUnavailable("家庭书库不存在或未挂载")
+        return await asyncio.to_thread(_books_by_ids, meta_db, clean)
 
     async def run(self) -> AdapterResult:
         meta_db = _resolve(

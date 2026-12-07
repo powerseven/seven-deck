@@ -103,3 +103,14 @@ def test_player_bar_toggles_the_body_class_it_is_styled_by():
     html = _js("player.js")
     assert 'document.body.classList.add("rb-on")' in html or "document.body.classList.add('rb-on')" in html
     assert 'document.body.classList.remove("rb-on")' in html or "document.body.classList.remove('rb-on')" in html
+
+
+def test_shelf_header_wraps_on_mobile():
+    """书架标题栏的两个按钮在 375px 不能把页面撑宽（P2-1）。"""
+    mobile = _mobile_block()
+    sh = _rule(mobile, "#mod-shelf .sh")
+    assert "flex-wrap:wrap" in sh
+    acts = _rule(mobile, "#mod-shelf .acts")
+    assert "flex:1 1 100%" in acts
+    assert "flex-wrap:wrap" in acts
+    assert "margin-left:0" in acts

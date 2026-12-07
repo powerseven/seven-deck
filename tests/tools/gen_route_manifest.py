@@ -103,6 +103,15 @@ def generate() -> dict:
 
     db.reset_cache()
     db.initialize()
+    # 书架/选书需要一张可读的 metadata.db；用测试 fixture 生成，不连生产库。
+    import importlib.util
+
+    fixture_path = Path(__file__).resolve().parents[1] / "fixtures" / "make_calibre_metadata.py"
+    spec = importlib.util.spec_from_file_location("_calibre_meta_fixture", fixture_path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    metadata_db = module.build_metadata_db(Path(tmp) / "calibre" / "metadata.db")
     admin = users.add_user("smoke-admin", "pass123456", role="admin")
     member = users.add_user("smoke-member", "pass123456", role="member")
     for name in (
@@ -113,6 +122,7 @@ def generate() -> dict:
     ):
         if hasattr(settings, name):
             setattr(settings, name, "http://127.0.0.1:9")
+    settings.calibre_metadata_db = str(metadata_db)
     settings.mcp_token = ""
     settings.cookie_split = True
     settings.sso_ttl = 900

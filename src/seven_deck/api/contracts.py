@@ -19,6 +19,7 @@ from starlette.routing import Mount
 
 from ..schemas import admin as admin_schemas
 from ..schemas import auth as auth_schemas
+from ..schemas import bookshelf as bookshelf_schemas
 from ..schemas import common as common_schemas
 from ..schemas import deck as deck_schemas
 from ..schemas import health as health_schemas
@@ -26,6 +27,7 @@ from ..schemas import media as media_schemas
 from ..schemas import music as music_schemas
 from ..schemas import pages as pages_schemas
 from ..schemas import sso as sso_schemas
+from ..schemas.bookshelf import BookshelfAdd, ReadingRecordUpsert
 from ..schemas.auth import (
     AdminPasswordReset,
     ExtUpdate,
@@ -76,6 +78,8 @@ REQUEST_MODELS: list[tuple[str, re.Pattern[str], type]] = [
     ("PUT", re.compile(r"/api/admin/users/[^/]+/links/[^/]+"), LinkUpdate),
     ("POST", re.compile(r"/api/admin/users/[^/]+/bindings/[^/]+"), BindingCreate),
     ("POST", re.compile(r"/api/bind/[^/]+"), BindingCreate),
+    ("POST", re.compile(r"/api/bookshelf"), BookshelfAdd),
+    ("PUT", re.compile(r"/api/reading-records/[^/]+"), ReadingRecordUpsert),
     ("POST", re.compile(r"/api/bookmarks"), BookmarkCreate),
     ("PATCH", re.compile(r"/api/bookmarks/[^/]+"), BookmarkUpdate),
     ("PUT", re.compile(r"/api/annotations/[^/]+"), AnnotationsReplace),
@@ -154,7 +158,7 @@ def _add_model(components: dict[str, Any], model: type[BaseModel]) -> None:
 def _all_models() -> list[type[BaseModel]]:
     out: dict[str, type[BaseModel]] = {}
     for module in (
-        admin_schemas, auth_schemas, common_schemas, deck_schemas,
+        admin_schemas, auth_schemas, bookshelf_schemas, common_schemas, deck_schemas,
         health_schemas, media_schemas, music_schemas, pages_schemas, sso_schemas,
     ):
         for value in vars(module).values():

@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from fastapi import Request
 
 from .. import users, vault
-from ..core.config import settings
+from ..core.config import origin_of, settings
 from . import http, net
 from .accounts import issue_session_cookies
 
@@ -24,14 +24,12 @@ log = logging.getLogger(__name__)
 _PUBLIC_RAW = {
     "emby": "emby_public_raw",
     "abs": "abs_public_raw",
-    "calibre": "calibre_public_raw",
     "qbittorrent": "qb_public_raw",
     "moviepilot": "mp_public_raw",
 }
 _PUBLIC_COMPAT = {
     "emby": "emby_public",
     "abs": "abs_public",
-    "calibre": "calibre_public",
     "qbittorrent": "qb_public",
     "moviepilot": "mp_public",
 }
@@ -44,24 +42,26 @@ _INTERNAL = {
 
 
 def public_url(spec) -> str:
-    """应用公网 origin：显式 `*_PUBLIC_URL` 优先，未配置时保持旧有的兼容回退。
+    """应用公网 origin：显式 `*_PUBLIC_URL` 优先。
 
     `calibre` 是看书（reader/Krea）的底层凭据 key，但账号中心与 handoff 都用
     book 域；`READER_PUBLIC_URL` / `KREA_PUBLIC_URL` 与 `CALIBRE_PUBLIC_URL`
     必须解析成同一个 origin，否则「账号中心能打开、handoff 却 400」（评审 P2-3）。
+
+    `calibre` 只认显式公网 origin：没有 `READER/KREA/CALIBRE_PUBLIC_URL` 时
+    返回空串，不再回退 `calibre_public`（它会把内网 `CALIBRE_URL` 带进来）。
+    否则账号中心/hints 说「会 not_configured」，handoff 却签发内网 URL
+    （评审 P2-2）。
     """
     if spec is None:
         return ""
     if spec.key == "calibre":
-        raw = (settings.reader_public_raw or settings.calibre_public_raw or "").rstrip("/")
-        if raw:
-            # handoff 的基址必须是 origin；配置里写成 /reader/ 时不能拼出
-            # `https://book/reader/deck-go`（评审 P2-3）。
-            parsed = urlparse(raw)
-            origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else raw
-            # 显式 READER/CALIBRE_PUBLIC_URL 也要过与账号中心同一个内网校验，
-            # 否则账号中心禁用「打开」、handoff 仍把内网地址下发（评审 P3-1）。
-            return "" if net.looks_internal(origin) else origin
+        origin = origin_of(settings.effective_book_public_raw)
+        if not origin:
+            return ""
+        # 显式 READER/CALIBRE_PUBLIC_URL 也要过与账号中心同一个内网校验，
+        # 否则账号中心禁用「打开」、handoff 仍把内网地址下发（评审 P2-1）。
+        return "" if net.looks_internal(origin) else origin
     raw = getattr(settings, _PUBLIC_RAW.get(spec.key, ""), "") or ""
     if raw:
         return "" if net.looks_internal(raw) else raw.rstrip("/")

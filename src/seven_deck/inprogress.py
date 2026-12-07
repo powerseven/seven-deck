@@ -89,7 +89,9 @@ def _portal_link(lens: str, item_id: str) -> str:
 
 
 def _reader_link(path: str, item_id: str) -> str:
-    base = (settings.reader_public or "").rstrip("/")
+    # 统一 origin 后拼固定路径：配置里误带 /reader/ 时不能产生
+    # `/reader/reader/...`（decisions/0096）。
+    base = settings.book_link_origin
     if not base:
         return ""
     return base + path + str(item_id)

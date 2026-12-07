@@ -158,6 +158,7 @@ def _binding_row(uid: str, spec, row: dict | None) -> dict:
         # 账号中心只下发显式公网 origin；没有就为空，页面禁用「打开」。
         "public_url": catalog_svc.public_url(spec),
         "related": catalog_svc.related(spec),
+        "hints": catalog_svc.reader_config_hints() if spec.key == "reader" else [],
         "valid": catalog_svc.valid_of(status),
     }
 

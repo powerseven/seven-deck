@@ -93,7 +93,7 @@ function paint(){
       // ── 三块之二：我的主页显示 ──
       body += '<div class="sect">模块</div><div class="grid">';
       DATA.modules.forEach(m => {
-        const label = {now:'正在进行', services:'服务与工具', music:'音乐播放器', ask:'AI 问一句', brief:'简报'}[m] || m;
+        const label = {now:'正在进行', bookshelf:'个人书架', services:'服务与工具', music:'音乐播放器', ask:'AI 问一句', brief:'简报'}[m] || m;
         body += `<label class="chk"><input type="checkbox" data-k="module" value="${m}" ${mods.includes(m)?'checked':''}>${esc(label)}</label>`;
       });
       body += '</div>';
@@ -138,7 +138,7 @@ function paint(){
         <div class="avatar">${esc((u.name||'?').slice(0,1))}</div>
         <div style="flex:1;min-width:0">
           <div class="uname">${esc(u.name)} <span class="badge ${u.role==='admin'?'admin':''}">${esc(u.role)}</span></div>
-          <div class="umeta">${vis.services===null?'全部服务':((vis.services||[]).length+' 项服务')} · ${(vis.modules||[]).length}/5 模块</div>
+          <div class="umeta">${vis.services===null?'全部服务':((vis.services||[]).length+' 项服务')} · ${(vis.modules||[]).length}/${DATA.modules.length} 模块</div>
         </div>
         <div style="color:var(--tx3)">${open?'收起':'编辑'}</div>
       </div>
@@ -227,6 +227,7 @@ function bindRow(uid, x){
     + shared + repair
     + '<span style="display:block;font-size:11px;color:var(--tx3);margin-top:2px">' + who
     + ' · 最近验证 ' + esc(shortTime(x.last_verified_at)) + related + '</span>'
+    + (x.hints || []).map(function(h){ return '<span style="display:block;font-size:11px;color:#c4342f;margin-top:2px">' + esc(h) + '</span>'; }).join('')
     + '</span>'
     + '<span style="display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">' + buttons.join('') + '</span>'
     + '</div>';

@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__ as deck_version
 from . import proxy as abs_proxy
 from .adapters.base import make_client
-from .api import admin, auth, deck, health, media, music, pages, sso
+from .api import admin, auth, bookshelf, deck, health, media, music, pages, sso
 from .api.contracts import attach_contracts
 from .api.middleware import MusicGateMiddleware
 from .core import db as state_db
@@ -87,6 +87,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             report.get("version"),
             report.get("applied"),
         )
+        # 看书配置只提示变量名/形状，不打 URL 值（decisions/0096）。
+        from .services import catalog as catalog_svc
+
+        for hint in catalog_svc.reader_config_hints():
+            log.warning("看书配置：%s", hint)
         backup_task = asyncio.create_task(daily_backup_loop())
         for seed, label in ((vault.seed_calibre, "Calibre-Web"), (vault.seed_moviepilot, "MoviePilot")):
             try:
@@ -138,6 +143,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         media.router,
         music.router,
         sso.router,
+        bookshelf.router,
         pages.router,
     ):
         app.include_router(router)

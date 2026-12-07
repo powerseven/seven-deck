@@ -2,8 +2,29 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def origin_of(raw: str) -> str:
+    """只接受带 host 的绝对 http(s) URL，返回 `scheme://host:port`。
+
+    配置里误带应用路径（例如 `https://book.example/reader/`）时统一在这里
+    收口，消费方再拼固定路径就不会出现 `/reader/reader/...`。不是绝对
+    http(s) 地址（空串、相对路径、别的协议）一律返回空串，交给调用方
+    决定提示还是禁用。
+    """
+    value = (raw or "").strip()
+    if not value:
+        return ""
+    try:
+        parsed = urlparse(value)
+    except ValueError:
+        return ""
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def load_env(path: Path | None = None) -> None:
@@ -200,6 +221,26 @@ class Settings:
         「打开」而另一边 400 `not_configured`（评审 P2-3）。
         """
         return self.reader_public_raw or self.calibre_public_raw
+
+    @property
+    def book_public_origin(self) -> str:
+        """显式公网 origin（归一后）；空串表示没配，绝不下发内网地址。
+
+        书架封面 / 阅读链接只认显式公网值。没有就留空，避免「页面能打开、
+        handoff 却 400」的分裂；前端据此禁用跳转。
+        """
+        return origin_of(self.effective_book_public_raw)
+
+    @property
+    def book_link_origin(self) -> str:
+        """生成书链接用的 origin：显式公网优先，没有退回内网 reader（局域网可用）。
+
+        只给「正在进行的」这类页面内拼链的旧场景用；新书架 API 用
+        `book_public_origin`，没有显式公网就不生成绝对链接。
+        """
+        return origin_of(
+            self.effective_book_public_raw or self.reader_public or self.reader_url
+        )
 
 
 settings = Settings()

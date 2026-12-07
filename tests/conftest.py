@@ -52,6 +52,28 @@ def default_csrf_origin(monkeypatch):
     yield
 
 
+@pytest.fixture
+def calibre_metadata(tmp_path, monkeypatch):
+    """临时 Calibre metadata.db；不连 NAS、不读生产库。"""
+    from seven_deck.config import settings
+
+    from fixtures.make_calibre_metadata import build_metadata_db
+
+    path = build_metadata_db(tmp_path / "calibre" / "metadata.db")
+    monkeypatch.setattr(settings, "calibre_metadata_db", str(path))
+    return path
+
+
+@pytest.fixture
+def book_public(monkeypatch):
+    """显式公网 origin：书架 read_url/cover_url 只在配了它时才下发。"""
+    from seven_deck.config import settings
+
+    monkeypatch.setattr(settings, "reader_public_raw", "https://book.example")
+    monkeypatch.setattr(settings, "calibre_public_raw", "")
+    return "https://book.example"
+
+
 @pytest.fixture(autouse=True)
 def reset_login_limiter():
     """登录限流是进程内单例；每个测试清空，避免用例之间串桶。"""

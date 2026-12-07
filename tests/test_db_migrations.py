@@ -38,17 +38,19 @@ def _tables() -> set[str]:
 def test_fresh_db_has_schema_wal_and_tables():
     report = db.initialize()
     assert report["version"] == db.SCHEMA_VERSION
-    assert report["applied"] == [1, 2]
+    assert report["applied"] == [1, 2, 3]
     info = db.verify()
     assert info["journal_mode"] == "wal"
     assert info["integrity"] == "ok"
-    assert info["version"] == 2
+    assert info["version"] == 3
     expected = {
         "users", "bindings", "tokens", "bookmarks", "favorites", "annotations",
         "reminders", "pages", "notifications", "notification_reads", "plays",
         "audit", "jobs", "snapshots", "pending_confirms", "handoff_jti",
         "chat_messages", "summaries", "runtime_state", "probe_cache", "meta",
         "schema_migrations",
+        "bookshelf_items",
+        "reading_records",
     }
     assert expected <= _tables()
 
@@ -58,6 +60,32 @@ def test_schema_version_matches_migration_files():
     migrations = db._scan_migrations()  # noqa: SLF001 - 校验内部一致性
     assert db.SCHEMA_VERSION == len(migrations)
     assert [m.version for m in migrations] == list(range(1, db.SCHEMA_VERSION + 1))
+
+
+def test_v2_database_upgrades_to_v3_with_personal_tables(monkeypatch, tmp_path):
+    """已上线的 v2 库升级到 v3 只追加两张个人数据表，不重建旧表（P3-1）。"""
+    import shutil
+
+    source = Path(db.MIGRATIONS_DIR)
+    v2_dir = tmp_path / "migrations-v2"
+    v2_dir.mkdir()
+    for name in ("0001_init.sql", "0002_binding_verification.sql"):
+        shutil.copyfile(source / name, v2_dir / name)
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", v2_dir)
+    first = db.initialize()
+    assert first["version"] == 2
+    assert first["applied"] == [1, 2]
+    assert "bookshelf_items" not in _tables()
+    assert "reading_records" not in _tables()
+
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", source)
+    db.reset_cache()
+    again = db.initialize()
+    assert again["version"] == 3
+    assert again["applied"] == [3]
+    tables = _tables()
+    assert {"bookshelf_items", "reading_records"} <= tables
+    assert db.verify()["integrity"] == "ok"
 
 
 def test_initialize_is_idempotent():
@@ -74,9 +102,9 @@ def test_migration_failure_rolls_back(monkeypatch, tmp_path):
     mig_dir = tmp_path / "migrations"
     mig_dir.mkdir()
     src_dir = Path(db.MIGRATIONS_DIR)
-    for name in ("0001_init.sql", "0002_binding_verification.sql"):
+    for name in ("0001_init.sql", "0002_binding_verification.sql", "0003_personal_books.sql"):
         shutil.copyfile(src_dir / name, mig_dir / name)
-    (mig_dir / "0003_bad.sql").write_text(
+    (mig_dir / "0004_bad.sql").write_text(
         "CREATE TABLE should_not_exist (id INTEGER);\n"
         "INSERT INTO no_such_table VALUES (1);\n",
         encoding="utf-8",
@@ -88,7 +116,7 @@ def test_migration_failure_rolls_back(monkeypatch, tmp_path):
 
     con = sqlite3.connect(str(db.db_path()))
     try:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 3
         names = {
             str(r[0])
             for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -156,7 +184,7 @@ def test_two_processes_initialize_once():
     ]
     outs = [p.communicate(timeout=60) for p in procs]
     assert [p.returncode for p in procs] == [0, 0], outs
-    assert db.verify()["version"] == 2
+    assert db.verify()["version"] == 3
     assert db.verify()["integrity"] == "ok"
 
 

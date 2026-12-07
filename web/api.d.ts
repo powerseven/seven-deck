@@ -136,6 +136,7 @@ export interface Visibility {
   modules?: string[];
   services?: string[] | null;
   ext?: string[] | null;
+  modules_rev?: number;
 }
 
 export interface MyLink {
@@ -297,4 +298,59 @@ export interface NotificationsResponse {
 export interface SSOAppsResponse {
   ok: true;
   apps: Array<Record<string, unknown>>;
+}
+
+/** 个人书架条目（decisions/0097）。book_id 是 Calibre books.id 的字符串形式。 */
+export interface BookshelfItem {
+  book_id: string;
+  title: string;
+  author: string;
+  cover_url: string;
+  read_then: string;
+  read_url: string;
+  available: boolean | null;
+  added_at: number;
+  record: ReadingRecordState | null;
+}
+
+export interface ReadingRecordState {
+  progress: number;
+  note: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface BookshelfListResponse {
+  ok: true;
+  items: BookshelfItem[];
+  total: number;
+  offset: number;
+  limit: number;
+  has_more: boolean;
+  degraded: boolean;
+}
+
+export interface BookshelfAdd {
+  book_id: string;
+}
+
+export interface ReadingRecordUpsert {
+  progress: number;
+  note?: string;
+}
+
+export interface ReadingRecordItem extends ReadingRecordState {
+  book_id: string;
+  title: string;
+  author: string;
+  cover_url: string;
+}
+
+export interface ReadingRecordListResponse {
+  ok: true;
+  items: ReadingRecordItem[];
+  total: number;
+  offset: number;
+  limit: number;
+  has_more: boolean;
 }

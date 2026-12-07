@@ -16,10 +16,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlparse
 
 from .. import sso as _sso
-from ..core.config import settings
+from ..core.config import origin_of, settings
 from ..registry import service_url
 from . import sso as sso_svc
 from .net import looks_internal
@@ -115,13 +114,7 @@ def default_then(svc: str) -> str:
 
 def _origin(url: str) -> str:
     """只留 scheme + host + port；应用路径统一由 default_then 拼。"""
-    raw = (url or "").strip()
-    if not raw:
-        return ""
-    parsed = urlparse(raw)
-    if not parsed.scheme or not parsed.netloc:
-        return raw.rstrip("/")
-    return f"{parsed.scheme}://{parsed.netloc}"
+    return origin_of(url)
 
 
 def configured(spec: ServiceSpec) -> bool:
@@ -149,6 +142,10 @@ def public_url(spec: ServiceSpec) -> str:
     2. 未配置时回退 `services.yaml` 的卡片 `url` 的 origin（0082 只放展示地址）；
     3. 仍为空/是局域网地址 → 空串，页面禁用「打开」。
 
+    例外：`reader` 只认显式公网 origin。没有显式值时返回空串，不能回退
+    services.yaml 的展示地址——否则账号中心有「打开」而 handoff 返回
+    `not_configured`，两个入口行为分裂（评审 P2-2、design §5.3）。
+
     只看 raw 值：`Settings` 里 `*_public` 的「未配置回退内网」兼容语义不能
     带进账号中心响应，否则会把 `192.168.x` 下发给浏览器（评审 P1-3）。
     """
@@ -163,10 +160,61 @@ def public_url(spec: ServiceSpec) -> str:
         origin = _origin(raw)
         # 运维误把内网地址填进 *_PUBLIC_URL 时也不能下发给浏览器（评审 P3-1）。
         return "" if looks_internal(origin) else origin
-    if spec.key in {"emby", "abs", "reader", "qbittorrent", "moviepilot"}:
+    if spec.key == "reader":
+        # 看书只认显式公网 origin（READER/KREA/CALIBRE_PUBLIC_URL）。
+        # 没配时不回退 services.yaml 的展示地址：否则账号中心显示「打开」，
+        # handoff 却因拿不到票据落地域返回 not_configured，用户最终落到
+        # Reader 登录页（评审 P2-2；design §5.3）。
+        return ""
+    if spec.key in {"emby", "abs", "qbittorrent", "moviepilot"}:
         origin = _origin(service_url(spec.key))
         return "" if looks_internal(origin) else origin
     return _origin(sso_svc.public_url(_sso.get(spec.binding_key)))
+
+
+def _has_path(raw: str) -> bool:
+    """地址是否带了应用路径/查询（只做形状判断，不回显值）。"""
+    origin = origin_of(raw)
+    return bool(origin) and origin != raw.strip().rstrip("/")
+
+
+def reader_config_hints() -> list[str]:
+    """看书配置的变量名级提示（decisions/0096）。
+
+    只返回「缺哪个变量 / 哪个地址形状不对」，绝不返回 URL 值、账号、密码或
+    cookie。账号中心与启动日志共用同一份提示，避免两处各说各话。
+    """
+    hints: list[str] = []
+    if not settings.reader_url:
+        hints.append("缺 READER_URL（或 KREA_URL）：服务端读不到阅读器。")
+    elif _has_path(settings.reader_url):
+        hints.append(
+            "READER_URL / KREA_URL 带了路径：只写内网根地址（scheme://host:port），"
+            "路径由代码拼。"
+        )
+    if not settings.effective_calibre_url:
+        hints.append("缺 CALIBRE_URL（或 CW_URL）：看书需要 Calibre-Web 会话。")
+    elif _has_path(settings.effective_calibre_url):
+        hints.append(
+            "CALIBRE_URL / CW_URL 带了路径：只写 Calibre-Web 根地址（scheme://host:port）。"
+        )
+    public_raw = settings.effective_book_public_raw
+    if not public_raw:
+        hints.append(
+            "缺 READER_PUBLIC_URL（或 KREA_PUBLIC_URL / CALIBRE_PUBLIC_URL）："
+            "账号中心不会提供「打开」，handoff 会返回 not_configured。"
+        )
+    elif _has_path(public_raw):
+        hints.append(
+            "READER_PUBLIC_URL / KREA_PUBLIC_URL / CALIBRE_PUBLIC_URL 带了路径："
+            "只写 scheme://host:port，路径由代码拼。"
+        )
+    origin = origin_of(public_raw)
+    if origin and looks_internal(origin):
+        hints.append(
+            "看书公网地址指向内网/CGNAT：外网打不开，handoff 会被拒绝。"
+        )
+    return hints
 
 
 def related(spec: ServiceSpec) -> list[dict[str, str]]:

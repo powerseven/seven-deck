@@ -18,6 +18,7 @@ export function applyModules(mods) {
     if (el && el.parentNode) el.parentNode.removeChild(el);
   };
   if (!has("now")) kill("mod-now");
+  if (!has("bookshelf")) kill("mod-shelf");
   if (!has("services")) kill("svcblock");
   if (!has("ask")) kill("mod-ask");
   if (!has("brief")) kill("mod-brief");

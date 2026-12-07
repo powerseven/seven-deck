@@ -68,6 +68,8 @@ class VisibilityModel(ResponseModel):
     modules: list[str] = Field(default_factory=list)
     services: list[str] | None = None
     ext: list[str] | None = None
+    #: 可见性结构版本；用于历史用户补默认模块时保持幂等（评审 P1-1）。
+    modules_rev: int = 0
 
 
 class VaultStatusModel(ResponseModel):

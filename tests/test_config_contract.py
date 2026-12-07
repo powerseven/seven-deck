@@ -119,7 +119,7 @@ def test_account_center_never_returns_internal_address(monkeypatch):
 
 
 def test_account_center_public_url_for_default_env(monkeypatch):
-    """默认 .env.example 下 qB 显式公网、reader 回退 book 域，都要能「打开」。"""
+    """qB 有显式公网需能「打开」；reader 没显式公网时不再回退 services.yaml。"""
     for name, value in {
         "emby_url": "http://192.168.31.231:8396",
         "abs_url": "http://192.168.31.231:13378",
@@ -141,14 +141,89 @@ def test_account_center_public_url_for_default_env(monkeypatch):
         rows = c.get("/api/me/bindings", headers=h).json()["bindings"]
         by_key = {row["key"]: row for row in rows}
         assert by_key["qbittorrent"]["public_url"] == "https://qb.tinyseven.cc:7777"
-        assert by_key["reader"]["public_url"] == "https://book.tinyseven.cc:7777"
+        # 没有 READER/KREA/CALIBRE_PUBLIC_URL 时，reader 不能拿 services.yaml
+        # 的展示地址冒充可 handoff 的公网入口（评审 P2-2）。
+        assert by_key["reader"]["public_url"] == ""
         assert by_key["reader"]["configured"] is True
-        for key in ("qbittorrent", "reader"):
-            assert by_key[key]["public_url"]
-            assert "192.168" not in by_key[key]["public_url"]
-            assert "100." not in by_key[key]["public_url"]
+        assert any("READER_PUBLIC_URL" in h for h in by_key["reader"]["hints"])
+        assert by_key["qbittorrent"]["public_url"]
+        assert "192.168" not in by_key["qbittorrent"]["public_url"]
+        assert "100." not in by_key["qbittorrent"]["public_url"]
     finally:
         c.__exit__(None, None, None)
+
+
+def test_reader_without_explicit_origin_has_no_open_and_handoff_is_not_configured(monkeypatch):
+    """configured=true（内网地址齐）但无显式公网：账号中心不开「打开」，
+    handoff 明确 not_configured，两个入口口径一致（评审 P2-2）。
+
+    这里故意用内网主机名（而不是裸 IP），且不 monkeypatch 派生属性
+    `calibre_public`，确保测到真实的 `CALIBRE_URL` 回退路径。
+    """
+    from seven_deck import vault
+
+    for name, value in {
+        "reader_url": "http://reader.internal:3310",
+        "calibre_url": "http://calibre.internal:8083",
+        "cw_url": "",
+        "reader_public_raw": "",
+        "calibre_public_raw": "",
+    }.items():
+        monkeypatch.setattr(settings, name, value, raising=False)
+    c, h = _admin_client()
+    try:
+        uid = users.find_user("config-admin")["id"]
+        vault.set_credential(uid, "calibre", "tinyseven", "pw", "sess")
+        rows = c.get("/api/me/bindings", headers=h).json()["bindings"]
+        reader = next(row for row in rows if row["key"] == "reader")
+        assert reader["configured"] is True
+        assert reader["public_url"] == ""
+        assert any("READER_PUBLIC_URL" in hint for hint in reader["hints"])
+        # calibre 的 handoff 基址与账号中心同源：没有显式公网就是空。
+        assert sso_svc.public_url(sso_mod.get("calibre")) == ""
+
+        r = c.post("/api/handoff/reader", json={"then": "/reader/"}, headers=h)
+        assert r.status_code == 400, r.text
+        assert r.json()["error"]["code"] == "not_configured"
+        assert "calibre.internal" not in r.text
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_public_origin_rejects_lan_hostnames(monkeypatch):
+    """显式公网填成 .internal/.lan/单标签主机名时，账号中心/handoff/书架都不能当公网（P2-1）。"""
+    from seven_deck.services import bookshelf as bookshelf_svc
+    from seven_deck.services.net import looks_internal
+
+    reader_spec = next(s for s in catalog_svc.REQUIRED if s.key == "reader")
+    for host in (
+        "book.internal",
+        "book.lan",
+        "book.home",
+        "book.local",
+        "book.localdomain",
+        "calibre-web",  # 单标签主机名（Docker 服务名）
+        "localhost",
+    ):
+        monkeypatch.setattr(settings, "reader_public_raw", f"http://{host}:7777", raising=False)
+        monkeypatch.setattr(settings, "calibre_public_raw", "", raising=False)
+        monkeypatch.setattr(settings, "reader_url", "http://reader.internal:3310", raising=False)
+        monkeypatch.setattr(settings, "calibre_url", "http://calibre.internal:8083", raising=False)
+        assert looks_internal(f"http://{host}:7777") is True, host
+        assert catalog_svc.public_url(reader_spec) == "", host
+        assert sso_svc.public_url(sso_mod.get("calibre")) == "", host
+        # 消费方（书架）不能把内网主机名拼进 read_url/cover_url。
+        assert bookshelf_svc._read_url("44") == "", host
+        assert bookshelf_svc._cover_url("44") == "", host
+        assert any("内网/CGNAT" in hint for hint in catalog_svc.reader_config_hints()), host
+
+    # 真公网域名不能被误杀。
+    monkeypatch.setattr(settings, "reader_public_raw", "https://book.tinyseven.cc:7777", raising=False)
+    assert looks_internal("https://book.tinyseven.cc:7777") is False
+    assert catalog_svc.public_url(reader_spec) == "https://book.tinyseven.cc:7777"
+    assert sso_svc.public_url(sso_mod.get("calibre")) == "https://book.tinyseven.cc:7777"
+    assert settings.book_public_origin == "https://book.tinyseven.cc:7777"
+    assert not any("内网/CGNAT" in hint for hint in catalog_svc.reader_config_hints())
 
 
 def test_public_url_rejects_explicit_internal_cgnat_and_ipv6(monkeypatch):
@@ -263,3 +338,64 @@ def test_env_example_documents_new_keys():
     assert lines["READER_PUBLIC_URL"].strip().startswith("https://")
     # qB 账号中心「打开」必须指向公网域，不能回退 services.yaml 的 100.64/10（P2-1）。
     assert lines["QB_PUBLIC_URL"].strip().startswith("https://")
+
+
+def test_origin_of_normalizes_public_paths_and_rejects_relative():
+    from seven_deck.core.config import origin_of
+
+    assert origin_of("https://book.example/reader/") == "https://book.example"
+    assert origin_of("https://book.example:7777/reader") == "https://book.example:7777"
+    assert origin_of("https://book.example") == "https://book.example"
+    assert origin_of("book.example/reader") == ""
+    assert origin_of("") == ""
+
+
+def test_reader_public_path_is_normalized_in_account_center_and_links(monkeypatch):
+    from seven_deck import inprogress
+
+    monkeypatch.setattr(settings, "reader_public_raw", "https://book.example/reader/", raising=False)
+    monkeypatch.setattr(settings, "calibre_public_raw", "", raising=False)
+    spec = next(s for s in catalog_svc.REQUIRED if s.key == "reader")
+    assert catalog_svc.public_url(spec) == "https://book.example"
+    assert sso_svc.public_url(sso_mod.get("calibre")) == "https://book.example"
+    assert inprogress._reader_link("/reader/read/", "44") == "https://book.example/reader/read/44"
+
+
+def test_reader_config_hints_name_variables_without_values(monkeypatch):
+    monkeypatch.setattr(settings, "reader_url", "", raising=False)
+    monkeypatch.setattr(settings, "calibre_url", "", raising=False)
+    monkeypatch.setattr(settings, "cw_url", "", raising=False)
+    hints = catalog_svc.reader_config_hints()
+    text = "\n".join(hints)
+    assert "READER_URL" in text and "CALIBRE_URL" in text
+    assert "READER_PUBLIC_URL" in text
+    assert "http" not in text
+
+    monkeypatch.setattr(settings, "reader_url", "http://reader.internal/reader", raising=False)
+    monkeypatch.setattr(settings, "calibre_url", "http://cw.internal/book", raising=False)
+    monkeypatch.setattr(settings, "reader_public_raw", "https://book.example/reader/", raising=False)
+    text = "\n".join(catalog_svc.reader_config_hints())
+    assert "带了路径" in text
+    assert "reader.internal" not in text and "book.example" not in text
+
+    monkeypatch.setattr(settings, "reader_url", "http://reader.internal", raising=False)
+    monkeypatch.setattr(settings, "calibre_url", "http://cw.internal", raising=False)
+    monkeypatch.setattr(settings, "reader_public_raw", "http://192.168.9.9:7777", raising=False)
+    text = "\n".join(catalog_svc.reader_config_hints())
+    assert "内网" in text or "CGNAT" in text
+
+
+def test_account_center_reader_row_exposes_hints(monkeypatch):
+    monkeypatch.setattr(settings, "reader_url", "", raising=False)
+    monkeypatch.setattr(settings, "calibre_url", "", raising=False)
+    monkeypatch.setattr(settings, "cw_url", "", raising=False)
+    c, h = _admin_client()
+    try:
+        rows = c.get("/api/me/bindings", headers=h).json()["bindings"]
+        reader = next(row for row in rows if row["key"] == "reader")
+        assert reader["configured"] is False
+        assert reader["hints"]
+        assert "READER_URL" in "\n".join(reader["hints"])
+        assert all("http" not in hint for hint in reader["hints"])
+    finally:
+        c.__exit__(None, None, None)

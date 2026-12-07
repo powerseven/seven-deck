@@ -1,5 +1,5 @@
 {
-  "generated_from": "ec7a337",
+  "generated_from": "282e8c5",
   "identities": [
     "anon",
     "member",
@@ -2036,6 +2036,151 @@
           "reply": null
         }
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/bookshelf",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "items": null,
+          "total": null,
+          "offset": null,
+          "limit": null,
+          "has_more": null,
+          "degraded": null
+        },
+        "admin": {
+          "ok": null,
+          "items": null,
+          "total": null,
+          "offset": null,
+          "limit": null,
+          "has_more": null,
+          "degraded": null
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/bookshelf",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/bookshelf/candidates",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "items": [
+            "author",
+            "book_id",
+            "cover_url",
+            "on_shelf",
+            "title"
+          ],
+          "total": null,
+          "offset": null,
+          "limit": null,
+          "has_more": null
+        },
+        "admin": {
+          "ok": null,
+          "items": [
+            "author",
+            "book_id",
+            "cover_url",
+            "on_shelf",
+            "title"
+          ],
+          "total": null,
+          "offset": null,
+          "limit": null,
+          "has_more": null
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/bookshelf/{book_id}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/reading-records",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "items": null,
+          "total": null,
+          "offset": null,
+          "limit": null,
+          "has_more": null
+        },
+        "admin": {
+          "ok": null,
+          "items": null,
+          "total": null,
+          "offset": null,
+          "limit": null,
+          "has_more": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/reading-records/{book_id}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "PUT",
+      "path": "/api/reading-records/{book_id}",
+      "status": {
+        "anon": 401,
+        "member": 422,
+        "admin": 422
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/reading-records/{book_id}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
     }
   ],
   "abs": [

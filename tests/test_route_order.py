@@ -40,5 +40,10 @@ def test_player_specific_before_wildcards():
     assert _idx("/api/player/{source}/{ref}") < _idx("/api/player/{source}/{ref}/{index}")
 
 
+def test_bookshelf_candidates_before_wildcard():
+    assert _idx("/api/bookshelf") < _idx("/api/bookshelf/candidates")
+    assert _idx("/api/bookshelf/candidates") < _idx("/api/bookshelf/{book_id}")
+
+
 def test_bindings_check_before_service_wildcard():
     assert _idx("/api/me/bindings/check") < _idx("/api/me/bindings/{svc}")

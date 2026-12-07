@@ -1,4 +1,4 @@
-"""路由清单安全网：重构前后 112 deck 路由 + ABS/WS/静态不漂移。"""
+"""路由清单安全网：120 deck 路由 + ABS/WS/静态不漂移。"""
 
 from __future__ import annotations
 
@@ -29,16 +29,16 @@ def test_deck_route_set_matches_frozen_manifest():
     _, _, deck, _ = _runtime()
     expected = {(row["path"], tuple(sorted([row["method"]]))) for row in MANIFEST["deck"]}
     assert set(deck) == expected
-    assert len(deck) == 112
-    assert len({path for path, _ in deck}) == 96
+    assert len(deck) == 120
+    assert len({path for path, _ in deck}) == 101
 
 
 def test_abs_ws_and_mount_are_preserved():
     _, apis, _, abs_routes = _runtime()
-    assert len(apis) in (112 + 2, 112 + 2 + 1)  # 基线；重构后多 /openapi.json
+    assert len(apis) in (120 + 2, 120 + 2 + 1)  # 基线；重构后多 /openapi.json
     assert len(abs_routes) == 2
     method_paths = {(r.path, m) for r in apis for m in (r.methods or set())}
-    assert len(method_paths) in (126, 126 + 1)  # 126 baseline + /openapi.json GET
+    assert len(method_paths) in (134, 134 + 1)  # 126 baseline + /openapi.json GET
     app = create_app(mcp_token="")
     assert {r.path for r in websocket_routes(app)} == set(MANIFEST["websockets"])
     assert [m.path for m in mounts(app)] == [""]
@@ -48,7 +48,7 @@ def test_abs_ws_and_mount_are_preserved():
 
 
 def test_manifest_marks_baseline_and_excludes_openapi():
-    assert MANIFEST["generated_from"] == "ec7a337"
+    assert MANIFEST["generated_from"] == "282e8c5"
     assert MANIFEST["identities"] == ["anon", "member", "admin"]
     assert "/openapi.json" in MANIFEST["excluded"]
     assert all(row["path"] != "/openapi.json" for row in MANIFEST["deck"])

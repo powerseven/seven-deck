@@ -276,7 +276,9 @@ def bound_client(monkeypatch):
     monkeypatch.setattr(abs_mod, "authenticate", lambda *a, **k: fake_abs_auth(*a, **k))
     monkeypatch.setattr(calibre_mod, "authenticate", lambda *a, **k: fake_calibre_auth(*a, **k))
     monkeypatch.setattr(vault.settings, "emby_public", "https://emby.tinyseven.cc:7777", raising=False)
-    monkeypatch.setattr(vault.settings, "calibre_public", "https://book.tinyseven.cc:7777", raising=False)
+    # calibre handoff 只认显式公网 raw（评审 P2-2），不再用派生属性 calibre_public。
+    monkeypatch.setattr(vault.settings, "reader_public_raw", "", raising=False)
+    monkeypatch.setattr(vault.settings, "calibre_public_raw", "https://book.tinyseven.cc:7777", raising=False)
     users.add_user("kiwi", "pass123456")  # 第一个账号=管理员
     client = TestClient(create_app(mcp_token=""))
     with client:

@@ -11,6 +11,7 @@ import * as autogo from "./autogo.js";
 import * as admin from "./admin.js";
 import * as pages from "./pages.js";
 import * as bookmarks from "./bookmarks.js";
+import * as bookshelf from "./bookshelf.js";
 
 const PAPER = { light: "#f2f4f6", dark: "#0b0d11" };
 let started = false;
@@ -72,6 +73,7 @@ async function refreshAll() {
   bookmarks.paintExtBlock();
   pages.paintPubBlock();
   services.paintFeed();
+  bookshelf.load();
 }
 
 const actions = {
@@ -84,6 +86,7 @@ const actions = {
   ...admin.actions,
   ...pages.actions,
   ...bookmarks.actions,
+  ...bookshelf.actions,
   "ui:toggle-theme": () => toggleTheme(),
   "deck:refresh": () => refreshAll(),
   "ui:copy-version": () => copyVersion(),
@@ -95,6 +98,7 @@ function scheduleAfterFirstPaint() {
     bookmarks.paintExtBlock();
     services.paintFeed();
     pages.paintPubBlock();
+    bookshelf.load();
     playerSession.loadResume();
     playerSession.loadHist();
     admin.loadNotifs();
