@@ -131,6 +131,7 @@
 | P0 安全边界（Cookie 拆分、ABS 鉴权、登录限流、TLS 默认、CSRF、公开面） | `spec/decisions/0085-*.md` |
 | 首页拆原生 ES modules、一次 bootstrap、now 12 秒 SWR、request id、首页严格 CSP | `spec/decisions/0086-*.md` |
 | API 分层（routers/services/Pydantic 契约/统一错误信封/OpenAPI 登录门） | `spec/decisions/0087-*.md` |
+| 账号菜单归个人、用户管理回后台（#accMenu 结构、#btnAdmin、切换账号入口） | `spec/decisions/0088-*.md` |
 | Emby Web 免登 / OIDC / 子路径识别 / 服务地址规则（2026-11-05 的 SSO 线，已顺延编号） | `spec/decisions/0079-*.md` … `0082-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |

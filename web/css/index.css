@@ -251,6 +251,23 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
   color:var(--tx3);display:flex;gap:14px}
 /* 成员卡：Emby 账号 / 有声书账号 / 重置密码 三栏（手机断点里改成竖排） */
 .u-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:9px;font-size:12px}
+/* 账号菜单（aov）：只放个人身份与会话操作。用户管理是后台功能，走页头 #btnAdmin（0088）。
+   菜单必须待在 .pal 里面——它是面板内容，不是遮罩层的兄弟节点。 */
+.acc-menu{display:grid;gap:6px}
+.acc-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;row-gap:2px;
+  padding:2px 2px 9px;font-size:12.5px;color:var(--tx3);
+  border-bottom:1px solid var(--line);margin-bottom:4px}
+.acc-head b{color:var(--tx);font-weight:600;min-width:0;overflow-wrap:anywhere}
+.acc-item{display:flex;align-items:center;gap:8px;padding:9px 11px;min-width:0;
+  border:1px solid var(--line);border-radius:8px;background:var(--panel);
+  color:var(--tx);font-size:13px;font-family:inherit;text-align:left;
+  text-decoration:none;cursor:pointer}
+.acc-item:hover{background:var(--panel2);border-color:var(--line2)}
+.acc-label{flex:1;min-width:0}
+.acc-hint{flex:none;color:var(--tx3);font-size:11px;white-space:nowrap}
+.acc-out{color:var(--bad)}
+.acc-out:hover{color:var(--bad);border-color:var(--bad)}
+button.acc-item{width:100%}
 
 /* hidden 属性必须赢：浮层类写了 display:block，没有这条它们永远关不掉 */
 [hidden]{display:none !important}
