@@ -18,7 +18,6 @@ import asyncio
 import copy
 import hashlib
 import logging
-import os
 import time
 from typing import Any
 
@@ -70,6 +69,30 @@ def _lens_of(source: str, kind: str, media_type: str = "") -> tuple[str, str]:
 
 def _key(src: str, ref: str, ep: str) -> tuple[str, str, str]:
     return (str(src), str(ref), str(ep))
+
+
+def _portal_link(lens: str, item_id: str) -> str:
+    """听课/播客深链：按 Settings 的显式公网地址拼，不写死域名（decisions/0093）。
+
+    优先 `TING/POD_PUBLIC_URL`（或从 ABS_PUBLIC_URL 派生值）；都没配时退回
+    ABS 自身的公网地址 + `/ting|/pod`（0005 的局域网回退口径），保证链接不丢。
+    """
+    base = (settings.pod_public if lens == "podcast" else settings.ting_public) or ""
+    if not base:
+        abs_base = (settings.abs_public or "").rstrip("/")
+        base = (abs_base + ("/pod" if lens == "podcast" else "/ting")) if abs_base else ""
+    base = base.rstrip("/")
+    if not base:
+        return ""
+    suffix = "/#/show/" if lens == "podcast" else "/#/item/"
+    return base + suffix + str(item_id)
+
+
+def _reader_link(path: str, item_id: str) -> str:
+    base = (settings.reader_public or "").rstrip("/")
+    if not base:
+        return ""
+    return base + path + str(item_id)
 
 
 async def _abs_now(binding: dict[str, str] | None, limit: int = 4) -> list[dict[str, Any]]:
@@ -149,8 +172,7 @@ async def _abs_now(binding: dict[str, str] | None, limit: int = 4) -> list[dict[
                 # 2026-11-05: 以前是 f"{base}/audiobookshelf/item/{iid}" —— base 是 ABS 的公网域名，
                 # 于是「正在进行」里点听课/播客条目一律跳进 ABS 网页（用户实测报的）。
                 # 两个门户都是 hash 路由（ting: #/item/<id>，pod: #/show/<id>），按 lens 分派。
-                "deep_link": ("https://audiobook.tinyseven.cc:7777/pod/#/show/%s" % iid) if lens == "podcast"
-                else ("https://audiobook.tinyseven.cc:7777/ting/#/item/%s" % iid),
+                "deep_link": _portal_link(lens, iid),
                 "tag": tag, "lens": lens,
                 "last": p.get("lastUpdate"),
             })
@@ -167,7 +189,7 @@ async def _reading_now(cookie: str, limit: int = 2) -> list[dict[str, Any]]:
     cookie = netutil.strip_deck_cookies(cookie)
     if not cookie:
         return []
-    base = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/")
+    base = (settings.reader_url or "").rstrip("/")
     try:
         async with make_client(settings, timeout=httpx.Timeout(1.2, connect=0.6), follow_redirects=False) as client:
             r = await client.get(base + "/reader/api/home",
@@ -186,8 +208,8 @@ async def _reading_now(cookie: str, limit: int = 2) -> list[dict[str, Any]]:
                 "kind": "book", "src": "reader", "ref": str(bid), "ep": "",
                 "title": b.get("title") or "", "sub": b.get("author") or "电子书",
                 "pos": float(b.get("percent") or 0), "dur": 100, "unit": "percent",
-                "deep_link": "https://book.tinyseven.cc:7777/reader/read/%s" % bid,
-                "image_url": "https://book.tinyseven.cc:7777/reader/cover/%s" % bid,
+                "deep_link": _reader_link("/reader/read/", bid),
+                "image_url": _reader_link("/reader/cover/", bid),
                 "tag": "看书", "lens": "book",
             })
         return out
@@ -237,7 +259,7 @@ async def library_items(lane: str, offset: int = 0, limit: int = 24) -> dict[str
                             "pos": 0.0, "dur": 0.0,
                             "image_url": f"{base}/api/items/{iid}/cover?width=200",
                             # pod 门户是 hash 路由：#/show/<节目id> 才是节目页（2026-11-05 实测）
-                            "deep_link": "https://audiobook.tinyseven.cc:7777/pod/#/show/%s" % iid,
+                            "deep_link": _portal_link("podcast", iid),
                             "tag": "播客", "lens": "podcast", "last": it.get("updatedAt"),
                         })
                     else:
@@ -247,7 +269,7 @@ async def library_items(lane: str, offset: int = 0, limit: int = 24) -> dict[str
                             "sub": md.get("subtitle") or "课程",
                             "pos": 0.0, "dur": float(med.get("duration") or 0),
                             "image_url": f"{base}/api/items/{iid}/cover?width=200",
-                            "deep_link": "https://audiobook.tinyseven.cc:7777/ting/#/item/%s" % iid,
+                            "deep_link": _portal_link("course", iid),
                             "tag": "听课", "lens": "course", "last": it.get("updatedAt"),
                         })
             # 在途的置顶 + 带进度
@@ -340,7 +362,7 @@ async def now_items(
                 hit["image_url"] = r.get("image_url") or ""
                 # 2026-11-05: 存档里的 deep_link 可能是旧规则产物（指向 ABS），按当前规则重算
                 if (hit.get("src") or "") == "abs" and (hit.get("ref") or ""):
-                    hit["deep_link"] = (("https://audiobook.tinyseven.cc:7777/pod/#/show/%s" % hit["ref"]) if lens == "podcast" else ("https://audiobook.tinyseven.cc:7777/ting/#/item/%s" % hit["ref"]))
+                    hit["deep_link"] = _portal_link(lens, hit["ref"])
                 else:
                     hit["deep_link"] = r.get("deep_link") or ""
                 hit["lens"] = lens or hit.get("lens") or ""
@@ -360,7 +382,7 @@ async def now_items(
                 "kind": r.get("kind") or "video", "src": r.get("source") or "", "ref": ref, "ep": ep,
                 "title": r.get("title") or "", "sub": r.get("subtitle") or "",
                 "pos": pos, "dur": float(r.get("duration_sec") or 0),
-                "deep_link": ((("https://audiobook.tinyseven.cc:7777/pod/#/show/%s" % ref) if lens == "podcast" else ("https://audiobook.tinyseven.cc:7777/ting/#/item/%s" % ref)) if (r.get("source") or "") == "abs" and ref else (r.get("deep_link") or "")),
+                "deep_link": (_portal_link(lens, ref) if (r.get("source") or "") == "abs" and ref else (r.get("deep_link") or "")),
                 "image_url": r.get("image_url") or "",
                 "tag": tag, "lens": lens,
             })

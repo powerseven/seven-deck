@@ -38,11 +38,11 @@ def _tables() -> set[str]:
 def test_fresh_db_has_schema_wal_and_tables():
     report = db.initialize()
     assert report["version"] == db.SCHEMA_VERSION
-    assert report["applied"] == [1]
+    assert report["applied"] == [1, 2]
     info = db.verify()
     assert info["journal_mode"] == "wal"
     assert info["integrity"] == "ok"
-    assert info["version"] == 1
+    assert info["version"] == 2
     expected = {
         "users", "bindings", "tokens", "bookmarks", "favorites", "annotations",
         "reminders", "pages", "notifications", "notification_reads", "plays",
@@ -73,9 +73,10 @@ def test_migration_failure_rolls_back(monkeypatch, tmp_path):
     db.initialize()
     mig_dir = tmp_path / "migrations"
     mig_dir.mkdir()
-    src = Path(db.MIGRATIONS_DIR) / "0001_init.sql"
-    shutil.copyfile(src, mig_dir / "0001_init.sql")
-    (mig_dir / "0002_bad.sql").write_text(
+    src_dir = Path(db.MIGRATIONS_DIR)
+    for name in ("0001_init.sql", "0002_binding_verification.sql"):
+        shutil.copyfile(src_dir / name, mig_dir / name)
+    (mig_dir / "0003_bad.sql").write_text(
         "CREATE TABLE should_not_exist (id INTEGER);\n"
         "INSERT INTO no_such_table VALUES (1);\n",
         encoding="utf-8",
@@ -87,7 +88,7 @@ def test_migration_failure_rolls_back(monkeypatch, tmp_path):
 
     con = sqlite3.connect(str(db.db_path()))
     try:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 2
         names = {
             str(r[0])
             for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -155,7 +156,7 @@ def test_two_processes_initialize_once():
     ]
     outs = [p.communicate(timeout=60) for p in procs]
     assert [p.returncode for p in procs] == [0, 0], outs
-    assert db.verify()["version"] == 1
+    assert db.verify()["version"] == 2
     assert db.verify()["integrity"] == "ok"
 
 

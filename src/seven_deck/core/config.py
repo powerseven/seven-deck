@@ -63,27 +63,51 @@ class Settings:
         self.deck_public = _url("DECK_PUBLIC_URL")
 
         self.emby_url = _url("EMBY_URL")
-        self.emby_public = _url("EMBY_PUBLIC_URL") or self.emby_url
+        self.emby_public_raw = _url("EMBY_PUBLIC_URL")
+        self.emby_public = self.emby_public_raw or self.emby_url
         self.emby_key = os.getenv("EMBY_API_KEY", "")
         self.emby_user = os.getenv("EMBY_USER_ID", "")
 
         self.abs_url = _url("ABS_URL")
-        self.abs_public = _url("ABS_PUBLIC_URL") or self.abs_url
+        self.abs_public_raw = _url("ABS_PUBLIC_URL")
+        self.abs_public = self.abs_public_raw or self.abs_url
         self.abs_key = os.getenv("ABS_API_KEY", "")
         self.abs_user = os.getenv("ABS_USER_ID", "")
         # 页面内播放器写进度用的密钥：必须属于「继续卡读的那个人」（0039）
         self.abs_root_key = os.getenv("ABS_ROOT_API_KEY", "")
 
         self.qb_url = _url("QB_URL")
+        self.qb_public_raw = _url("QB_PUBLIC_URL")
+        self.qb_public = self.qb_public_raw or self.qb_url
         self.qb_user = os.getenv("QB_USERNAME", "")
         self.qb_pass = os.getenv("QB_PASSWORD", "")
 
         # MoviePilot（免登录用，decisions/0016）
         self.mp_url = _url("MP_URL")
-        self.mp_public = _url("MP_PUBLIC_URL") or self.mp_url
+        self.mp_public_raw = _url("MP_PUBLIC_URL")
+        self.mp_public = self.mp_public_raw or self.mp_url
         # 可选：填了这两个就给管理员播种
         self.mp_user = os.getenv("MP_USER", "")
         self.mp_pass = os.getenv("MP_PASSWORD", "")
+
+        # 看书 / Krea（decisions/0092）：仓库里只有 reader/七小书，Krea 暂按
+        # 同一个系统的别名处理。KREA_* 优先，READER_* 兜底；两套地址不会同时生效。
+        self.reader_url = _url("KREA_URL") or _url("READER_URL")
+        self.reader_public_raw = _url("KREA_PUBLIC_URL") or _url("READER_PUBLIC_URL")
+        # 局域网可用：未配置公网时回退内网（0005/0082）。账号中心只用 raw 值。
+        self.reader_public = self.reader_public_raw or self.reader_url
+        # ting / pod 与 ABS 同域：公网地址可由 ABS_PUBLIC_URL 派生，避免再配一遍。
+        abs_public_raw = self.abs_public_raw
+        self.ting_url = _url("TING_URL")
+        self.ting_public_raw = _url("TING_PUBLIC_URL") or (
+            abs_public_raw + "/ting" if abs_public_raw else ""
+        )
+        self.ting_public = self.ting_public_raw
+        self.pod_url = _url("POD_URL")
+        self.pod_public_raw = _url("POD_PUBLIC_URL") or (
+            abs_public_raw + "/pod" if abs_public_raw else ""
+        )
+        self.pod_public = self.pod_public_raw
 
         # 一站式登录用到的其余应用（decisions/0017）
         self.pdf_url = _url("PDF_URL")               # Stirling PDF
@@ -120,7 +144,10 @@ class Settings:
         self.calibre_app_db = os.getenv("CALIBRE_APP_DB", "/data/calibre/app.db")
         # Calibre-Web 的网页端（免登录用，decisions/0014）：取数走内网，链接走公网
         self.calibre_url = _url("CALIBRE_URL")
-        self.calibre_public = _url("CALIBRE_PUBLIC_URL") or self.calibre_url
+        self.cw_url = _url("CW_URL")  # 兼容旧部署；优先于 CALIBRE_URL
+        self.calibre_public_raw = _url("CALIBRE_PUBLIC_URL")
+        # 深链的旧兼容回退：未配 PUBLIC 时回退内网，CW_URL 优先（P2-2）。
+        self.calibre_public = self.calibre_public_raw or self.cw_url or self.calibre_url
         # 可选：有这两个就用它们给管理员播种（否则管理员自己绑一次）
         self.calibre_user = os.getenv("CALIBRE_USER", "")
         self.calibre_pass = os.getenv("CALIBRE_PASSWORD", "")
@@ -154,6 +181,25 @@ class Settings:
     @property
     def verify_tls(self) -> bool:
         return not self.insecure
+
+    @property
+    def effective_calibre_url(self) -> str:
+        """Calibre-Web 取数地址：`CW_URL` 兼容旧部署，优先于 `CALIBRE_URL`。
+
+        账号中心、适配器与 book_session 必须用同一条解析，否则「只配 CW_URL」
+        的部署会出现页面显示未配置、绑定却又能走通的分裂（评审 P2-2）。
+        """
+        return (self.cw_url or self.calibre_url or "").rstrip("/")
+
+    @property
+    def effective_book_public_raw(self) -> str:
+        """看书公网 origin 的显式值：`READER/KREA_PUBLIC_URL` 与 `CALIBRE_PUBLIC_URL` 共用。
+
+        两个键指向同一个 book 域（reader 在 `/reader/`，Calibre-Web 在根路径）。
+        只配其中一个时，账号中心与 handoff 必须得到同一个 origin，不能一边有
+        「打开」而另一边 400 `not_configured`（评审 P2-3）。
+        """
+        return self.reader_public_raw or self.calibre_public_raw
 
 
 settings = Settings()

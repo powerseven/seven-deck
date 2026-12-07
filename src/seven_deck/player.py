@@ -71,7 +71,16 @@ def _public_item(item: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-async def resolve(source: str, ref: str, episode_id: str = "") -> dict[str, Any]:
+def _emby_uid(user: dict[str, Any] | None) -> str:
+    """播放身份与音乐列表同源：成员映射 → 家庭默认库（评审 P2-2）。"""
+    from .services.music import music_effective_uid
+
+    return music_effective_uid(user or {})
+
+
+async def resolve(
+    source: str, ref: str, episode_id: str = "", user: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """给前端-playlist：轨道表、起点、能不能记进度。
 
     出门前过一道 `_public_item`——适配器给的形状是**后端自己取流用的**，
@@ -82,7 +91,7 @@ async def resolve(source: str, ref: str, episode_id: str = "") -> dict[str, Any]
     if source == "abs":
         item = await abs_audio.audio_item(ref, episode_id)
     else:
-        item = await emby_audio.audio_item(ref)
+        item = await emby_audio.audio_item(ref, _emby_uid(user))
     if not item:
         return {"ok": False, "error": "这个条目没找到，或服务没配好"}
     out = _public_item(item)
@@ -90,14 +99,17 @@ async def resolve(source: str, ref: str, episode_id: str = "") -> dict[str, Any]
     return out
 
 
-async def stream(source: str, ref: str, index: int, range_header: str) -> Response:
+async def stream(
+    source: str, ref: str, index: int, range_header: str,
+    user: dict[str, Any] | None = None,
+) -> Response:
     """把上游音频字节流原样交给浏览器（Range 照搬，转码与否听上游的）。"""
     if not _clean(source, ref):
         return Response("来源或条目不对", status_code=400)
     if source == "abs":
         item = await abs_audio.audio_item(ref)
     else:
-        item = await emby_audio.audio_item(ref)
+        item = await emby_audio.audio_item(ref, _emby_uid(user))
     track = next((t for t in (item or {}).get("tracks") or [] if t.get("index") == index), None)
     if not track or not track.get("url"):
         return Response("没有这一轨", status_code=404)
@@ -172,7 +184,9 @@ def parse_lrc(raw: str) -> list[tuple[float, str]]:
     return lines
 
 
-async def lyrics(source: str, ref: str) -> dict[str, Any]:
+async def lyrics(
+    source: str, ref: str, user: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """给前端歌词（decisions/0042）：以来自解析器拆好的（秒，一句）行。
 
     只有 Emby 歌有（FLAC 内嵌 LRC 轨）；ABS 是说话的，没有这东西。
@@ -182,7 +196,7 @@ async def lyrics(source: str, ref: str) -> dict[str, Any]:
         return {"ok": False, "error": "来源或条目不对", "lines": []}
     if source != "emby":
         return {"ok": True, "lines": []}
-    g = await emby_audio.music_lyrics(ref)
+    g = await emby_audio.music_lyrics(ref, _emby_uid(user))
     if not g:
         return {"ok": True, "lines": []}
     return {"ok": True, "lines": parse_lrc(g.get("lrc") or "")}

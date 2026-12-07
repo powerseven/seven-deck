@@ -33,20 +33,20 @@ a{color:inherit}
 .app{display:grid;grid-template-columns:var(--side) 1fr;height:calc(100vh - var(--bar))}
 
 /* Emby 登录闸门（decisions/0077）：没登录 Emby 就只看得到这张卡 */
-#gate{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:var(--bg)}
-#gate.on{display:grid}
-#gate .box{width:min(380px,calc(100vw - 40px));background:var(--panel);border:1px solid var(--line);
+#gate,#libErr{position:fixed;inset:0;z-index:60;display:none;place-items:center;background:var(--bg)}
+#gate.on,#libErr.on{display:grid}
+#gate .box,#libErr .box{width:min(380px,calc(100vw - 40px));background:var(--panel);border:1px solid var(--line);
   border-radius:18px;padding:28px;box-shadow:var(--shadow)}
-#gate h1{margin:0 0 6px;font-size:22px;letter-spacing:-.01em}
-#gate p{margin:0 0 18px;color:var(--muted);font-size:13px;line-height:1.6}
+#gate h1,#libErr h1{margin:0 0 6px;font-size:22px;letter-spacing:-.01em}
+#gate p,#libErr p{margin:0 0 18px;color:var(--muted);font-size:13px;line-height:1.6}
 #gate label{display:block;font-size:12px;color:var(--muted);margin:12px 0 5px}
 #gate input{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);
   background:var(--panel2);color:var(--txt);outline:0}
 #gate input:focus{border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
-#gate button{width:100%;margin-top:18px;padding:12px;border-radius:11px;background:var(--accent);
+#gate button,#libErr button{width:100%;margin-top:18px;padding:12px;border-radius:11px;background:var(--accent);
   color:#fff;font-weight:600}
 #gate .err{color:#e5484d;font-size:12.5px;margin-top:10px;min-height:16px}
-#gate .tip{margin-top:14px;font-size:11.5px;color:var(--muted)}
+#gate .tip,#libErr .tip{margin-top:14px;font-size:11.5px;color:var(--muted)}
 
 
 /* 全屏歌词「神火模式」（decisions/0078）：封面做背景、只显示当前+下一句，
@@ -280,9 +280,18 @@ main{overflow:auto;padding:0 30px 36px}
   </form>
 </div>
 
+<div id="libErr">
+  <div class="box">
+    <h1>音乐库连不上</h1>
+    <p id="libErrMsg">Emby 暂时不可用，请稍后重试。</p>
+    <button type="button" onclick="retryMusic()">重试</button>
+    <div class="tip">只影响音乐这一块，首页和其他服务不受影响。</div>
+  </div>
+</div>
+
 <div class="app">
   <aside>
-    <div class="brand"><span class="logo">♪</span><div>七小站<small>MUSIC</small></div></div>
+    <a class="brand" href="/" title="回七小站" style="color:inherit;text-decoration:none"><span class="logo">♪</span><div>七小站<small>MUSIC</small></div></a>
     <nav>
       <button class="on" data-view="home"><span class="ico">⌂</span>首页</button>
       <button data-view="albums"><span class="ico">☰</span>专辑</button>
@@ -466,6 +475,11 @@ async function loadHome(){
     api('/api/music/albums?sort=DateCreated&limit=12'),
     api('/api/music/albums?sort=SortName&limit=12'),
   ]);
+  if(rec.ok===false||all.ok===false){
+    showLibError(rec.error||all.error||'音乐库连不上，请稍后重试。');
+    $('foot').textContent='音乐库连不上';
+    return;
+  }
   $('recent').innerHTML=(rec.items||[]).map(card).join('')||'<div class="empty">还没有专辑</div>';
   $('someAlbums').innerHTML=(all.items||[]).map(card).join('')||'';
   const h=(rec.items||[])[0];
@@ -485,6 +499,7 @@ async function loadHome(){
 async function loadAlbums(reset){
   if(reset){state.start=0;state.hasMore=true;state.albums=[];}
   const r=await api(`/api/music/albums?sort=${encodeURIComponent(state.sort)}&limit=${PAGE}&start=${state.start}`);
+  if(r.retry){ showLibError(r.error||'音乐库连不上，请稍后重试。'); $('foot').textContent='音乐库连不上'; return; }
   const items=r.items||[];
   state.albums=state.albums.concat(items);
   state.start+=items.length;
@@ -499,12 +514,14 @@ function loadMore(){loadAlbums(false);}
 
 async function loadArtists(){
   const r=await api('/api/music/artists?limit=200');
+  if(r.retry){ showLibError(r.error||'音乐库连不上，请稍后重试。'); $('foot').textContent='音乐库连不上'; return; }
   $('artistGrid').innerHTML=(r.items||[]).map(artistCard).join('')||'<div class="empty">没有艺人</div>';
   show('artists');
 }
 
 async function openArtist(id,name){
   const r=await api(`/api/music/artists/${encodeURIComponent(id)}/albums`);
+  if(r.retry){ showLibError(r.error||'音乐库连不上，请稍后重试。'); $('foot').textContent='音乐库连不上'; return; }
   state.albums=r.items||[];
   $('albumGrid').innerHTML=state.albums.map(card).join('')||'<div class="empty">这位艺人还没有专辑</div>';
   $('albumsTitle').textContent=name;
@@ -518,6 +535,7 @@ async function openAlbum(id){
   $('albumDetail').innerHTML='<div class="empty">读取专辑…</div>';
   $('albumTracks').innerHTML='';
   const r=await api('/api/music/albums/'+encodeURIComponent(id));
+  if(r.retry){ showLibError(r.error||'音乐库连不上，请稍后重试。'); $('foot').textContent='音乐库连不上'; return; }
   if(!r.ok){ $('albumDetail').innerHTML='<div class="empty">这张专辑取不到</div>'; return; }
   const a=r.album;
   state.currentAlbum=a;
@@ -544,6 +562,7 @@ async function doSearch(q){
   $('searchTitle').textContent='搜索「'+q+'」';
   $('searchList').innerHTML='<div class="empty">搜索中…</div>';
   const r=await api('/api/music/search?q='+encodeURIComponent(q)+'&limit=30');
+  if(r.retry){ showLibError(r.error||'音乐库连不上，请稍后重试。'); $('foot').textContent='音乐库连不上'; return; }
   const items=r.items||[];
   state.search=items;
   $('searchList').innerHTML=items.length?items.map((s,i)=>`
@@ -566,6 +585,7 @@ async function openPlaylist(name){
   $('plTitle').textContent=name;
   $('plTracks').innerHTML='<div class="empty">读取歌单…</div>';
   const r=await api('/api/music/playlists/'+encodeURIComponent(name)).catch(()=>null);
+  if(r&&r.retry){ showLibError(r.error||'音乐库连不上，请稍后重试。'); $('foot').textContent='音乐库连不上'; return; }
   if(!r||!r.ok){ $('plTracks').innerHTML='<div class="empty">这个歌单读不到</div>'; return; }
   state.playlist=r.tracks||[];
   $('plCount').textContent=`${r.tracks.length} 首${r.missing?` · ${r.missing} 首未匹配`:''}`;
@@ -623,6 +643,7 @@ function playFavorite(i){
 async function openRecent(){
   show('recent');
   const r=await api('/api/music/recent?limit=50').catch(()=>null);
+  if(r&&r.retry){ showLibError(r.error||'音乐库连不上，请稍后重试。'); $('foot').textContent='音乐库连不上'; return; }
   state.recent=(r&&r.items)||[];
   $('recCount').textContent=state.recent.length+' 条';
   $('recTracks').innerHTML=state.recent.length?trackRows(state.recent,'playRecent'):'<div class="empty">还没有播放记录</div>';
@@ -843,13 +864,29 @@ document.addEventListener('keydown',e=>{
 
 /* ── Emby 账号上下文（decisions/0077）──────────────────────── */
 async function loadContext(){
-  const r=await api('/api/music/context').catch(()=>null);
-  if(!r||!r.ok) return false;
+  let r=null;
+  try{ r=await api('/api/music/context'); }catch(e){ r=null; }
+  // 服务端 500 / 网络断是故障，不是「没绑定」：不能把页面推回绑定表单。
+  if(!r||!r.ok){ $('foot').textContent='音乐库连不上'; return 'error'; }
   const n=(r.emby&&r.emby.name)||'';
-  if(r.bound) $('foot').textContent = `Emby · ${n}`;
-  return !!r.bound;
+  if(r.default_used) $('foot').textContent = '家庭默认库（未绑定 Emby）';
+  else if(r.bound) $('foot').textContent = `Emby · ${n}`;
+  if(r.error){ $('foot').textContent='音乐库连不上'; return 'error'; }
+  // 配置没齐（EMBY_URL / EMBY_API_KEY / 默认 uid）时数据接口也会 403：
+  // 必须先显示绑定/配置提示，不能藏 gate 再拉一个空库（评审 P1-1）。
+  if(!r.configured){ $('gErr').textContent = '音乐库还没配置好，请联系管理员'; return 'gate'; }
+  // 家庭默认库也能放：没绑的人不该被登录门拦住（decisions/0091）。
+  return (r.bound || r.default_used) ? 'ok' : 'gate';
 }
+function showLibError(msg){
+  $('libErrMsg').textContent = msg || '音乐库连不上，请稍后重试。';
+  $('libErr').classList.add('on');
+  showGate(false);
+}
+function hideLibError(){ $('libErr').classList.remove('on'); }
+function retryMusic(){ hideLibError(); boot(); }
 function showGate(on){
+  if(on) hideLibError();
   $('gate').classList.toggle('on', !!on);
 }
 async function bindEmby(ev){
@@ -876,13 +913,19 @@ document.querySelectorAll('#quick button[data-sort]').forEach(b=>{
 });
 
 /* ── 启动 ───────────────────────────────────────────────── */
-(async function boot(){
-  const ok = await loadContext().catch(()=>false);
-  if(!ok){ showGate(true); return; }
+async function boot(){
+  const st = await loadContext().catch(()=> 'error');
+  if(st !== 'ok'){
+    if(st === 'gate') showGate(true);
+    else showLibError('音乐库连不上，请稍后重试。');
+    return;
+  }
+  hideLibError();
   loadPlaylists().catch(()=>{});
   loadFavSet().catch(()=>{});
-  loadHome().catch(()=>{ $('foot').textContent='音乐库连不上'; });
-})();
+  loadHome().catch(()=>{ showLibError('音乐库连不上，请稍后重试。'); });
+}
+boot();
 </script>
 </body>
 </html>

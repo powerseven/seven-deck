@@ -29,9 +29,19 @@ class VersionResponse(ResponseModel):
     uptime: str = ""
 
 
+class ServiceStatusModel(ResponseModel):
+    id: str = ""
+    name: str = ""
+    status: str = ""
+    checked_at: str = ""
+    required: bool = False
+
+
 class ServiceHealthResponse(ResponseModel):
     ok: bool = True
     up: dict[str, bool] = Field(default_factory=dict)
+    services: list[ServiceStatusModel] = Field(default_factory=list)
+    checked_at: str = ""
     error: str = ""
 
 

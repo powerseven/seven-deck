@@ -108,21 +108,47 @@ async def api_me_bindings(request: Request) -> JSONResponse:
                         headers={"Cache-Control": "no-store"})
 
 @router.get("/api/me/bindings/check", response_model=BindingListResponse)
-async def api_me_bindings_check(request: Request) -> JSONResponse:
+async def api_me_bindings_check(request: Request, svc: str = Query("")) -> JSONResponse:
     """用已存凭据**真实登录**一次，标出失效项（2026-11-05）。
-    只测已绑的那几项，不做 14 项全量探测。"""
+
+    2026-12（decisions/0091）：可选 `?svc=` 只验一项；不传则对全部绑定项
+    并发验证。别名 `reader`/`krea` 解析到 `calibre`，响应仍用展示 key。
+    """
     u = _current_user(request)
     if u is None:
         return _denied_user()
     uid = u.get("id") or ""
+    wanted = ""
+    if svc:
+        try:
+            wanted = catalog_svc.resolve(svc)
+        except ValueError:
+            return JSONResponse({"ok": False, "error": "bad_request", "hint": "不认识的服务"},
+                                status_code=400)
 
+    states = await bindcheck_svc.verify_many(uid, [wanted] if wanted else None)
     rows = _bindings_snapshot(uid)
     result = []
     for r in rows:
+        if wanted and r["binding_key"] != wanted:
+            continue
         if not r["bound"]:
             r["valid"] = None          # 未绑定，不判有效/失效
         else:
-            r["valid"] = bindcheck_svc.verify(uid, r["key"])
+            state = states.get(r["key"])
+            if state is not None:
+                # 验证刚写过库，重新读取状态；直接按 state 派生避免同事务缓存问题。
+                status = {
+                    "ok": "bound",
+                    "auth_failed": "stale",
+                    "mismatch": "stale",
+                    "unreachable": "service_offline",
+                    "unconfigured": "unconfigured",
+                }.get(state, r["status"])
+                r["status"] = status
+                r["valid"] = catalog_svc.valid_of(status)
+            else:
+                r["valid"] = catalog_svc.valid_of(r["status"])
         result.append(r)
     return JSONResponse({"ok": True, "bindings": result}, headers={"Cache-Control": "no-store"})
 
@@ -131,16 +157,33 @@ async def api_me_bind(svc: str, request: Request) -> JSONResponse:
     u = _current_user(request)
     if u is None:
         return _denied_user()
+    try:
+        binding_key = catalog_svc.resolve(svc)
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "bad_request", "hint": "不认识的服务"},
+                            status_code=400)
     body = await read_model(request, BindingCreate)
     username = (body.username or "").strip()
     password = body.password
     if not username or not password:
         return JSONResponse({"ok": False, "error": "账号和密码都要填"}, status_code=400)
     try:
-        await _bind_user_svc(u.get("id") or "", svc, username, password)
+        await _bind_user_svc(u.get("id") or "", binding_key, username, password, source="self")
     except Exception as exc:  # noqa: BLE001
         log.warning("bind user failed: %s", type(exc).__name__)
+        audit_svc.record(
+            "binding.bind",
+            {"service": binding_key, "requested": svc, "username": username},
+            {"ok": False, "error": accounts.bind_error(exc)[1].get("error", "")},
+            user=u.get("name") or "",
+        )
         return _bind_error(exc)
+    audit_svc.record(
+        "binding.bind",
+        {"service": binding_key, "requested": svc, "username": username, "source": "self"},
+        {"ok": True},
+        user=u.get("name") or "",
+    )
     return JSONResponse({"ok": True, "bindings": _bindings_snapshot(u.get("id") or "")})
 
 @router.delete("/api/me/bindings/{svc}", response_model=BindingListResponse)
@@ -148,7 +191,18 @@ async def api_me_unbind(svc: str, request: Request) -> JSONResponse:
     u = _current_user(request)
     if u is None:
         return _denied_user()
-    vault_svc.clear(u.get("id") or "", svc)
+    try:
+        binding_key = catalog_svc.resolve(svc)
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "bad_request", "hint": "不认识的服务"},
+                            status_code=400)
+    removed = vault_svc.clear(u.get("id") or "", binding_key)
+    audit_svc.record(
+        "binding.unbind",
+        {"service": binding_key, "requested": svc},
+        {"ok": bool(removed)},
+        user=u.get("name") or "",
+    )
     return JSONResponse({"ok": True, "bindings": _bindings_snapshot(u.get("id") or "")})
 
 @router.get("/api/ensure-book-session")
@@ -169,7 +223,7 @@ async def ensure_book_session(request: Request) -> Response:
     uname = (cred.get("username") or "").strip()
     upass = cred.get("password") or ""
     if not uname or not upass:
-        return JSONResponse({"ok": False, "error": "未绑定书库账号，请先在「我的账号 → 应用绑定」里绑定 Calibre-Web"}, status_code=403)
+        return JSONResponse({"ok": False, "error": "未绑定书库账号，请先在「账号中心」里绑定 Calibre-Web"}, status_code=403)
 
     new_sess = book_svc._cw_login(uname, upass)
     if not new_sess:

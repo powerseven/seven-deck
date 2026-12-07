@@ -18,7 +18,13 @@ import httpx
 from . import netutil
 from .config import settings
 
-CW_BASE = "http://192.168.31.231:8083"
+#: 兼容旧测试/部署的显式覆盖；生产为空时走 Settings（不再写死内网 IP）。
+CW_BASE = ""
+
+
+def cw_base() -> str:
+    """CW 取数地址：显式覆盖优先，否则 Settings 的 CW_URL → CALIBRE_URL。"""
+    return (CW_BASE or settings.effective_calibre_url or "").rstrip("/")
 TIMEOUT = 8
 
 
@@ -51,7 +57,7 @@ def _who_is(cookie_header: str) -> str:
     try:
         with _http_client() as client:
             r = client.get(
-                CW_BASE + "/",
+                cw_base() + "/",
                 headers={"Cookie": cookie_header, "User-Agent": "deck-verify"},
             )
             html = r.text
@@ -88,7 +94,7 @@ def _cw_login(username: str, password: str) -> str:
     ua = {"User-Agent": "seven-deck/1.0"}
     try:
         with _http_client() as client:
-            page_resp = client.get(CW_BASE + "/login", headers=ua)
+            page_resp = client.get(cw_base() + "/login", headers=ua)
             page = page_resp.text
             m = re.search(r'name="csrf_token"[^>]*value="([^"]+)"', page)
             if not m:
@@ -105,7 +111,7 @@ def _cw_login(username: str, password: str) -> str:
             headers = {"Content-Type": "application/x-www-form-urlencoded", **ua}
             if cookies:
                 headers["Cookie"] = cookies
-            home = client.post(CW_BASE + "/login", content=body.encode(), headers=headers)
+            home = client.post(cw_base() + "/login", content=body.encode(), headers=headers)
             if 'name="password"' in home.text:
                 return ""                      # 还停在登录页 → 密码不对
             for raw in home.headers.get_list("set-cookie") or []:

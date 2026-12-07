@@ -25,7 +25,6 @@ class BindCredentialModel(ResponseModel):
     label: str = ""
     bound: bool = False
     username: str = ""
-    internal_url: str = ""
 
 
 class BindStatusResponse(ResponseModel):

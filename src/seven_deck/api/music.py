@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+
 from .deps import *
 
 router = APIRouter()
+log = logging.getLogger(__name__)
+
+
+def _upstream_error(exc: Exception) -> str:
+    """Emby 抖动时给页面一句可识别的话，绝不把异常漏成 500（评审 MU4）。"""
+    return f"取不到音乐库：{type(exc).__name__}"
 
 
 @router.get("/music")
@@ -34,9 +42,15 @@ async def api_music_albums(
         return _denied_user()
     if sort not in ("SortName", "DateCreated", "ProductionYear"):
         sort = "SortName"
-    return JSONResponse(
-        {"ok": True, "items": await music_svc.music_albums(limit, start, sort, _music_emby_uid(user))}
-    )
+    try:
+        items = await music_svc.music_albums(limit, start, sort, _music_effective_uid(user))
+    except Exception as exc:  # noqa: BLE001 - 上游故障只降级本块
+        log.warning("music upstream failed: %s", type(exc).__name__)
+        return JSONResponse(
+            {"ok": False, "error": _upstream_error(exc), "items": [],
+             "source": "emby", "filter": "albums", "retry": True}
+        )
+    return JSONResponse({"ok": True, "items": items})
 
 @router.get("/api/music/artists", response_model=MusicArtistListResponse)
 async def api_music_artists(
@@ -45,16 +59,28 @@ async def api_music_artists(
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    return JSONResponse(
-        {"ok": True, "items": await music_svc.music_artists(limit, _music_emby_uid(user))}
-    )
+    try:
+        items = await music_svc.music_artists(limit, _music_effective_uid(user))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("music upstream failed: %s", type(exc).__name__)
+        return JSONResponse(
+            {"ok": False, "error": _upstream_error(exc), "items": [],
+             "source": "emby", "filter": "artists", "retry": True}
+        )
+    return JSONResponse({"ok": True, "items": items})
 
 @router.get("/api/music/albums/{album_id}", response_model=MusicAlbumResponse)
 async def api_music_album(request: Request, album_id: str) -> JSONResponse:
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    row = await music_svc.music_album(album_id, _music_emby_uid(user))
+    try:
+        row = await music_svc.music_album(album_id, _music_effective_uid(user))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("music upstream failed: %s", type(exc).__name__)
+        return JSONResponse(
+            {"ok": False, "error": _upstream_error(exc), "album": {}, "retry": True}
+        )
     if row is None:
         return JSONResponse({"ok": False, "error": "专辑不存在或取不到"}, status_code=404)
     return JSONResponse({"ok": True, "album": row})
@@ -64,14 +90,17 @@ async def api_music_artist_albums(request: Request, artist_id: str) -> JSONRespo
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    return JSONResponse(
-        {
-            "ok": True,
-            "items": await music_svc.music_artist_albums(
-                artist_id, user_id=_music_emby_uid(user)
-            ),
-        }
-    )
+    try:
+        items = await music_svc.music_artist_albums(
+            artist_id, user_id=_music_effective_uid(user)
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.warning("music upstream failed: %s", type(exc).__name__)
+        return JSONResponse(
+            {"ok": False, "error": _upstream_error(exc), "items": [],
+             "source": "emby", "filter": "albums", "retry": True}
+        )
+    return JSONResponse({"ok": True, "items": items})
 
 @router.get("/api/music/search", response_model=MusicSearchResponse)
 async def api_music_search(
@@ -80,9 +109,16 @@ async def api_music_search(
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    rows = (
-        await music_svc.music_search(q, limit, _music_emby_uid(user)) if q.strip() else []
-    )
+    if not q.strip():
+        return JSONResponse({"ok": True, "items": []})
+    try:
+        rows = await music_svc.music_search(q, limit, _music_effective_uid(user))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("music upstream failed: %s", type(exc).__name__)
+        return JSONResponse(
+            {"ok": False, "error": _upstream_error(exc), "items": [],
+             "source": "emby", "filter": "search", "retry": True}
+        )
     return JSONResponse({"ok": True, "items": rows})
 
 @router.get("/api/music/playlists", response_model=MusicPlaylistListResponse)
@@ -99,7 +135,14 @@ async def api_music_playlist(request: Request, name: str) -> JSONResponse:
     if path is None:
         return JSONResponse({"ok": False, "error": "找不到这个歌单"}, status_code=404)
     files = playlists.entries(path)
-    tracks = await music_svc.music_resolve_files(files)
+    try:
+        tracks = await music_svc.music_resolve_files(files)
+    except Exception as exc:  # noqa: BLE001 - Emby 挂了歌单也不能 500
+        log.warning("music upstream failed: %s", type(exc).__name__)
+        return JSONResponse(
+            {"ok": False, "error": _upstream_error(exc), "name": path.stem,
+             "total": len(files), "missing": len(files), "tracks": [], "retry": True}
+        )
     return JSONResponse(
         {
             "ok": True,
@@ -136,7 +179,14 @@ async def api_music_recent(
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    rows = await music_svc.music_recent(_music_emby_uid(user), limit)
+    try:
+        rows = await music_svc.music_recent(_music_effective_uid(user), limit)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("music upstream failed: %s", type(exc).__name__)
+        return JSONResponse(
+            {"ok": False, "error": _upstream_error(exc), "items": [],
+             "source": "emby", "filter": "recent", "retry": True}
+        )
     source = "emby"
     if not rows:
         rows = [r for r in music_svc.plays_tail(limit) if str(r.get("src") or "") == "emby"]
@@ -149,9 +199,28 @@ async def api_music_context(request: Request) -> JSONResponse:
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    uid = _music_emby_uid(user)
-    info = await music_svc.music_user(uid)
-    return JSONResponse({"ok": True, "bound": bool(uid), "emby": info})
+    mapped = _music_emby_uid(user)
+    bound = bool(mapped)
+    default_used = (not bound) and bool(settings.emby_user)
+    uid = _music_effective_uid(user)
+    display_uid = uid or settings.emby_user
+    info = None
+    error = ""
+    if display_uid:
+        try:
+            info = await music_svc.music_user(display_uid)
+        except Exception as exc:  # noqa: BLE001 - 用户信息挂了不能把页面推回登录门
+            log.warning("music upstream failed: %s", type(exc).__name__)
+            error = _upstream_error(exc)
+    return JSONResponse({
+        "ok": True,
+        "bound": bound,
+        "default_used": default_used,
+        "configured": bool(settings.emby_url and settings.emby_key and uid),
+        "emby": info,
+        "error": error,
+        "retry": bool(error),
+    })
 
 @router.get("/api/music", response_model=MusicItemsResponse)
 async def api_music(request: Request) -> JSONResponse:

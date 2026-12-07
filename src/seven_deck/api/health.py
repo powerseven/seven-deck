@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import time
 
 from .deps import *
@@ -96,14 +95,66 @@ async def service_health(request: Request) -> Response:
             headers={"Cache-Control": "no-store"},
         )
     try:
-        result = await health_svc.probe()
+        detail = await health_svc.probe_detail()
     except Exception as exc:  # noqa: BLE001
         log.warning("service health probe failed: %s", type(exc).__name__)
         return JSONResponse(
-            {"ok": False, "error": str(exc), "up": {}},
+            {"ok": False, "error": str(exc), "up": {}, "services": []},
             headers={"Cache-Control": "no-store"},
         )
-    return JSONResponse({"ok": True, "up": result}, headers={"Cache-Control": "no-store"})
+
+    def _iso(ts: float) -> str:
+        if not ts:
+            return ""
+        from datetime import datetime, timezone
+
+        return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat(timespec="seconds")
+
+    required_ids = {spec.key for spec in catalog_svc.REQUIRED}
+    required_configured = {spec.key: catalog_svc.configured(spec) for spec in catalog_svc.REQUIRED}
+    # 未配置的必需服务不能因为旧缓存/旧目标还留在 up 里而显示在线。
+    up = {
+        key: bool(item.get("up"))
+        for key, item in detail.items()
+        if key not in required_ids or required_configured.get(key, False)
+    }
+    rows: list[dict] = []
+    for spec in catalog_svc.REQUIRED:
+        item = detail.get(spec.key)
+        configured = catalog_svc.configured(spec)
+        if not configured:
+            # 未配置优先于任何探测结果：旧缓存/旧目标不能把「没配」显示成在线，
+            # 也不能掩盖服务已被停用（评审 P1-1）。
+            status, checked_at = "unconfigured", ""
+        elif item is not None:
+            status = str(item.get("status") or ("up" if item.get("up") else "down"))
+            checked_at = _iso(item.get("checked_at") or 0)
+        else:
+            # 已配置但不在本轮探测目标里：绝不冒充在线（0091/0093）。
+            status, checked_at = "unknown", ""
+        rows.append({
+            "id": spec.key,
+            "name": spec.label,
+            "status": status,
+            "checked_at": checked_at,
+            "required": True,
+        })
+    known = {str(c.id): c.name for c in health_svc.load_services()}
+    for key, item in detail.items():
+        if key in required_ids:
+            continue
+        rows.append({
+            "id": key,
+            "name": known.get(key, key),
+            "status": str(item.get("status") or ("up" if item.get("up") else "down")),
+            "checked_at": _iso(item.get("checked_at") or 0),
+            "required": False,
+        })
+    checked = max((float(v.get("checked_at") or 0) for v in detail.values()), default=0.0)
+    return JSONResponse(
+        {"ok": True, "up": up, "services": rows, "checked_at": _iso(checked)},
+        headers={"Cache-Control": "no-store"},
+    )
 
 @router.get("/api/health/sso", response_model=SSOHealthResponse)
 async def api_health_sso(request: Request) -> JSONResponse:
@@ -126,8 +177,8 @@ async def api_health_sso(request: Request) -> JSONResponse:
         log.warning("calibre credential read failed: %s", type(exc).__name__)
         cred = None
     has_cred = bool(cred and cred.get("username") and cred.get("password"))
-    out["steps"].append({"step": "应用绑定（calibre）", "ok": has_cred,
-                         "hint": "" if has_cred else "到「应用绑定」里绑一次 Calibre-Web"})
+    out["steps"].append({"step": "账号映射（calibre）", "ok": has_cred,
+                         "hint": "" if has_cred else "到「账号中心」里绑一次 Calibre-Web"})
     if not has_cred:
         return JSONResponse(out)
 
@@ -138,7 +189,7 @@ async def api_health_sso(request: Request) -> JSONResponse:
         return JSONResponse(out)
 
     import httpx
-    url = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/") + "/reader/api/home"
+    url = (settings.reader_url or "").rstrip("/") + "/reader/api/home"
     try:
         async with http_svc.make_client(settings, timeout=httpx.Timeout(2.0, connect=1.0),
                                follow_redirects=False) as client:

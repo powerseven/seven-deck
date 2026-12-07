@@ -82,45 +82,105 @@ def writable_cookie(scope) -> bool:
     return False
 
 
-async def bind_user(uid: str, svc: str, username: str, password: str) -> None:
-    """把某个用户的某应用账号绑进 vault：先真登一次拿 token，再落库。"""
+async def bind_user(
+    uid: str, svc: str, username: str, password: str, *, source: str = "self"
+) -> None:
+    """把某个用户的某应用账号绑进 vault：先真登一次拿 token，再落库。
+
+    `svc` 先解析成底层绑定 key（`reader`/`krea` → `calibre`，decisions/0091）；
+    失败不落库、不覆盖旧凭据。成功后写 `remote_id = token_user_id`（仅
+    Emby/ABS 这类读进度也走同一身份的服务），并把验证时间记下来。
+    """
     from .. import sso as sso_apps
     from ..adapters.emby import get_server_id as emby_server_id
+    from . import catalog as catalog_svc
 
-    spec = sso_apps.get(svc)
+    binding_key = catalog_svc.resolve(svc)
+    spec = sso_apps.get(binding_key)
     if spec is None or not spec.auth:
         raise ValueError("这个应用暂时不能在这里绑定")
     info = await sso_apps.resolve(spec.auth)(settings, username, password)
     _vault.set_credential(
-        uid, svc, username, password,
+        uid, binding_key, username, password,
         token=info["token"],
         token_user_id=info.get("user_id", ""),
         server_id=info.get("server_id", ""),
         refresh=info.get("refresh", ""),
         extra=info.get("extra", ""),
+        source=source,
+        verify_state="ok",
+        last_verified_at=_vault.now_iso(),
     )
-    if svc == "emby" and not info.get("server_id"):
+    user_id = str(info.get("user_id") or "")
+    if binding_key in ("emby", "abs") and user_id:
+        _user_repo.set_binding_identity(uid, binding_key, user_id)
+    if binding_key == "emby" and not info.get("server_id"):
         try:
             sid = await emby_server_id(settings)
             if sid:
-                _vault.update_token(uid, "emby", info["token"], info["user_id"], sid)
+                _vault.update_token(uid, "emby", info["token"], user_id, sid)
         except Exception as exc:  # noqa: BLE001 - 取不到 server id 不影响绑定本身
             log.warning("emby server id lookup failed: %s", type(exc).__name__)
 
 
-def bindings_snapshot(uid: str) -> list[dict]:
-    """列出该用户在 14 个服务上的绑定状态（不测活，只读 vault）。"""
-    from .. import sso as sso_apps
+def _binding_row(uid: str, spec, row: dict | None) -> dict:
+    """把一行绑定的内部形状整理成账号中心契约（不含凭据/内网地址）。"""
+    from . import catalog as catalog_svc
 
+    is_configured = catalog_svc.configured(spec)
+    status, status_label = catalog_svc.status_of(row, spec, is_configured)
+    needs_repair = bool(
+        catalog_svc.mismatch_of(row)
+        or str((row or {}).get("verify_state") or "") == "mismatch"
+    )
+    identity = catalog_svc.identity_of(row)
+    shared = bool(identity and _user_repo.count_shared_identity(spec.binding_key, identity) > 1)
+    return {
+        "key": spec.key,
+        "label": spec.label,
+        "binding_key": spec.binding_key,
+        "bound": catalog_svc.bound_of(row),
+        "username": str((row or {}).get("username") or ""),
+        "remote_user_id": str(
+            (row or {}).get("remote_id") or (row or {}).get("token_user_id") or ""
+        ),
+        "capability": spec.capability,
+        "required": spec.required,
+        "configured": is_configured,
+        "status": status,
+        "status_label": status_label,
+        "last_verified_at": str((row or {}).get("last_verified_at") or ""),
+        "last_used_at": str((row or {}).get("last_used_at") or ""),
+        "shared": shared,
+        "source": str((row or {}).get("source") or ("legacy" if row else "")),
+        "needs_repair": needs_repair,
+        "default_then": spec.default_then,
+        # 账号中心只下发显式公网 origin；没有就为空，页面禁用「打开」。
+        "public_url": catalog_svc.public_url(spec),
+        "related": catalog_svc.related(spec),
+        "valid": catalog_svc.valid_of(status),
+    }
+
+
+def bindings_snapshot(uid: str) -> list[dict]:
+    """列出账号中心的绑定行（不测活，只读库 + 配置）。
+
+    先按 catalog 输出 5 个必需行（`reader` 行读 `calibre` 凭据），再追加其余
+    应用；不出现 `calibre` 与 `reader` 两行指向同一凭据的重复展示。
+    """
+    from . import catalog as catalog_svc
+
+    creds = _user_repo.credentials_of(uid)
     out = []
-    for a in sso_apps.APPS:
-        has = _vault.has(uid, a.key)
-        uname = _vault.username_of(uid, a.key) if has else ""
-        out.append({
-            "key": a.key, "label": a.label,
-            "bound": has, "username": uname,
-            "internal_url": getattr(a, "internal_url", ""),
-        })
+    seen: set[str] = set()
+    for spec in catalog_svc.REQUIRED:
+        row = creds.get(spec.binding_key)
+        out.append(_binding_row(uid, spec, row))
+        seen.add(spec.binding_key)
+    for spec in catalog_svc.all_specs()[len(catalog_svc.REQUIRED):]:
+        if spec.binding_key in seen:
+            continue
+        out.append(_binding_row(uid, spec, creds.get(spec.binding_key)))
     return out
 
 

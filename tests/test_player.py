@@ -249,7 +249,7 @@ def test_resolve_strips_upstream_auth_and_url(monkeypatch):
 
 def test_resolve_strips_emby_api_key(monkeypatch):
     """Emby 那条更糟：key 是拼在 url 的 query 里的，而且 url 是内网地址。"""
-    async def fake(ref):
+    async def fake(ref, user_id=""):
         return {
             "tracks": [{"index": 1, "dur": 200.0, "arr": 0.0,
                         "url": "http://emby.test/Items/111554/Download?api_key=emby-admin-key"}],
@@ -261,6 +261,32 @@ def test_resolve_strips_emby_api_key(monkeypatch):
     assert out["tracks"] == [{"index": 1, "dur": 200.0, "arr": 0.0}]
     blob = json.dumps(out)
     assert "api_key" not in blob and "emby-admin-key" not in blob
+
+
+def test_emby_playback_uses_current_member_when_family_uid_empty(monkeypatch):
+    """只按成员绑定、没配 EMBY_USER_ID 时也要能播放（评审 P2-2）。"""
+    from seven_deck.services import accounts
+
+    st = player.settings
+    monkeypatch.setattr(st, "emby_user", "", raising=False)
+    monkeypatch.setattr(st, "emby_url", "http://emby.internal", raising=False)
+    monkeypatch.setattr(st, "emby_key", "key", raising=False)
+    monkeypatch.setattr(accounts, "binding_of", lambda user: {"emby": "me-uid"})
+
+    seen: list[str] = []
+
+    async def fake(ref, user_id=""):
+        seen.append(user_id)
+        return {
+            "tracks": [{"index": 1, "dur": 200.0, "arr": 0.0,
+                        "url": "http://emby.test/Items/111554/Download?api_key=k"}],
+            "total": 200.0, "current_sec": None, "can_sync": False, "auth": {},
+        }
+
+    monkeypatch.setattr(player.emby_audio, "audio_item", fake)
+    out = asyncio.run(player.resolve("emby", "111554", "", {"id": "u1"}))
+    assert out["ok"] is True
+    assert seen == ["me-uid"]
 
 
 def test_player_route_body_carries_no_upstream_key(monkeypatch):

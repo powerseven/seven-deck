@@ -15,6 +15,7 @@ export type ErrorCode =
   | "wrong_host"
   | "auth_failed"
   | "not_bound"
+  | "not_configured"
   | "not_saved"
   | "need_calibre_login"
   | "need_user_identity"

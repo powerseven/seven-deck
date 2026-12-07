@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import secrets
 from urllib.parse import urlparse
 
@@ -19,6 +18,70 @@ from . import http, net
 from .accounts import issue_session_cookies
 
 log = logging.getLogger(__name__)
+
+#: 必需服务 → Settings 字段（decisions/0093）。账号中心与 handoff 都从这里取，
+#: 不再在代码里写死内网 IP/公网域名。
+_PUBLIC_RAW = {
+    "emby": "emby_public_raw",
+    "abs": "abs_public_raw",
+    "calibre": "calibre_public_raw",
+    "qbittorrent": "qb_public_raw",
+    "moviepilot": "mp_public_raw",
+}
+_PUBLIC_COMPAT = {
+    "emby": "emby_public",
+    "abs": "abs_public",
+    "calibre": "calibre_public",
+    "qbittorrent": "qb_public",
+    "moviepilot": "mp_public",
+}
+_INTERNAL = {
+    "emby": "emby_url",
+    "abs": "abs_url",
+    "qbittorrent": "qb_url",
+    "moviepilot": "mp_url",
+}
+
+
+def public_url(spec) -> str:
+    """应用公网 origin：显式 `*_PUBLIC_URL` 优先，未配置时保持旧有的兼容回退。
+
+    `calibre` 是看书（reader/Krea）的底层凭据 key，但账号中心与 handoff 都用
+    book 域；`READER_PUBLIC_URL` / `KREA_PUBLIC_URL` 与 `CALIBRE_PUBLIC_URL`
+    必须解析成同一个 origin，否则「账号中心能打开、handoff 却 400」（评审 P2-3）。
+    """
+    if spec is None:
+        return ""
+    if spec.key == "calibre":
+        raw = (settings.reader_public_raw or settings.calibre_public_raw or "").rstrip("/")
+        if raw:
+            # handoff 的基址必须是 origin；配置里写成 /reader/ 时不能拼出
+            # `https://book/reader/deck-go`（评审 P2-3）。
+            parsed = urlparse(raw)
+            origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else raw
+            # 显式 READER/CALIBRE_PUBLIC_URL 也要过与账号中心同一个内网校验，
+            # 否则账号中心禁用「打开」、handoff 仍把内网地址下发（评审 P3-1）。
+            return "" if net.looks_internal(origin) else origin
+    raw = getattr(settings, _PUBLIC_RAW.get(spec.key, ""), "") or ""
+    if raw:
+        return "" if net.looks_internal(raw) else raw.rstrip("/")
+    compat = getattr(settings, _PUBLIC_COMPAT.get(spec.key, ""), "") or ""
+    if compat:
+        return "" if net.looks_internal(compat) else compat.rstrip("/")
+    fallback = (getattr(spec, "public_url", "") or "").rstrip("/")
+    return "" if net.looks_internal(fallback) else fallback
+
+
+def internal_url(spec) -> str:
+    """应用内网 origin：取数/代登录一律走这里（0005 的取数地址）。"""
+    if spec is None:
+        return ""
+    if spec.key == "calibre":
+        return settings.effective_calibre_url
+    field = _INTERNAL.get(spec.key, "")
+    if field:
+        return (getattr(settings, field, "") or "").rstrip("/")
+    return (getattr(spec, "internal_url", "") or "").rstrip("/")
 
 
 async def _cw_silent_login(uid: str) -> str:
@@ -40,7 +103,7 @@ async def _cw_silent_login(uid: str) -> str:
         log.warning("[deck] 静默登录跳过：vault 里没有可用的 calibre 账密（uid=%s, has=%s）"
                   % (uid, bool(cred)))
         return ""
-    base = (os.environ.get("CW_URL") or spec.internal_url).rstrip("/")
+    base = internal_url(spec)
     try:
         async with http.make_client(settings, timeout=httpx.Timeout(4.0, connect=2.0),
                                follow_redirects=False) as client:
@@ -78,7 +141,7 @@ def _handoff_url_base(svc: str, request: Request) -> tuple[str, str]:
     from .. import sso
 
     spec = sso.get(svc)
-    public = (spec.public_url if spec else "") or ""
+    public = public_url(spec) if spec else ""
     # 2026-11-03：abs 以前特殊处理成「用本请求的 Host」（当时 ABS 与 deck 同域）。
     # 现在 ABS 在独立域 audiobook.tinyseven.cc，票据必须落在**它自己的域**，
     # token 才写得进那域的 localStorage。该域的 /deck-go 由 web-front(8412) 透回 deck。
@@ -114,7 +177,7 @@ async def calibre_sso_middleware(request, call_next):
         #    所以先让 reader 验一次，验不过就当没有。
         if has_deck and has_cw and not path.startswith("/api/"):
             import httpx
-            _u = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/") + "/reader/api/home"
+            _u = (settings.reader_url or "").rstrip("/") + "/reader/api/home"
             _owner = ""
             try:
                 async with http.make_client(settings, timeout=httpx.Timeout(1.2, connect=0.6),
@@ -157,7 +220,7 @@ async def calibre_sso_middleware(request, call_next):
                         # 直接拒收 Domain=tinyseven.cc（IP 不是该域的后缀），
                         # 于是「用 IP 打开」永远登不进 CW、我的阅读永远空态。
                         # IP 入口改种 host-only——cookie 不区分端口，
-                        # 192.168.31.231:9100 与 :8083（CW）共享同一份，SSO 照样成立。
+                        # IP 入口与 CW 端口共享同一份 host-only cookie，SSO 照样成立。
                         _host = (request.headers.get("host") or "").split(":")[0].lower()
                         _domain = None if _host.replace(".", "").isdigit() else "tinyseven.cc"
                         _resp.set_cookie(
@@ -171,7 +234,7 @@ async def calibre_sso_middleware(request, call_next):
         if ((not has_deck) and has_cw and not path.startswith("/api/")
                 and path not in ("/login", "/sso")):
             import httpx
-            url = (os.environ.get("READER_URL") or "http://192.168.31.231:3310").rstrip("/") + "/reader/api/home"
+            url = (settings.reader_url or "").rstrip("/") + "/reader/api/home"
             who = None
             try:
                 async with http.make_client(settings, timeout=httpx.Timeout(1.2, connect=0.6),

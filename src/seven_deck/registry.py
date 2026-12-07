@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from .config import ROOT
+from .config import ROOT, settings
 from .models import ServiceCard
 
 REGISTRY_PATH = ROOT / "services.yaml"
@@ -43,19 +43,68 @@ def service_url(service_id: str, path: Path | None = None) -> str:
     return ""
 
 
-def health_targets(path: Path | None = None) -> dict[str, str]:
-    """探测一律优先用内网地址（`internal`），其次显式 `health`，最后退回 `url`。
+#: 健康探测的 Settings 字段。必需服务只认这里；YAML 只给非必需服务兜底。
+_SETTINGS_TARGETS: dict[str, str] = {
+    "emby": "emby_url",
+    "abs": "abs_url",
+    "reader": "reader_url",
+    "qbittorrent": "qb_url",
+    "moviepilot": "mp_url",
+    "tingshu": "ting_url",
+    "podcast": "pod_url",
+}
 
-    容器就运行在 NAS 上，探测公网域名等于让流量出网再绕回来，
-    既慢又会因为 hairpin NAT 偶发失败（实测公网 220ms / 内网 7ms）。
+#: 账号中心首屏的必需服务：没配置就不能拿 services.yaml 的历史地址去探。
+_REQUIRED_TARGETS = frozenset({"emby", "abs", "reader", "qbittorrent", "moviepilot"})
+
+
+def _yaml_target(row: dict) -> str:
+    return str(row.get("internal") or row.get("health") or row.get("url") or "")
+
+
+def health_targets(path: Path | None = None) -> dict[str, str]:
+    """健康探测目标：必需服务从 `Settings` 解析，YAML 只做非必需兜底。
+
+    旧实现无条件读 `services.yaml` 的 `internal`。结果改 `EMBY_URL` 后门户
+    仍探旧内网地址，`/api/health/services` 的 `unconfigured` 也永远走不到
+    （评审 P1-1）。现在：
+
+    - 必需服务的地址只来自 `Settings`；为空就**不产生目标**，接口据此返回
+      `unconfigured`，绝不拿 YAML 的历史内网地址顶替；
+    - `TING_URL` / `POD_URL` 实际参与探测（对应 YAML 的 tingshu/podcast）；
+    - 其他应用仍允许 YAML 兜底，保持既有巡检覆盖。
     """
     p = path or REGISTRY_PATH
     raw = yaml.safe_load(p.read_text(encoding="utf-8")) or []
     out: dict[str, str] = {}
+    seen: set[str] = set()
     for r in raw:
         if r.get("group") == "外网":
             continue
-        target = r.get("internal") or r.get("health") or r.get("url")
+        rid = str(r.get("id") or "")
+        if not rid:
+            continue
+        seen.add(rid)
+        if rid == "calibre":
+            target = settings.effective_calibre_url or _yaml_target(r)
+        elif rid in _REQUIRED_TARGETS:
+            # 必需服务：只认 Settings。空 = 未配置，不落 YAML 地址。
+            target = str(getattr(settings, _SETTINGS_TARGETS.get(rid, ""), "") or "")
+        else:
+            target = (
+                str(getattr(settings, _SETTINGS_TARGETS.get(rid, ""), "") or "")
+                or _yaml_target(r)
+            )
         if target:
-            out[str(r["id"])] = str(target)
+            out[rid] = target.rstrip("/")
+
+    # Settings 里有、但 YAML 没有条目的必需服务/听课入口也要探测。
+    for rid, field in _SETTINGS_TARGETS.items():
+        if rid in seen:
+            continue
+        target = str(getattr(settings, field, "") or "")
+        if target:
+            out[rid] = target.rstrip("/")
+    if "calibre" not in out and settings.effective_calibre_url:
+        out["calibre"] = settings.effective_calibre_url
     return out
