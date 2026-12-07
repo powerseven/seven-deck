@@ -499,13 +499,45 @@ console.log(JSON.stringify({ lead: document.getElementById('lead').textContent, 
 """
     env = dict(os.environ, DECK_JS=str(JS / "deck.js"))
     out = subprocess.run(
-        [node, "--experimental-default-type=module", "-e", stub],
+        [node, "--input-type=module", "-e", stub],
         capture_output=True, text=True, timeout=60, env=env,
     )
     assert out.returncode == 0, out.stderr or out.stdout
     data = json.loads(out.stdout.strip().splitlines()[-1])
     assert data["lead"] == "今天有 3 件事", f"标题没被写进 #lead，实际是 {data['lead']!r}"
     assert data["now"] == 0
+
+
+# ── 首页提问：只由 Deck 回答、对话区固定高度（decisions/0094） ───────────
+
+
+def test_home_ask_has_no_agent_picker_or_signature():
+    """首页不再有「问谁」选择器，也不在答案上标 agent 名字。"""
+    html = _page()
+    js = _js("ask.js")
+    css = CSS.read_text(encoding="utf-8")
+    assert 'id="askTarget"' not in html
+    assert "askTarget" not in js
+    assert "/api/agents/chat" not in js
+    assert 'engine: "deck"' in js
+    assert "content:'deck'" not in css
+    assert "content:'Deck'" not in css
+
+
+def test_home_chat_is_fixed_scrollable_frame_with_two_sizes():
+    """对话区是固定高度、内部滚动的框，展开档在框内覆盖而不是把下方顶走。"""
+    html = _page()
+    css = CSS.read_text(encoding="utf-8")
+    js = _js("ask.js")
+    assert 'id="chatdock"' in html
+    assert 'data-action="ask:toggle-size"' in html
+    assert re.search(r"\.chatdock\{[^}]*height:var\(--chat-h\)", css)
+    assert re.search(r"\.chat\{[^}]*overflow-y:auto", css)
+    assert ".chatpanel{position:absolute" in css
+    assert ".chatdock.expanded .chatpanel{" in css
+    assert "height:calc(var(--chat-h) * 2)" in css
+    assert "function nearBottom" in js
+    assert "scrollChatToBottom" in js
 
 
 # ── 账号中心（admin.html）也要有静态 DOM 护栏（评审 P2-5/U10） ─────────────

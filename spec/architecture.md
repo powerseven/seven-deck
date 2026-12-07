@@ -56,7 +56,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093 = **92 个文件 / 91 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093、0094、0095 = **94 个文件 / 93 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -161,7 +161,7 @@
 | [0076](decisions/0076-homepage-music-card.md) | 首页加「音乐」卡片 | 已实施 | services.yaml 新增 music 卡片，指向 /music。 |
 | [0078](decisions/0078-karaoke-lyrics.md) | 全屏歌词「神火模式」+ 修歌词读不到 | 已实施 | 前端改用后端 r.lines 渲染全屏歌词，修歌词读不到。 |
 
-### H 前端、PWA、版式与安全出口（15 条）
+### H 前端、PWA、版式与安全出口（16 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
@@ -180,6 +180,7 @@
 | [0082](decisions/0082-service-address-policy.md) | 服务地址规则：内容走公网，管理走 Tailscale | 已生效 | 内容类走公网地址，管理类走 Tailscale 地址，services.yaml 统一。 |
 | [0086](decisions/0086-frontend-es-modules.md) | 首页拆原生 ES modules，首屏合并为一次 bootstrap | 已实施 | index.html 拆出 web/js 模块，内联 onclick 改事件委托，首屏只打一次 /api/deck。 |
 | [0088](decisions/0088-account-menu.md) | 账号菜单归个人，用户管理回后台 | 已实施 | #accMenu 移进 .pal；账号菜单只留个人操作，管理员走页头 #btnAdmin。 |
+| [0094](decisions/0094-home-ask-deck-only-chat-frame.md) | 首页提问只由 Deck 回答，对话区改固定高度的两档滚动框 | 已实施（待主人验收） | 删 #askTarget 与 agent 署名，doAsk 固定 engine=deck；#chat 在 224px/448px 两档框内滚动，展开覆盖不顶走下方内容。 |
 
 ### I 通知与提醒（2 条）
 
@@ -188,7 +189,7 @@
 | [0026](decisions/0026-notification-center.md) | 页面内通知中心（主动巡检，不往站外推） | 已实施 | lifespan 里跑主动巡检，事件写 .data/notifications.json，页面铃铛展示与已读。 |
 | [0029](decisions/0029-reminders.md) | 提醒：一句话定个点，到点进铃铛 | 已实施 | 一句话定时间，存 .data/reminders.json，到点进铃铛。 |
 
-### J 工程质量（7 条）
+### J 工程质量（8 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
@@ -199,6 +200,7 @@
 | [0091](decisions/0091-unified-account-mapping.md) | 统一账号映射：一张表、状态机与能力矩阵 | 实施中（待人工验收） | 复用 bindings 表加 4 列；绑定写齐 remote_id/token_user_id；账号中心 5 行 + 状态/能力/共享/审计；移除 internal_url；真实验证并发。 |
 | [0092](decisions/0092-reader-krea-alias.md) | 看书（Krea）与 reader 的别名边界 | 实施中（待人工验收） | Krea 暂等于 reader/七小书；账号沿用 calibre、展示 key=reader；独立 Krea 需 URL/认证/源码，否则 R3 UI 阻塞。 |
 | [0093](decisions/0093-service-endpoint-config.md) | 服务地址配置：Settings 与 services.yaml 的职责 | 实施中（待人工验收） | 必需服务地址从 Settings 解析；新增 READER/KREA/TING/POD/QB_PUBLIC 键；删 bindcheck/reader/ting/CW 硬编码；健康状态结构化。 |
+| [0095](decisions/0095-node-test-input-type.md) | 前端 Node 测试改用 `--input-type=module` | 已实施（待主人验收） | Node 26 移除 `--experimental-default-type`；5 个前端测试文件改用 Node 22+ 都支持的 `--input-type=module`。 |
 
 ## 6. 维护规则
 

@@ -38,7 +38,7 @@ const b = getAudio();
 console.log(JSON.stringify({ touched: before, lazy: a === b && a instanceof FakeAudio }));
 """
     out = subprocess.run(
-        [node, "--experimental-default-type=module", "-e", script],
+        [node, "--input-type=module", "-e", script],
         capture_output=True, text=True, timeout=60,
         env={**__import__("os").environ, "DECK_JS_DIR": str(JS)},
     )

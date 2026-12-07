@@ -64,7 +64,6 @@ async function refreshAll() {
   const d = await deck.refresh();
   if (!d) return;
   now.apply(d.now || []);
-  ask.syncAgents(d.agents || []);
   services.applyDeck(d.services || []);
   services.refreshHealth(d.services || []);
   admin.paintAdminEntry();
@@ -147,7 +146,6 @@ export async function init() {
   const d = await deck.bootstrap(); // 首屏唯一一次 deck 请求
   if (!d) return;
   now.apply(d.now || []);
-  ask.syncAgents(d.agents || []);
   services.applyDeck(d.services || []);
   admin.paintAdminEntry();
   scheduleAfterFirstPaint();

@@ -1,4 +1,4 @@
-// 提问、聊天、agents、建议芯片、写操作确认。
+// 提问、聊天、建议芯片、写操作确认。
 import { api } from "./api.js";
 import { esc } from "./dom.js";
 import { mdToHtml } from "./markdown.js";
@@ -6,10 +6,32 @@ import { autoGo } from "./autogo.js";
 import { startQueue } from "./player.js";
 
 let LAST_ASK = "";
-let AGENTS = [];
 let COMMON_OPEN = false;
 
 const chatBox = () => document.getElementById("chat");
+const chatDock = () => document.getElementById("chatdock");
+
+// 只有用户本来就在底部附近，才在追加消息后跟随；向上翻历史时不抢滚动。
+const BOTTOM_GAP = 48;
+
+function nearBottom(el) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_GAP;
+}
+
+function scrollChatToBottom(force) {
+  const chat = chatBox();
+  if (!chat) return;
+  if (!force && !nearBottom(chat)) return;
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function showChat() {
+  const chat = chatBox();
+  const dock = chatDock();
+  if (dock) dock.hidden = false;
+  if (chat) chat.hidden = false;
+  return chat;
+}
 
 const COMMON_ASKS = [
   { q: "现在什么状态？", t: "现在什么状态" },
@@ -33,9 +55,9 @@ const NEXT = {
 };
 
 export function addMsg(text, who, err) {
-  const chat = chatBox();
+  const chat = showChat();
   if (!chat) return null;
-  chat.hidden = false;
+  const follow = nearBottom(chat);
   const div = document.createElement("div");
   div.className = "msg " + who + (err ? " err" : "");
   if (who === "bot" && !err) {
@@ -46,14 +68,15 @@ export function addMsg(text, who, err) {
   }
   chat.appendChild(div);
   while (chat.children.length > 120) chat.firstChild.remove();
-  chat.scrollIntoView({ block: "nearest" });
+  if (follow) scrollChatToBottom(true);
   return div;
 }
 
 export function addCards(cards) {
   if (!cards || !cards.length) return;
-  const chat = chatBox();
+  const chat = showChat();
   if (!chat) return;
+  const follow = nearBottom(chat);
   const row = document.createElement("div");
   row.className = "cards";
   for (const c of cards) {
@@ -86,13 +109,13 @@ export function addCards(cards) {
   }
   chat.appendChild(row);
   while (chat.children.length > 120) chat.firstChild.remove();
-  chat.scrollIntoView({ block: "nearest" });
+  if (follow) scrollChatToBottom(true);
 }
 
 export function showConfirm(token, summary) {
-  const chat = chatBox();
+  const chat = showChat();
   if (!chat) return;
-  chat.hidden = false;
+  const follow = nearBottom(chat);
   const row = document.createElement("div");
   row.className = "confirm";
   row.dataset.token = token;
@@ -100,43 +123,22 @@ export function showConfirm(token, summary) {
     '<button class="btn no" data-action="ask:confirm-cancel">算了</button>';
   if (summary) row.title = String(summary);
   chat.appendChild(row);
-}
-
-export function syncAgents(agents) {
-  AGENTS = agents || [];
-  const sel = document.getElementById("askTarget");
-  if (!sel) return;
-  const keep = sel.value;
-  sel.innerHTML = '<option value="deck">deck 自己</option>';
-  for (const a of AGENTS) {
-    const o = document.createElement("option");
-    o.value = a.key;
-    o.textContent = a.label;
-    sel.appendChild(o);
-  }
-  sel.hidden = !AGENTS.length;
-  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "deck";
-}
-
-function agentLabel(key) {
-  const hit = AGENTS.find((a) => a.key === key);
-  return hit ? hit.label : key;
+  if (follow) scrollChatToBottom(true);
 }
 
 export async function doAsk(text) {
   text = (text || "").trim();
   if (!text) return;
-  const sel = document.getElementById("askTarget");
-  const target = (sel && !sel.hidden && sel.value) ? sel.value : "deck";
   LAST_ASK = text;
   addMsg(text, "me");
   const inp = document.getElementById("ask");
   if (inp) inp.value = "";
-  if (target !== "deck") { askAgent(text, target); return; }
   const thinking = addMsg("正在查…", "bot");
   let d;
   try {
-    d = await api("/api/ask", { method: "POST", body: { text } });
+    // 首页固定由 deck 自己回答（rules → deck LLM → 规则兜底），
+    // 不再把问题转给 ASK_AGENT 配置的外部助手（decisions/0094）。
+    d = await api("/api/ask", { method: "POST", body: { text, engine: "deck" } });
   } catch (e) {
     if (thinking) thinking.remove();
     addMsg(e && e.message ? e.message : "没结果", "bot", true);
@@ -149,66 +151,6 @@ export async function doAsk(text) {
   if (d.kind) addNextChips(d.kind, d.cards, d.player);
   if (d.pending) showConfirm(d.pending, d.summary);
   if (d.player && d.player.items) startQueue(d.player.items, (d.player.items[0].pos) || 0);
-}
-
-export async function askAgent(text, agent) {
-  const div = addMsg("正在问 " + agentLabel(agent) + "…", "bot");
-  let r;
-  try {
-    r = await api("/api/agents/chat", { method: "POST", body: { text, agent }, raw: true, silent: true });
-  } catch (e) {
-    if (div) { div.textContent = e && e.message ? e.message : "bot 没接上"; div.classList.add("err"); }
-    return;
-  }
-  if (!r.body || !r.body.getReader) {
-    if (div) { div.textContent = "bot 没接上"; div.classList.add("err"); }
-    return;
-  }
-  div.className = "msg bot md";
-  const reader = r.body.getReader();
-  const dec = new TextDecoder();
-  let out = "", err = "", buf = "", last = 0, first = false;
-  let secs = 0;
-  const thinking = () => { div.innerHTML = '<span class="muted">正在思考… ' + secs + 's</span><span class="cur"></span>'; };
-  thinking();
-  const timer = setInterval(() => { if (!first) { secs++; thinking(); } }, 1000);
-  const stopTimer = () => clearInterval(timer);
-  const paint = (force) => {
-    const now = Date.now();
-    if (!force && now - last < 80) return;
-    last = now;
-    div.innerHTML = mdToHtml(out) + (err ? "" : '<span class="cur"></span>');
-    const c = chatBox();
-    if (c) c.scrollIntoView({ block: "nearest" });
-  };
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let idx;
-    while ((idx = buf.indexOf("\n\n")) >= 0) {
-      const evt = buf.slice(0, idx);
-      buf = buf.slice(idx + 2);
-      for (const line of evt.split("\n")) {
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (!payload) continue;
-        let obj;
-        try { obj = JSON.parse(payload); } catch (e) { continue; }
-        if (obj.t) { out += obj.t; first = true; stopTimer(); }
-        if (obj.error) err = obj.error;
-      }
-      if (out) paint(false);
-    }
-  }
-  stopTimer();
-  if (err && !out) {
-    div.textContent = err;
-    div.classList.add("err");
-  } else {
-    paint(true);
-    autoGo(out, div);
-  }
 }
 
 export function renderChips() {
@@ -226,6 +168,7 @@ export function renderChips() {
 export function addNextChips(kind, cards, player) {
   const box = chatBox();
   if (!box) return;
+  const follow = nearBottom(box);
   let t = (cards && cards[0] && cards[0].title) || "";
   if (!t && player && player.items) t = player.items[0].title || "";
   let a = (player && player.items && player.items[0] && (player.items[0].sub || "").split("·").slice(-1)[0].trim()) || "周杰伦";
@@ -244,7 +187,7 @@ export function addNextChips(kind, cards, player) {
     row.appendChild(chip);
   }
   box.appendChild(row);
-  box.scrollIntoView({ block: "nearest" });
+  if (follow) scrollChatToBottom(true);
 }
 
 export function mount() {
@@ -261,12 +204,37 @@ export const actions = {
   "ask:send": () => doAsk(document.getElementById("ask")?.value || ""),
   "ask:clear": () => {
     const chat = chatBox();
-    if (!chat) return;
-    chat.innerHTML = "";
-    chat.hidden = true;
+    const dock = chatDock();
+    if (chat) {
+      chat.innerHTML = "";
+      chat.hidden = true;
+      chat.scrollTop = 0;
+    }
+    if (dock) {
+      dock.hidden = true;
+      dock.classList.remove("expanded");
+    }
+    const toggle = document.getElementById("chatToggle");
+    if (toggle) {
+      toggle.textContent = "展开";
+      toggle.title = "展开对话";
+      toggle.setAttribute("aria-expanded", "false");
+    }
     LAST_ASK = "";
   },
   "ask:suggestion": (el) => doAsk(el.dataset.q || ""),
+  "ask:toggle-size": (el) => {
+    const dock = chatDock();
+    if (!dock) return;
+    const on = !dock.classList.contains("expanded");
+    dock.classList.toggle("expanded", on);
+    if (el) {
+      el.textContent = on ? "收起" : "展开";
+      el.title = on ? "收起对话" : "展开对话";
+      el.setAttribute("aria-expanded", on ? "true" : "false");
+    }
+    scrollChatToBottom(true);
+  },
   "ask:more": () => { COMMON_OPEN = !COMMON_OPEN; renderChips(); },
   "ask:confirm-ok": async (el) => {
     const row = el.closest(".confirm");
