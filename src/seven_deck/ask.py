@@ -146,6 +146,66 @@ def _clean_target(text: str) -> str:
     return t.strip("「」\"'《》 　")
 
 
+# ── 自然语言搜索的关键词 ────────────────────────────────────────────────
+# 「关于二战的电影」整句丢给 Emby/Calibre 的 SearchTerm 永远搜不到；
+# 这里只剥「关于/有没有/推荐…」和「电影/书/剧…」这类外壳，不切人名/专名（decisions/0096）。
+
+_SEARCH_MEDIA_WORDS = (
+    "电视剧", "有声读物", "有声书", "纪录片", "电影", "影片", "片子",
+    "剧集", "漫画", "动画", "播客", "专辑", "小说", "音乐", "歌曲", "番剧",
+    "书", "剧", "片", "歌", "番",
+)
+_SEARCH_LEAD = re.compile(
+    r"^(?:请问|帮我|帮忙|麻烦|推荐|有没有|有木有|有无|关于|有关|讲述|讲的|说的|"
+    r"描写|围绕|那部|这部|那本|这本|一部|一些|几个|好看的|经典的|高分|来点|来一部|给我|讲)\s*"
+)
+_SEARCH_TAIL = re.compile(r"(?:推荐|好看|经典|高分)$")
+_SEARCH_SPLIT = re.compile(r"(?:风格的|题材的|类型的|类风格|类题材|那种|这种|、)")
+_SEARCH_STOP = {"的", "了", "吗", "呢", "吧", "啊", "我", "你", "他", "它", "这", "那", "有", "没有"}
+
+
+def _clean_search_piece(piece: str) -> str:
+    """剥掉一段问法的外壳词；剩余不足两个字就不动，免得把专名切成单字。"""
+    s = piece.strip(" 　，,。！!？?；;：:、")
+    for _ in range(4):
+        before = s
+        s = _SEARCH_LEAD.sub("", s).strip()
+        s = _SEARCH_TAIL.sub("", s).strip()
+        s = re.sub(r"^(?:的|地|得)\s*", "", s)
+        s = re.sub(r"\s*(?:的|地|得)$", "", s)
+        for word in _SEARCH_MEDIA_WORDS:
+            # 只剥后缀，且剥完至少还剩两个字：「书店」不能被剥成「店」
+            if s.endswith(word) and len(s) - len(word) >= 2:
+                s = s[: -len(word)].strip()
+                break
+        if s == before:
+            break
+    return s.strip(" 　")
+
+
+def search_keywords(text: str) -> list[str]:
+    """从自然问法里提取候选检索词，主关键词在前（decisions/0096）。
+
+    保守原则：只按「风格的 / 那种 / 、」这类并列连接切开，不按单字或人名切。
+    「赛博朋克风格的科幻电影」→ ["赛博朋克 科幻", "赛博朋克", "科幻"]；
+    「关于二战的电影」→ ["二战"]。与整句相同的词不重复列出。
+    """
+    raw = (text or "").strip(" 　，,。！!？?；;：:")
+    if not raw:
+        return []
+    pieces = [_clean_search_piece(p) for p in _SEARCH_SPLIT.split(raw)]
+    pieces = [p for p in pieces if len(p) >= 2 and p not in _SEARCH_STOP]
+    out: list[str] = []
+    for p in pieces:
+        if p != raw and p not in out:
+            out.append(p)
+    if len(out) > 1:
+        combined = " ".join(out)
+        if combined not in out:
+            out.insert(0, combined)
+    return out
+
+
 def _reply_open(target: str) -> dict[str, Any]:
     """「打开 X」（decisions/0047 勘误）：收藏里认得出就给启动页链接。
 
@@ -452,7 +512,9 @@ def parse_intent(text: str) -> dict[str, Any]:
         query = re.sub(r"^(?:一下|下|一|个)\s*", "", m.group(1).strip())
         # 「三体这本书」「黑客帝国那部电影」——把量词尾巴去掉，不然搜不到
         query = re.sub(r"(这本书|那本书|本书|这本|那本|这部电影|那部电影|这部|那部|的)$", "", query)
-        return {"kind": "search", "query": query.strip("「」\"' 　")}
+        query = query.strip("「」\"' 　")
+        # 显式搜法仍先按用户原词搜；keywords 只在零命中后兜底（decisions/0096）
+        return {"kind": "search", "query": query, "keywords": search_keywords(query)}
 
     # 统计类（多少/几部/一共）不是搜索：交给带工具的 LLM 去数（decisions/0037）
     if COUNT_HINTS.search(t):
@@ -463,8 +525,14 @@ def parse_intent(text: str) -> dict[str, Any]:
     if re.search(r"(电影|片子|片|剧|书|小说|有声|播客|专辑|漫画|音乐|番|纪录片)", t) and not re.match(
         r"^(?:把|将|给|帮我|取消|去掉|解除|暂停|恢复|刷新|绑定|提交|执行|收藏|加)", t
     ):
-        # soft：自然问法，语义+字面都搜不到时还可以让 AI 兜个底（代价小：只有 miss 才走）
-        return {"kind": "search", "query": t.strip("？?。！ 　"), "soft": True}
+        # soft：自然问法。query 保留整句（语义搜索可能直接命中），
+        # keywords 是剥掉外壳后的短词，整句零命中时再试（decisions/0096）。
+        return {
+            "kind": "search",
+            "query": t.strip("？?。！ 　"),
+            "soft": True,
+            "keywords": search_keywords(t),
+        }
 
     return {"kind": "unknown", "text": t}
 
@@ -591,16 +659,39 @@ def _source_label(source: str) -> str:
     return SOURCE_LABEL.get(str(source or ""), str(source or ""))
 
 
-async def _reply_search_cards(query: str) -> tuple[str, list[dict[str, str]]]:
+async def _reply_search_cards(
+    query: str, keywords: list[str] | None = None
+) -> tuple[str, list[dict[str, str]]]:
     """搜索回复：文字行照旧，另外给前端一份封面卡（0021）。
 
     卡片只带展示所需字段（title/subtitle/deep_link/image_url），无 id——
     页面上的对话不该成为写操作的取数路径（写工具的 id 走 MCP / 绑定面板）。
+
+    自然问法（decisions/0096）：整句先搜一次；零命中再依次试剥出来的关键词，
+    命中就返回。整句已经命中时不重复搜，省掉明显的浪费。
     """
+    tried: list[str] = [(query or "").strip()]
     result = await search_all(query, limit=8)
     if not result["hits"]:
-        errs = "；".join(e["error"] for e in result["errors"])
-        return f"没搜到「{query}」。" + (f"（{errs}）" if errs else ""), []
+        for kw in keywords or []:
+            kw = (kw or "").strip()
+            if not kw or any(kw.lower() == t.lower() for t in tried):
+                continue
+            tried.append(kw)
+            result = await search_all(kw, limit=8)
+            if result["hits"]:
+                break
+    if not result["hits"]:
+        errs = "；".join(e["error"] for e in (result.get("errors") or []) if e.get("error"))
+        extra = [t for t in tried[1:] if t]
+        tried_note = ("我也试过：" + "、".join(f"「{t}」" for t in extra) + "。") if extra else ""
+        example = extra[0] if extra else "更短的关键词"
+        return (
+            f"没搜到「{query}」。{tried_note}"
+            f"换个关键词试试，或直接说「搜 {example}」。"
+            + (f"（{errs}）" if errs else ""),
+            [],
+        )
     lines = []
     cards: list[dict[str, str]] = []
     for h in result["hits"]:
@@ -826,9 +917,9 @@ async def ask_rules(
     if kind == "writes":
         return {"ok": True, "reply": await _reply_writes(), "pending": None}
     if kind == "search":
-        reply, cards = await _reply_search_cards(intent["query"])
+        reply, cards = await _reply_search_cards(intent["query"], intent.get("keywords"))
         # 「赛博朋克风格的科幻电影」这类自然问法，索引里没有 Gerne char 就地没救了，
-        # 让 AI 用它自己的知识补一手——仅 soft 且两路搜索都空时，代价只有 miss 那几秒
+        # 让 AI 用它自己的知识补一手——仅 soft 且整句+关键词都空时，代价只有 miss 那几秒
         if intent.get("soft") and llm_enabled() and reply.startswith("没搜到"):
             try:
                 got = await ask_llm(text, binding, user_name)
@@ -1172,6 +1263,10 @@ LLM_SYSTEM = """\
 
 规则：
 - 事实只能来自工具。工具没说的，别编；不确定就说不确定。
+- 用户用自然语言问「有没有 / 推荐 / 关于…」时，调 search_library 前先把问句
+  浓缩成短关键词（「关于二战的电影」→「二战」，「赛博朋克风格的科幻电影」→
+  「赛博朋克 科幻」），**不要把整句当 SearchTerm**。没命中就如实说没找到，
+  并建议换个关键词；命中时把结果里的真实链接写进回答。
 - 回答简短，用中文，别写小作文。答案里带上能直接点开的链接。
 - 有多项数据（多于两条、可比）时用 Markdown 表格列，表头写清楚单位；单条结论直接说，
   不要为了凑格式硬做表，也不要编造数据填表。
