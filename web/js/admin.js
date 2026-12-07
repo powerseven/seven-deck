@@ -52,28 +52,35 @@ export function paintAccMenu() {
   const me = getMe();
   const isAdmin = me && me.role === "admin";
   const item = (href, label, hint) =>
-    '<a href="' + href + '" style="display:flex;align-items:center;gap:8px;padding:9px 11px;'
-    + 'border:1px solid var(--line);border-radius:8px;background:var(--panel);'
-    + 'text-decoration:none;color:var(--tx);font-size:13px">'
-    + '<span style="flex:1">' + label + '</span>'
-    + '<span style="color:var(--tx3);font-size:11px">' + hint + "</span></a>";
+    '<a class="acc-item" href="' + href + '">'
+    + '<span class="acc-label">' + label + '</span>'
+    + '<span class="acc-hint">' + hint + "</span></a>";
   let h = "";
   if (me && me.name) {
-    h += '<div style="display:flex;align-items:center;gap:8px;padding:2px 2px 9px;'
-      + 'font-size:12.5px;color:var(--tx3);border-bottom:1px solid var(--line);margin-bottom:4px">当前账号'
-      + '<b style="color:var(--tx);font-weight:600">' + esc(me.name)
-      + (me.role === "admin" ? " · 管理员" : "") + "</b></div>";
+    h += '<div class="acc-head">当前账号'
+      + '<b>' + esc(me.name) + (me.role === "admin" ? " · 管理员" : "") + "</b></div>";
   }
-  h += item("/admin/users", isAdmin ? "用户管理" : "个人设置", isAdmin ? "成员 / 我自己 / 绑定 / 显示" : "账号 / 绑定 / 显示");
-  h += '<button data-action="admin:logout" style="width:100%;text-align:left;'
-    + 'padding:9px 11px;border:1px solid var(--line);border-radius:8px;'
-    + 'background:var(--panel);color:#e0574a;font-size:13px;cursor:pointer">注销</button>';
+  // 2026-12-06：这里只放「人」的操作。用户管理是后台功能，走页头独立入口。
+  h += '<button class="acc-item" data-action="admin:switch-list">'
+    + '<span class="acc-label">切换账号</span>'
+    + '<span class="acc-hint">这台设备上的其他人</span></button>';
+  if (!isAdmin) h += item("/admin/users", "个人设置", "密码 / 绑定 / 首页显示");
+  h += '<button class="acc-item acc-out" data-action="admin:logout">注销</button>';
   box.innerHTML = h;
 }
 
+/** 页头的「用户管理」图标：只有管理员看得到。 */
+export function paintAdminEntry() {
+  const btn = document.getElementById("btnAdmin");
+  if (!btn) return;
+  const me = getMe();
+  btn.hidden = !(me && me.role === "admin");
+}
+
 export async function openAccount() {
-  openModal("aov");
+  // 先画再开：openModal() 要按第一个可聚焦项放焦点，空菜单拿不到。
   try { paintAccMenu(); } catch (e) {}
+  openModal("aov");
 }
 export function closeAccount() { closeModal("aov"); }
 
@@ -233,6 +240,8 @@ export function mount() {
 export const actions = {
   "admin:notifications": () => openNotif(),
   "admin:account": () => openAccount(),
+  "admin:users": () => { location.href = "/admin/users"; },
+  "admin:switch-list": () => { closeAccount(); openSwitch(); },
   "admin:add-member": () => addMember(),
   "admin:save-user": (el) => saveUser(el.dataset.id),
   "admin:delete-user": (el) => delUser(el.dataset.id, el.dataset.name),

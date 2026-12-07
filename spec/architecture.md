@@ -56,7 +56,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（CI）、0084（SQLite）、0085、0086、0087、0088 = **88 个文件 / 87 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（CI）、0084（SQLite）、0085、0086、0087、0088、0089 = **89 个文件 / 88 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -86,7 +86,7 @@
 | [0010](decisions/0010-llm-ask.md) | 页面的提问接上 LLM | 已采纳 | 接 OpenAI 兼容接口做可选润色，缺 key/401/超时都退回规则路由。 |
 | [0020](decisions/0020-phase3-semantic-search.md) | Phase 3 跨库按意思搜：三库清单进 WeKnora 索引，搜索加语义层 | 已实施 | 三库清单同步进 WeKnora 的 deck-library，搜索加语义层。 |
 | [0021](decisions/0021-semantic-hybrid-fast-path.md) | 语义检索换 hybrid-search 快路：6–18s → ~1.2s | 已上线 | semantic_search 改走单库 hybrid-search，延迟从 6–18s 降到约 1.2s。 |
-| [0088](decisions/0088-media-catalog.md) | 媒体知识库接入：统一 Catalog、增量同步与只读问答（提案） | 提议（待拍板） | 统一三库 + 待定 Krea 的只读 Catalog，结构化/关键词/语义三层检索，按人 ACL；不碰写/下载。 |
+| [0089](decisions/0089-media-catalog.md) | 媒体知识库接入：统一 Catalog、增量同步与只读问答（提案） | 提议（待拍板） | 统一三库 + 待定 Krea 的只读 Catalog，结构化/关键词/语义三层检索，按人 ACL；不碰写/下载。 |
 | [0022](decisions/0022-chat-markdown-rendering.md) | 提问回复的富文本渲染（Markdown 子集） | 已实施 | 机器人回复按 Markdown 子集渲染，用户消息保持纯文本。 |
 | [0023](decisions/0023-hermes-gateway-agent-chat.md) | 网页直接聊 Hermes 网关的 bot（先接 family） | 已实施 | deck 服务端直连 Hermes 网关，先接 family bot。 |
 | [0024](decisions/0024-hermes-multi-bot.md) | Hermes 多 bot：family 与 plato | 已实施 | HERMES_AGENTS 改成 profile=显示名列表，支持 family 与 plato。 |
@@ -161,7 +161,7 @@
 | [0076](decisions/0076-homepage-music-card.md) | 首页加「音乐」卡片 | 已实施 | services.yaml 新增 music 卡片，指向 /music。 |
 | [0078](decisions/0078-karaoke-lyrics.md) | 全屏歌词「神火模式」+ 修歌词读不到 | 已实施 | 前端改用后端 r.lines 渲染全屏歌词，修歌词读不到。 |
 
-### H 前端、PWA、版式与安全出口（14 条）
+### H 前端、PWA、版式与安全出口（15 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
@@ -179,6 +179,7 @@
 | [0081](decisions/0081-subpath-app-host-matching.md) | 子路径应用被父应用吞掉：appOf 的域名匹配坑 | 已修 | appOf() 改为按完整主机名匹配，避免子路径应用被父应用吞掉。 |
 | [0082](decisions/0082-service-address-policy.md) | 服务地址规则：内容走公网，管理走 Tailscale | 已生效 | 内容类走公网地址，管理类走 Tailscale 地址，services.yaml 统一。 |
 | [0086](decisions/0086-frontend-es-modules.md) | 首页拆原生 ES modules，首屏合并为一次 bootstrap | 已实施 | index.html 拆出 web/js 模块，内联 onclick 改事件委托，首屏只打一次 /api/deck。 |
+| [0088](decisions/0088-account-menu.md) | 账号菜单归个人，用户管理回后台 | 已实施 | #accMenu 移进 .pal；账号菜单只留个人操作，管理员走页头 #btnAdmin。 |
 
 ### I 通知与提醒（2 条）
 
