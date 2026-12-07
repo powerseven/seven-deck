@@ -24,7 +24,7 @@
 | 基础 | `core/*.py` | config、security、errors、logging、db re-export（不含 SQL 实现） | 0085、0087 |
 | 配置与模型 | `config.py`、`models.py` | 环境 / URL 分离、内部数据模型 | 0001、0003、0005 |
 | 简报与快照 | `brief.py`、`snapshot.py`、`probe.py`、`inprogress.py` | 规则简报、TTL 快照、健康探测、进行中 | 0002、0003、0045、0052 |
-| MCP / 问答 | `mcp_http.py`、`mcp_server.py`、`mcp_tools.py`、`ask.py`、`llm.py`、`family.py`、`chatlog.py` | MCP HTTP/stdio、工具层、意图路由、LLM 兜底、对话记忆 | 0006、0007、0009、0010、0020–0024、0033、0034、0036、0037 |
+| MCP / 问答 | `mcp_http.py`、`mcp_server.py`、`mcp_tools.py`、`ask.py`、`llm.py`、`family.py`、`chatlog.py` | MCP HTTP/stdio、工具层、意图路由、LLM 兜底、对话记忆 | 0006、0007、0009、0010、0020–0024、0033、0034、0036、0037、0096 |
 | 适配器 | `adapters/<svc>.py` | 每个外部服务一个，拉数据并统一内部格式 | 0001、0005、0007 |
 | 账号 / SSO | `users.py`、`vault.py`、`sso.py`、`handoff.py`、`registry.py`、`bindcheck.py`、`book_session.py` | 多用户、凭据、一站式登录、服务卡、绑定核对 | 0011、0012、0014、0016–0019、0030–0032、0053 |
 | 写操作 / 发布 | `writes.py`、`audit.py`、`bookmarks.py`、`summaries.py`、`pages.py`、`publish_tokens.py` | 预览 / 复查 / 留痕、收藏、发布页与令牌 | 0008、0015、0027、0047–0049、0052 |
@@ -56,7 +56,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093、0094、0095 = **94 个文件 / 93 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093、0094、0095、0096 = **95 个文件 / 94 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -76,7 +76,7 @@
 | [0028](decisions/0028-nba-brief.md) | NBA 今日赛程进简报 | 已实施 | 新适配器读 nba-live 的 /nba.m3u，把今日赛程作为 Signal 进简报。 |
 | [0045](decisions/0045-ai-first-home.md) | AI 驾驶舱改版：问答为核，首页只剩一张「正在进行的」 | 已实施 | 继续卡退役，首页以问答和“正在进行的”为核心，保留快照/MCP 消费者。 |
 
-### C MCP、搜索与 Agent（16 条）
+### C MCP、搜索与 Agent（17 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
@@ -96,6 +96,7 @@
 | [0037](decisions/0037-ask-agent-routing.md) | 开放问题交给 agent：可开关的对比实验 | 已实施 | 规则路由永远第一，只有认不出的问题才按 ASK_AGENT 开关交给 agent。 |
 | [0041](decisions/0041-ask-play-music.md) | 一句话点歌：AI 入口直接用 Emby 歌库 | 已实施 | 两个工具：search_music / play_music，直接走 Emby 歌库，不写上游状态。 |
 | [0046](decisions/0046-dockge-tools.md) | Dockge 工具：AI 读栈清单、只落新栈（启动永远在面板） | 已实施 | 读栈清单直接扫宿主 stacks 目录，只允许落新栈，启动仍在 Dockge 面板。 |
+| [0096](decisions/0096-ask-nl-search-keywords.md) | 首页问答：自然语言搜索先剥外壳，零命中再按关键词搜 | 已实施（待主人验收） | 规则层提取短关键词；整句零命中才二次搜索；LLM 提示要求浓缩问句。 |
 
 ### D 写操作、任务链与发布（7 条）
 
