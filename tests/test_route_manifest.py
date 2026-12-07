@@ -48,7 +48,8 @@ def test_abs_ws_and_mount_are_preserved():
 
 
 def test_manifest_marks_baseline_and_excludes_openapi():
-    assert MANIFEST["generated_from"] == "282e8c5"
+    # 生成来源是本次实现的真实 commit（review P3-2）：working tree 的父提交。
+    assert MANIFEST["generated_from"] == "bcc083e"
     assert MANIFEST["identities"] == ["anon", "member", "admin"]
     assert "/openapi.json" in MANIFEST["excluded"]
     assert all(row["path"] != "/openapi.json" for row in MANIFEST["deck"])

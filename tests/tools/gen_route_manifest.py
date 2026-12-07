@@ -116,7 +116,8 @@ def generate() -> dict:
     member = users.add_user("smoke-member", "pass123456", role="member")
     for name in (
         "emby_url", "emby_public", "abs_url", "abs_public", "calibre_url",
-        "calibre_public", "qb_url", "nba_url", "mp_url", "mp_public",
+        "calibre_public", "reader_url", "ting_url", "pod_url",
+        "qb_url", "nba_url", "mp_url", "mp_public",
         "hermes_url", "hermes_gateway_url", "octop_url", "llm_base_url",
         "pdf_url", "lucky_url", "dsm_url", "dockge_url", "weknora_url",
     ):
@@ -127,6 +128,13 @@ def generate() -> dict:
     settings.cookie_split = True
     settings.sso_ttl = 900
     settings.insecure = False
+
+    # 清单只冻结 deck 自己的路由形状，不依赖局域网里服务是否在线。
+    # 不 patch 的话 /api/health/services 会真的去探 services.yaml 的地址，
+    # 生成结果随环境漂移（2026-12-07 评审 P3-2 复跑时命中过真实内网）。
+    from seven_deck.services import health as health_svc
+
+    health_svc.health_targets = lambda: {}
 
     from seven_deck.main import create_app
 
