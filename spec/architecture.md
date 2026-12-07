@@ -56,7 +56,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0091、0092、0093 = **91 个文件 / 90 个编号**，每个文件只出现一次。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093 = **92 个文件 / 91 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -76,7 +76,7 @@
 | [0028](decisions/0028-nba-brief.md) | NBA 今日赛程进简报 | 已实施 | 新适配器读 nba-live 的 /nba.m3u，把今日赛程作为 Signal 进简报。 |
 | [0045](decisions/0045-ai-first-home.md) | AI 驾驶舱改版：问答为核，首页只剩一张「正在进行的」 | 已实施 | 继续卡退役，首页以问答和“正在进行的”为核心，保留快照/MCP 消费者。 |
 
-### C MCP、搜索与 Agent（15 条）
+### C MCP、搜索与 Agent（16 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
@@ -86,6 +86,7 @@
 | [0010](decisions/0010-llm-ask.md) | 页面的提问接上 LLM | 已采纳 | 接 OpenAI 兼容接口做可选润色，缺 key/401/超时都退回规则路由。 |
 | [0020](decisions/0020-phase3-semantic-search.md) | Phase 3 跨库按意思搜：三库清单进 WeKnora 索引，搜索加语义层 | 已实施 | 三库清单同步进 WeKnora 的 deck-library，搜索加语义层。 |
 | [0021](decisions/0021-semantic-hybrid-fast-path.md) | 语义检索换 hybrid-search 快路：6–18s → ~1.2s | 已上线 | semantic_search 改走单库 hybrid-search，延迟从 6–18s 降到约 1.2s。 |
+| [0089](decisions/0089-media-catalog.md) | 媒体知识库接入：统一 Catalog、增量同步与只读问答（提案） | 提议（待拍板） | 统一三库 + 待定 Krea 的只读 Catalog，结构化/关键词/语义三层检索，按人 ACL；不碰写/下载。 |
 | [0022](decisions/0022-chat-markdown-rendering.md) | 提问回复的富文本渲染（Markdown 子集） | 已实施 | 机器人回复按 Markdown 子集渲染，用户消息保持纯文本。 |
 | [0023](decisions/0023-hermes-gateway-agent-chat.md) | 网页直接聊 Hermes 网关的 bot（先接 family） | 已实施 | deck 服务端直连 Hermes 网关，先接 family bot。 |
 | [0024](decisions/0024-hermes-multi-bot.md) | Hermes 多 bot：family 与 plato | 已实施 | HERMES_AGENTS 改成 profile=显示名列表，支持 family 与 plato。 |
