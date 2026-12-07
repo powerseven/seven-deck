@@ -109,9 +109,6 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .irow input{flex:1;min-width:0;background:none;border:none;color:var(--tx);font-size:15px;
   font-family:var(--serif);padding:6px 0}
 .irow input::placeholder{color:var(--tx3);font-family:var(--sans);font-size:14px}
-.target{flex:none;max-width:118px;background:var(--bg2);border:1px solid var(--line2);
-  border-radius:6px;color:var(--tx2);font-size:11.5px;font-family:var(--mono);padding:5px 6px;cursor:pointer}
-.target:hover{border-color:var(--acc)}
 .send{width:30px;height:30px;border-radius:7px;border:1px solid var(--line2);background:transparent;
   color:var(--tx3);display:grid;place-items:center;flex:none;cursor:pointer;transition:.15s}
 .send:hover{color:var(--tx);border-color:var(--line2);background:var(--panel2)}
@@ -126,14 +123,30 @@ body{background:var(--bg);color:var(--tx);min-height:100vh;
 .muted{color:var(--tx3)}
 @keyframes blink{to{visibility:hidden}}
 
-.chat{margin-top:11px;padding-top:4px;display:grid;gap:2px;padding-left:58px}
+/* 对话区：固定高度、内部滚动（decisions/0094）。常规档 224px，扩展档翻倍；
+   扩展只把 chatpanel 撑高并覆盖下方内容，chatdock 仍在流里占常规高度，
+   所以页面布局不会被顶走。 */
+.chatdock{--chat-h:224px;position:relative;height:var(--chat-h);margin-top:11px}
+.chatpanel{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;
+  flex-direction:column;background:var(--bg2);border:1px solid var(--line);
+  border-radius:10px;overflow:hidden}
+.chatdock.expanded .chatpanel{bottom:auto;height:calc(var(--chat-h) * 2);
+  z-index:2;background:var(--panel);border-color:var(--line2);box-shadow:var(--shadow)}
+.chathead{display:flex;align-items:center;gap:10px;height:30px;flex:none;
+  padding:0 9px 0 12px;border-bottom:1px solid var(--line);font-family:var(--mono);
+  font-size:10.5px;letter-spacing:.06em;color:var(--tx3)}
+.chat-toggle{margin-left:auto;font-family:var(--mono);font-size:10.5px;
+  letter-spacing:.04em;color:var(--tx3);background:transparent;border:1px solid var(--line);
+  border-radius:5px;padding:2px 7px;cursor:pointer;transition:.15s}
+.chat-toggle:hover{color:var(--tx);border-color:var(--acc);background:var(--panel2)}
+.chat{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:grid;
+  align-content:start;gap:2px;padding:8px 14px 8px 58px;scrollbar-width:thin}
 .msg{position:relative;font-size:13.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word;
   color:var(--tx);padding:9px 0;border-top:1px solid var(--line)}
 .chat>.msg:first-child{border-top:none}
 .msg::before{position:absolute;left:-58px;top:9px;width:50px;text-align:right;
   font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;color:var(--tx3)}
 .msg.me::before{content:'你问'}
-.msg.bot::before{content:'deck'}
 .msg.err{color:var(--bad)}
 .msg.err::before{content:'没成'}
 /* 机器人回复的 Markdown（decisions/0022）：块级元素自己管换行 */
@@ -356,11 +369,12 @@ button.acc-item{width:100%}
   .nowbar{grid-template-columns:minmax(0,1fr)}
   .lead{font-size:23px}
   .np-name{font-size:18px}
+  .chatdock{--chat-h:200px}
   .chat{padding-left:44px}
   .msg::before{left:-44px;width:38px}
   .mast{padding-top:16px}
-  /* 问句框：一行放不下「输入 + 问谁 + 清空 + 发送」。输入框独占第一行，
-     下面那行左边是「问谁」、右边两个按钮；否则整页会被撑宽、手机上要左右拉 */
+  /* 问句框：一行放不下「输入 + 清空 + 发送」。输入框独占第一行，
+     下面那行右边两个按钮；否则整页会被撑宽、手机上要左右拉 */
   .irow input{flex:1 1 60%}
   #askClear{margin-left:auto}
   /* 播放条同理：三键 + 标题 + 滑杆 + 四个按钮一行放不下。标题与滑杆占满

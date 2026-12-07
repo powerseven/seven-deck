@@ -19,7 +19,7 @@ def _node(script: str, **env: str) -> dict:
     if not node:  # pragma: no cover
         pytest.skip("没有 node")
     out = subprocess.run(
-        [node, "--experimental-default-type=module", "-e", script],
+        [node, "--input-type=module", "-e", script],
         capture_output=True, text=True, timeout=60,
         env={**os.environ, "JS_DIR": str(JS), **env},
     )
@@ -257,6 +257,102 @@ process.exit(0);
     order = data["order"]
     assert order.index("progress") < order.index("saved"), order
     assert order.index("position") < order.index("saved"), order
+
+
+def test_home_chat_follows_bottom_only_when_near_bottom_and_keeps_latest_on_resize():
+    """首页对话：在底部才跟随新消息；向上翻历史不抢滚动；展开/收起回到底部。"""
+    script = r"""
+const nodes = {};
+function bare(id) {
+  return {
+    id, hidden: false, value: 0, textContent: '', innerHTML: '', dataset: {}, style: {},
+    classList: { add(){}, remove(){}, toggle(){}, contains(){ return false; } },
+    addEventListener(){}, appendChild(){}, remove(){}, setAttribute(){},
+    querySelector(){ return null; }, querySelectorAll(){ return []; },
+  };
+}
+const chat = {
+  hidden: true, children: [], scrollTop: 0, clientHeight: 200, scrollHeight: 200,
+  appendChild(el){ this.children.push(el); this.scrollHeight += 60; },
+  get firstChild(){ return this.children[0]; },
+};
+const dock = { hidden: true, expanded: false };
+dock.classList = {
+  toggle(cls, on){
+    dock.expanded = arguments.length > 1 ? !!on : !dock.expanded;
+    return dock.expanded;
+  },
+  contains(){ return dock.expanded; },
+  add(){ dock.expanded = true; },
+  remove(){ dock.expanded = false; },
+};
+const toggle = { textContent: '展开', title: '', setAttribute(){} };
+const askInput = { value: '', addEventListener(){} };
+globalThis.document = {
+  getElementById(id){
+    if (id === 'chat') return chat;
+    if (id === 'chatdock') return dock;
+    if (id === 'chatToggle') return toggle;
+    if (id === 'ask') return askInput;
+    return nodes[id] || (nodes[id] = bare(id));
+  },
+  createElement(tag){ return bare(tag); },
+  addEventListener(){}, querySelector(){ return null; }, querySelectorAll(){ return []; },
+  documentElement: { dataset: {} },
+  body: { style: {}, classList: { add(){}, remove(){} } },
+};
+globalThis.localStorage = { getItem(){ return null; }, setItem(){} };
+globalThis.sessionStorage = { getItem(){ return null; }, setItem(){} };
+let asked = null;
+globalThis.fetch = async (url, init) => {
+  asked = { url: String(url), body: init.body ? JSON.parse(init.body) : null };
+  return { ok: true, status: 200,
+    headers: { get(k){ return String(k).toLowerCase() === 'content-type' ? 'application/json' : ''; } },
+    json: async () => ({ ok: true, reply: '答' }) };
+};
+const ask = await import('file://' + process.env.JS_DIR + '/ask.js');
+const out = {};
+
+ask.addMsg('一', 'me');
+out.atBottom = chat.scrollTop >= chat.scrollHeight - chat.clientHeight;
+out.dockShown = dock.hidden === false;
+
+chat.scrollHeight = 600; chat.scrollTop = 100;
+ask.addMsg('二', 'me');
+out.keptScroll = chat.scrollTop;
+
+chat.scrollTop = 450;
+ask.addMsg('三', 'me');
+out.followedNearBottom = chat.scrollTop >= chat.scrollHeight - chat.clientHeight;
+
+chat.scrollTop = 0;
+ask.actions['ask:toggle-size'](toggle);
+out.expanded = dock.expanded;
+out.toggleText = toggle.textContent;
+out.toggleAtBottom = chat.scrollTop >= chat.scrollHeight - chat.clientHeight;
+
+ask.actions['ask:toggle-size'](toggle);
+out.collapsed = dock.expanded === false;
+out.backText = toggle.textContent;
+
+await ask.doAsk('现在什么状态');
+out.url = asked && asked.url;
+out.engine = asked && asked.body && asked.body.engine;
+console.log(JSON.stringify(out));
+process.exit(0);
+"""
+    data = _node(script)
+    assert data["atBottom"] is True, data
+    assert data["dockShown"] is True, data
+    assert data["keptScroll"] == 100, data
+    assert data["followedNearBottom"] is True, data
+    assert data["expanded"] is True, data
+    assert data["toggleText"] == "收起", data
+    assert data["toggleAtBottom"] is True, data
+    assert data["collapsed"] is True, data
+    assert data["backText"] == "展开", data
+    assert data["url"] == "/api/ask", data
+    assert data["engine"] == "deck", data
 
 
 def test_music_anchor_hash_navigation_is_prevented():

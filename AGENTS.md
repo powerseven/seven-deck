@@ -132,6 +132,8 @@
 | 首页拆原生 ES modules、一次 bootstrap、now 12 秒 SWR、request id、首页严格 CSP | `spec/decisions/0086-*.md` |
 | API 分层（routers/services/Pydantic 契约/统一错误信封/OpenAPI 登录门） | `spec/decisions/0087-*.md` |
 | 账号菜单归个人、用户管理回后台（#accMenu 结构、#btnAdmin、切换账号入口） | `spec/decisions/0088-*.md` |
+| 首页提问只由 Deck 回答、对话区两档固定高滚动框 | `spec/decisions/0094-*.md` |
+| 前端 Node 测试的模块参数（Node 26 兼容） | `spec/decisions/0095-*.md` |
 | Emby Web 免登 / OIDC / 子路径识别 / 服务地址规则（2026-11-05 的 SSO 线，已顺延编号） | `spec/decisions/0079-*.md` … `0082-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |

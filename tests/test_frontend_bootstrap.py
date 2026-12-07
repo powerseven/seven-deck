@@ -84,7 +84,7 @@ console.log(JSON.stringify(out));
 process.exit(0);
 """
     out = subprocess.run(
-        [node, "--experimental-default-type=module", "-e", script],
+        [node, "--input-type=module", "-e", script],
         capture_output=True, text=True, timeout=60,
         env={**os.environ, "BOOT_JS": str(JS / "boot.js")},
     )

@@ -24,10 +24,11 @@ JS = WEB / "js"
 CSS = WEB / "css" / "index.css"
 
 #: 有名字（或已显式豁免）的控件数下限，防「一个都没扫到」也绿。
-#: 现状 = 15 个静态（含 1 个 hidden 豁免、1 个隐式 label）+ 3 个模板
-#: （`b-emby-*` / `b-abs-*` / `p-*`）= 18。原计划的 `bu-*`/`bp-*` 随
-#: 应用绑定弹层 `#bov` 一起下线（其宿主节点 11-05 就删了，属死代码，见 0083）。
-MIN_NAMED_CONTROLS = 18
+#: 现状 = 14 个静态（含 1 个 hidden 豁免、1 个隐式 label）+ 3 个模板
+#: （`b-emby-*` / `b-abs-*` / `p-*`）= 17。原计划的 `bu-*`/`bp-*` 随
+#: 应用绑定弹层 `#bov` 一起下线（其宿主节点 11-05 就删了，属死代码，见 0083）；
+#: 首页删掉 `#askTarget` 后静态控件再少 1 个（0094）。
+MIN_NAMED_CONTROLS = 17
 
 #: 隐藏域不需要可访问名（屏幕阅读器根本见不到它）
 EXEMPT_TYPES = {"hidden"}
@@ -129,8 +130,9 @@ def test_every_form_control_has_an_accessible_name():
 def test_control_count_is_high_enough_to_be_meaningful():
     """控件数下限：防「一个都没扫到」也绿。
 
-    15 个静态控件 + 3 个模板控件（`b-emby-*` / `b-abs-*` / `p-*`）。
-    绑定弹层的 `bu-*` / `bp-*` 已随 `#bov` 下线，不再是页面上的控件。
+    14 个静态控件 + 3 个模板控件（`b-emby-*` / `b-abs-*` / `p-*`）。
+    绑定弹层的 `bu-*` / `bp-*` 已随 `#bov` 下线；首页 `#askTarget` 已删
+    （0094），不再是页面上的控件。
     """
     static = _static_controls()
     named_static = [r for r in static if not _needs_name(r) or r["aria"]]
