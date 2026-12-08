@@ -4,7 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from ..models import AdapterResult, SearchHit, Signal
+from ..models import AdapterResult, CatalogFetch, CatalogRecord, SearchHit, Signal
 from ..registry import service_url
 from .base import Adapter, AuthError, SearchError, WriteError, make_client
 
@@ -36,6 +36,25 @@ def _resolve(configured: str, *fallbacks: str) -> str | None:
         if candidate and Path(candidate).exists():
             return candidate
     return None
+
+
+#: SQLite 默认变量上限 999；留出余量分批拼 IN (...)，大库不会因变量太多整源失败。
+_IN_CHUNK = 400
+
+
+def _query_ids(
+    db_path: str, prefix: str, suffix: str, ids: tuple[int, ...], args: tuple = ()
+) -> list[tuple] | None:
+    """分批执行 `prefix IN (...) suffix`；任一批失败返回 None（调用方降级）。"""
+    out: list[tuple] = []
+    for start in range(0, len(ids), _IN_CHUNK):
+        chunk = ids[start:start + _IN_CHUNK]
+        marks = ",".join("?" * len(chunk))
+        rows = _query(db_path, f"{prefix} IN ({marks}) {suffix}", (*args, *chunk))
+        if rows is None:
+            return None
+        out.extend(rows)
+    return out
 
 
 def _base(st: object) -> str:
@@ -209,6 +228,224 @@ class CalibreAdapter(Adapter):
             )
 
         return AdapterResult(name=self.name, ok=True, signals=signals)
+
+    async def fetch_catalog(
+        self, *, full: bool = False, cursor: str | None = None
+    ) -> CatalogFetch:
+        """Calibre `metadata.db` 全字段读取（只读；decisions/0098）。
+
+        `last_modified` 可用时做真增量，`full=True` 或游标为空时全量。
+        comments 表可选：不存在或为空时简介留空，不阻塞。
+        """
+        st = self.st
+        meta_db = _resolve(
+            st.calibre_metadata_db,
+            "/tmp/calibre/metadata.db",
+            "/volume2/Books/calibre book/metadata.db",
+        )
+        if meta_db is None:
+            return CatalogFetch(
+                source="calibre", items=[], complete=False, full_snapshot=False,
+                errors=[{"source": "calibre", "phase": "collect", "reason": "metadata_db_missing"}],
+            )
+        columns = {
+            str(row[1]) for row in (_query(meta_db, "PRAGMA table_info(books)") or [])
+        }
+        if not columns:
+            return CatalogFetch(
+                source="calibre", items=[], complete=False, full_snapshot=False,
+                errors=[{"source": "calibre", "phase": "collect", "reason": "metadata_db_unreadable"}],
+            )
+        has_modified = "last_modified" in columns
+        # 游标是 `last_modified|id` 复合值：只按时间戳会漏掉同一秒内
+        # last_modified 相同的书；旧格式（纯时间戳）仍兼容。
+        incremental = bool(has_modified and cursor and not full)
+        sql = "SELECT id, title, sort, pubdate, timestamp"
+        sql += ", last_modified" if has_modified else ""
+        sql += " FROM books"
+        args: tuple = ()
+        if incremental:
+            last_mod, _, last_id = str(cursor).partition("|")
+            try:
+                last_id_int = int(last_id)
+            except (TypeError, ValueError):
+                last_id_int = 0
+            if last_id and last_id_int > 0:
+                sql += " WHERE (last_modified > ? OR (last_modified = ? AND id > ?))"
+                args = (last_mod, last_mod, last_id_int)
+            else:
+                sql += " WHERE last_modified > ?"
+                args = (last_mod if last_id else str(cursor),)
+        sql += " ORDER BY id"
+        rows = _query(meta_db, sql, args)
+        if rows is None:
+            return CatalogFetch(
+                source="calibre", items=[], complete=False, full_snapshot=False,
+                errors=[{"source": "calibre", "phase": "collect", "reason": "metadata_db_unreadable"}],
+            )
+        if not rows:
+            # 增量空页也必须保留旧游标，否则下次会从全量重来。
+            return CatalogFetch(
+                source="calibre", items=[], complete=True,
+                next_cursor=str(cursor or "") if incremental else "",
+                full_snapshot=not incremental,
+                groups={} if incremental else {"book": True},
+            )
+        ids = tuple(int(r[0]) for r in rows)
+        # 辅助查询失败不能静默当成空值：那会把已有作者/标签/简介更新成空。
+        # 失败时整组降级（complete=False + groups['book']=False），保留旧数据。
+        aux_failed = False
+        authors: dict[int, list[str]] = {}
+        got = _query_ids(
+            meta_db,
+            "SELECT l.book, a.name FROM books_authors_link l JOIN authors a ON a.id=l.author "
+            "WHERE l.book",
+            "",
+            ids,
+        )
+        if got is None:
+            aux_failed = True
+            got = []
+        for book_id, name in got:
+            authors.setdefault(int(book_id), []).append(str(name))
+        series: dict[int, tuple[str, str]] = {}
+        got = _query_ids(
+            meta_db,
+            "SELECT l.book, s.name, b.series_index FROM books_series_link l "
+            "JOIN series s ON s.id=l.series JOIN books b ON b.id=l.book WHERE l.book",
+            "",
+            ids,
+        )
+        if got is None:
+            aux_failed = True
+            got = []
+        for book_id, name, seq in got:
+            series[int(book_id)] = (str(name or ""), str(seq if seq is not None else ""))
+        tags: dict[int, list[str]] = {}
+        got = _query_ids(
+            meta_db,
+            "SELECT l.book, t.name FROM books_tags_link l JOIN tags t ON t.id=l.tag "
+            "WHERE l.book",
+            "",
+            ids,
+        )
+        if got is None:
+            aux_failed = True
+            got = []
+        for book_id, name in got:
+            tags.setdefault(int(book_id), []).append(str(name))
+        publishers: dict[int, str] = {}
+        got = _query_ids(
+            meta_db,
+            "SELECT l.book, p.name FROM books_publishers_link l JOIN publishers p ON p.id=l.publisher "
+            "WHERE l.book",
+            "",
+            ids,
+        )
+        if got is None:
+            aux_failed = True
+            got = []
+        for book_id, name in got:
+            publishers[int(book_id)] = str(name or "")
+        languages: dict[int, str] = {}
+        got = _query_ids(
+            meta_db,
+            "SELECT l.book, g.lang_code FROM books_languages_link l JOIN languages g ON g.id=l.lang_code "
+            "WHERE l.book",
+            "",
+            ids,
+        )
+        if got is None:
+            aux_failed = True
+            got = []
+        for book_id, name in got:
+            languages[int(book_id)] = str(name or "")
+        identifiers: dict[int, dict[str, str]] = {}
+        got = _query_ids(
+            meta_db, "SELECT book, type, val FROM identifiers WHERE book", "", ids
+        )
+        if got is None:
+            aux_failed = True
+            got = []
+        for book_id, typ, value in got:
+            identifiers.setdefault(int(book_id), {})[str(typ)] = str(value)
+        comments: dict[int, str] = {}
+        comments_table = _query(
+            meta_db, "SELECT name FROM sqlite_master WHERE type='table' AND name='comments'"
+        )
+        if comments_table is None:
+            aux_failed = True
+        elif comments_table:
+            got = _query_ids(
+                meta_db, "SELECT book, text FROM comments WHERE book", "", ids
+            )
+            if got is None:
+                aux_failed = True
+                got = []
+            for book_id, text in got:
+                comments[int(book_id)] = str(text or "")
+
+        public = str(getattr(st, "calibre_public", "") or "").rstrip("/")
+        out: list[CatalogRecord] = []
+        invalid_keys: set[tuple[str, str]] = set()
+        for row in rows:
+            book_id = int(row[0])
+            title = str(row[1] or row[2] or "").strip()
+            if not title:
+                # 有 id 但标题空：把键交给 media_sync 保护，不能静默当成
+                # “书已下架”（评审 P1-1）。
+                invalid_keys.add(("calibre", str(book_id)))
+                continue
+            pubdate = str(row[3] or "")
+            year = int(pubdate[:4]) if pubdate[:4].isdigit() and pubdate[:4] != "0101" else None
+            seq = series.get(book_id, ("", ""))
+            out.append(
+                CatalogRecord(
+                    source="calibre",
+                    source_item_id=str(book_id),
+                    kind="book",
+                    title=title,
+                    sort_title=str(row[2] or ""),
+                    subtitle="、".join(authors.get(book_id, [])) or "书",
+                    year=year,
+                    release_date=pubdate,
+                    overview=comments.get(book_id, ""),
+                    series_name=seq[0],
+                    series_sequence=seq[1],
+                    contributors=tuple(
+                        {"role": "author", "name": name, "source_person_id": ""}
+                        for name in authors.get(book_id, [])
+                    ),
+                    genres=tuple(tags.get(book_id, [])),
+                    tags=tuple(tags.get(book_id, [])),
+                    language=languages.get(book_id, ""),
+                    publisher=publishers.get(book_id, ""),
+                    identifiers=identifiers.get(book_id, {}),
+                    cover_url=f"{public}/cover/{book_id}" if public else "",
+                    deep_link=f"{public}/book/{book_id}" if public else "",
+                    deep_link_level="item",
+                    source_rev=str(
+                        (row[5] if has_modified and len(row) > 5 else row[4]) or ""
+                    ),
+                )
+            )
+        next_cursor = ""
+        if has_modified and len(rows[-1]) > 5 and rows[-1][5] is not None:
+            next_cursor = f"{rows[-1][5]}|{rows[-1][0]}"
+        if aux_failed:
+            # 元数据不完整：不参与 missing 判定，宁可保留旧条目等下次全量。
+            return CatalogFetch(
+                source="calibre", items=out, complete=False,
+                next_cursor=next_cursor, full_snapshot=False,
+                groups={"book": False}, invalid_keys=invalid_keys,
+                errors=[{"source": "calibre", "phase": "metadata",
+                         "reason": "aux_query_failed"}],
+            )
+        return CatalogFetch(
+            source="calibre", items=out, complete=True,
+            next_cursor=next_cursor, full_snapshot=not incremental,
+            groups={"book": True}, invalid_keys=invalid_keys,
+        )
 
     async def list_items(self, limit: int = 2000) -> list[dict]:
         """全部书目（书名+作者），给语义索引用（decisions/0020）。

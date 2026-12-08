@@ -410,3 +410,22 @@ H64–H66 有直接证据（页面上生成一枚、用手机快捷指令调一�
 （公网连着问两句、第二句用「它」验证一次）；长期偏好（0034）的 H76–H78 有直接证据
 （「记住」后查 plato 的 USER.md）；Octop（0036）的 H79–H81 有直接证据；开放问题路由（0037）的 H82–H84
 有直接证据（公网同一问题两条路对比）；一句话找片（0038）与页面内播放器（0039，H88–H90）各有直接证据（公网实测播一条）。
+
+## 家庭百科 AI 助手（2026-12-07，ADR 0098）
+
+需求：在 Octop 上做“一人一个家庭百科专家”，以家庭媒体库为事实依据，区分家庭层与个人层。
+不做七小站首页多专家入口。
+
+| 需求 | 实现 | 直接证据 |
+|---|---|---|
+| R1 家庭层媒体知识库（书/影视/听书课程/音乐/播客） | `catalog_sync` + `media_sync` + 三个 `adapters.fetch_catalog()`；幂等 `metadata_hash`、软删除、旧 `deck-item::` 归并 | `tests/test_catalog_sync.py`、人工 M12/M14 |
+| R2 结构化只读 MCP | `/mcp/family` 的 `search_family_media` / `get_family_media`；错误信封；无写/下载工具 | `tests/test_catalog_query.py`、`tests/test_family_mcp.py` |
+| R3 个人层与隔离 | `catalog_user_shelf/notes`、`favorites`、ABS 本人进度；工具无身份参数，身份只来自 `fmcp_` | `tests/test_personal_isolation.py`、`tests/test_family_tokens.py` |
+| R4 Octop 专家模板 | `spec/octop/family-wiki/`（SOUL、system-prompt、模板 JSON、README、verify） | `tests/test_octop_template.py`、人工 M1–M11 |
+| R5 文档与测试 | ADR 0098、runbook、本表；全量 pytest/ruff/diff check | `implementation.md` |
+
+跨账号边界：参数出现 `user_id/actor/owner/as_user/...` 直接 403 `forbidden_cross_account`；
+A 查 B 的书架/备注返回空；家庭层对任意有效账号可见。
+
+未执行：生产 Octop/WeKnora 真实端到端、生产全量入库、部署、cron；需主人授权后按
+`spec/octop/family-wiki/verify.md` 人工验收。

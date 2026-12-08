@@ -135,6 +135,7 @@
 | 首页提问只由 Deck 回答、对话区两档固定高滚动框 | `spec/decisions/0094-*.md` |
 | 前端 Node 测试的模块参数（Node 26 兼容） | `spec/decisions/0095-*.md` |
 | 首页自然语言搜索的关键词提取与零命中二次搜索 | `spec/decisions/0096-*.md` |
+| 家庭百科（家庭媒体 Catalog、`/mcp/family`、一人一专家） | `spec/decisions/0098-*.md` |
 | Emby Web 免登 / OIDC / 子路径识别 / 服务地址规则（2026-11-05 的 SSO 线，已顺延编号） | `spec/decisions/0079-*.md` … `0082-*.md` |
 | Octop 的接口与实测事实 | `spec/recon/octop.md` |
 | 各服务 API 的实测事实 | `spec/recon/*.md` |

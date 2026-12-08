@@ -4,7 +4,7 @@ import asyncio
 import time
 
 from ..config import settings
-from ..models import AdapterResult, ResumeItem, SearchHit, Signal
+from ..models import AdapterResult, CatalogFetch, CatalogRecord, ResumeItem, SearchHit, Signal
 from .base import Adapter, AuthError, SearchError, WriteError, get_retry, make_client
 
 
@@ -194,6 +194,240 @@ async def save_progress(
         return False
 
 
+def _portal_link(st: object, portal: str, route: str, item_id: str) -> str:
+    base = str(portal or "").rstrip("/")
+    if base:
+        return f"{base}/#/{route}/{item_id}"
+    fallback = str(getattr(st, "abs_public", "") or "").rstrip("/")
+    return f"{fallback}/audiobookshelf/item/{item_id}" if fallback else ""
+
+
+def _is_course_library(st: object, library: dict) -> bool:
+    wanted = tuple(getattr(st, "catalog_course_library_ids", ()) or ())
+    if str(library.get("id") or "") in wanted:
+        return True
+    name = str(library.get("name") or "").casefold()
+    return "课程" in name or "course" in name
+
+
+def _book_record(st: object, raw: dict, library: dict) -> CatalogRecord | None:
+    item_id = str(raw.get("id") or "")
+    media = raw.get("media") or {}
+    meta = media.get("metadata") or {}
+    title = str(meta.get("title") or raw.get("relPath") or "").strip()
+    if not (item_id and title):
+        return None
+    course = _is_course_library(st, library)
+    authors = tuple(
+        {"role": "author", "name": str(a.get("name")), "source_person_id": str(a.get("id") or "")}
+        for a in (meta.get("authors") or []) if isinstance(a, dict) and a.get("name")
+    )
+    narrators = tuple(
+        {"role": "narrator", "name": str(n.get("name")), "source_person_id": str(n.get("id") or "")}
+        for n in (meta.get("narrators") or []) if isinstance(n, dict) and n.get("name")
+    )
+    duration = media.get("duration")
+    return CatalogRecord(
+        source="abs",
+        source_item_id=item_id,
+        kind="course" if course else "audiobook",
+        title=title,
+        subtitle=" · ".join(x for x in [str(meta.get("authorName") or ""), str(library.get("name") or "")] if x),
+        year=meta.get("publishedYear") if isinstance(meta.get("publishedYear"), int) else None,
+        release_date=str(meta.get("publishedDate") or ""),
+        overview=str(meta.get("description") or ""),
+        series_name=str(meta.get("seriesName") or ""),
+        series_sequence=str(meta.get("seriesSequence") or ""),
+        contributors=authors + narrators,
+        genres=tuple(str(g) for g in (meta.get("genres") or []) if g),
+        tags=tuple(str(t) for t in (meta.get("tags") or []) if t),
+        runtime_sec=int(duration) if isinstance(duration, (int, float)) and duration > 0 else None,
+        language=str(meta.get("language") or ""),
+        publisher=str(meta.get("publisher") or ""),
+        identifiers={
+            k: str(meta[k]) for k in ("isbn", "asin") if meta.get(k)
+        },
+        cover_url=f"{str(getattr(st, 'abs_public', '') or '').rstrip('/')}/api/items/{item_id}/cover?width=300",
+        deep_link=_portal_link(st, getattr(st, "ting_public", ""), "item", item_id),
+        deep_link_level="item",
+        library_ids=(str(library.get("id") or ""),),
+        source_rev=str(raw.get("updatedAt") or ""),
+    )
+
+
+def _podcast_record(st: object, raw: dict, library: dict) -> tuple[CatalogRecord | None, str]:
+    item_id = str(raw.get("id") or "")
+    media = raw.get("media") or {}
+    meta = media.get("metadata") or {}
+    title = str(meta.get("title") or "").strip()
+    if not (item_id and title):
+        return None, ""
+    link = _portal_link(st, getattr(st, "pod_public", ""), "show", item_id)
+    show = CatalogRecord(
+        source="abs",
+        source_item_id=item_id,
+        kind="podcast",
+        title=title,
+        subtitle="播客",
+        year=meta.get("publishedYear") if isinstance(meta.get("publishedYear"), int) else None,
+        overview=str(meta.get("description") or ""),
+        contributors=tuple(
+            {"role": "author", "name": str(a.get("name")), "source_person_id": str(a.get("id") or "")}
+            for a in (meta.get("authors") or []) if isinstance(a, dict) and a.get("name")
+        ),
+        genres=tuple(str(g) for g in (meta.get("genres") or []) if g),
+        tags=tuple(str(t) for t in (meta.get("tags") or []) if t),
+        language=str(meta.get("language") or ""),
+        cover_url=f"{str(getattr(st, 'abs_public', '') or '').rstrip('/')}/api/items/{item_id}/cover?width=300",
+        deep_link=link,
+        deep_link_level="show",
+        library_ids=(str(library.get("id") or ""),),
+        source_rev=str(raw.get("updatedAt") or ""),
+    )
+    return show, link
+
+
+def _podcast_episodes(
+    st: object,
+    show: CatalogRecord,
+    detail: dict,
+    *,
+    invalid_keys: set[tuple[str, str]] | None = None,
+) -> list[CatalogRecord]:
+    media = detail.get("media") or {}
+    show_title = show.title
+    out: list[CatalogRecord] = []
+    for ep in media.get("episodes") or []:
+        if not isinstance(ep, dict):
+            # 元素形状不对时无法按 key 保护这一集；不能静默丢弃，否则旧单集
+            # 会被标 missing 并删文档（评审第六轮 P1）。由调用方冻结该库。
+            raise SearchError("episode_unavailable")
+        ep_id = str(ep.get("id") or ep.get("episodeId") or "")
+        title = str(ep.get("title") or "").strip()
+        if not ep_id:
+            # 有 id 才能按 key 保护；没有 id 的集数同样按库冻结（fail-closed）。
+            raise SearchError("episode_unavailable")
+        if not title:
+            # 有 id 但标题空：交给同步层保护，不能当“这集已消失”（评审 P1-1）。
+            if invalid_keys is not None:
+                invalid_keys.add(("abs", ep_id))
+            continue
+        audio_file = ep.get("audioFile") if isinstance(ep.get("audioFile"), dict) else {}
+        duration = ep.get("duration") or audio_file.get("duration")
+        out.append(
+            CatalogRecord(
+                source="abs",
+                source_item_id=ep_id,
+                kind="podcast_episode",
+                title=title,
+                subtitle=show_title,
+                release_date=str(ep.get("publishedAt") or ""),
+                overview=str(ep.get("description") or ""),
+                runtime_sec=int(duration) if isinstance(duration, (int, float)) and duration > 0 else None,
+                cover_url=show.cover_url,
+                deep_link=show.deep_link,
+                deep_link_level="show",
+                parent_source_item_id=show.source_item_id,
+                library_ids=show.library_ids,
+                source_rev=show.source_rev,
+            )
+        )
+    return out
+
+
+async def _library_items(
+    client: object, url: str, headers: dict[str, str]
+) -> tuple[list[dict], bool, str]:
+    """读一个 ABS 库的**完整**清单，返回 `(rows, complete, reason)`。
+
+    recon 只验证过 `limit=0`（limit 被忽略、一次回全量），分页行为未知。
+    因此以服务端声明的 `total` 为准：`total` 缺失按未知处理（fail-closed），
+    `len(results) < total` 时先尝试 `page/limit` 翻页；翻不动就报
+    `partial_list`，绝不把半截 200 当完整快照（评审 P1-2）。
+
+    列表里出现非对象或缺 `id` 的行时无法按 key 保护，也不应依赖 `total`
+    是否恰好对上：直接报 `malformed_page`、让调用方冻结该库（评审第六轮 P2）。
+    已经合法的行仍然返回，避免丢掉本轮可用的元数据更新。
+    """
+    resp = await get_retry(
+        client, url, params={"limit": 0, "minified": "1"}, headers=headers
+    )
+    resp.raise_for_status()
+    payload = resp.json() or {}
+    raw_rows = payload.get("results")
+    malformed = False
+    if isinstance(raw_rows, list):
+        rows = []
+        for raw in raw_rows:
+            if not isinstance(raw, dict) or not str(raw.get("id") or ""):
+                malformed = True
+                continue
+            rows.append(raw)
+    else:
+        rows = []
+        # 声明有内容但 results 不是数组：形状不可信。
+        malformed = bool(payload.get("total"))
+    total = payload.get("total")
+    if not isinstance(total, int) or isinstance(total, bool):
+        return rows, False, "total_unknown"
+    if malformed:
+        return rows, False, "malformed_page"
+    if total <= 0:
+        # `total=0` 却带回非空行是自相矛盾的服务端快照（代理/上游异常）。
+        # 不能当完整清单，否则未返回的旧条目会被标 missing 并删 WeKnora 文档。
+        if rows:
+            return rows, False, "total_unknown"
+        return rows, True, ""
+
+    by_id: dict[str, dict] = {
+        str(raw.get("id")): raw for raw in rows if raw.get("id")
+    }
+    if len(by_id) >= total:
+        return rows, True, ""
+    page, size = 1, 200
+    for _ in range(1000):
+        if len(by_id) >= total:
+            break
+        extra = await get_retry(
+            client,
+            url,
+            params={"page": page, "limit": size, "minified": "1"},
+            headers=headers,
+        )
+        extra.raise_for_status()
+        data = extra.json() or {}
+        page_rows = data.get("results")
+        if isinstance(page_rows, list):
+            valid_rows = []
+            malformed_page = False
+            for raw in page_rows:
+                if not isinstance(raw, dict) or not str(raw.get("id") or ""):
+                    malformed_page = True
+                    continue
+                valid_rows.append(raw)
+            page_rows = valid_rows
+        else:
+            page_rows = []
+        if malformed_page:
+            # 这一页有无法按 key 保护的行：整个库不能宣称完整（评审第六轮 P2）。
+            return list(by_id.values()), False, "malformed_page"
+        if isinstance(data.get("total"), int) and not isinstance(data.get("total"), bool):
+            total = max(total, int(data["total"]))
+        new = 0
+        for raw in page_rows:
+            item_id = str(raw.get("id") or "")
+            if item_id and item_id not in by_id:
+                by_id[item_id] = raw
+                new += 1
+        # 服务端忽略 page/limit 时会反复回同一页；没有新 id 就不能再翻。
+        if not page_rows or new == 0:
+            break
+        page += 1
+    if len(by_id) < total:
+        return list(by_id.values()), False, "partial_list"
+    return list(by_id.values()), True, ""
+
+
 class AbsAdapter(Adapter):
     name = "abs"
 
@@ -287,6 +521,252 @@ class AbsAdapter(Adapter):
         return AdapterResult(
             name=self.name, ok=True, items=items, signals=signals, in_progress=len(deduped)
         )
+
+    async def fetch_catalog(
+        self, *, full: bool = False, cursor: str | None = None
+    ) -> CatalogFetch:
+        """书/课程 + 播客节目/单集的完整清单（decisions/0098）。"""
+        st = self.st
+        if not (st.abs_url and st.abs_key):
+            return CatalogFetch(
+                source="abs", items=[], complete=False,
+                errors=[{"source": "abs", "phase": "collect", "reason": "not_configured"}],
+            )
+        headers = {"Authorization": f"Bearer {st.abs_key}"}
+        items: list[CatalogRecord] = []
+        errors: list[dict[str, str]] = []
+        invalid_keys: set[tuple[str, str]] = set()
+        complete = True
+        # 每个 book/podcast 库各自上报完整性：一个库 200 空不代表其他库也空
+        # （评审 P1-1）。库列表本身失败时 groups 为空，退回源级语义。
+        groups: dict[str, bool] = {}
+        try:
+            async with make_client(st) as client:
+                libs_resp = await get_retry(client, f"{st.abs_url}/api/libraries", headers=headers)
+                libs_resp.raise_for_status()
+                libraries = libs_resp.json().get("libraries") or []
+                for lib in libraries:
+                    media_type = str(lib.get("mediaType") or "")
+                    if media_type not in ("book", "podcast"):
+                        continue
+                    scope = f"library:{lib.get('id') or ''}"
+                    groups[scope] = True
+                    try:
+                        rows, rows_ok, rows_reason = await _library_items(
+                            client,
+                            f"{st.abs_url}/api/libraries/{lib['id']}/items",
+                            headers,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        complete = False
+                        groups[scope] = False
+                        errors.append({"source": "abs", "phase": "collect",
+                                       "reason": f"{type(exc).__name__}"})
+                        continue
+                    if not rows_ok:
+                        # total 未知或少于声明：不能宣称该库完整，否则未返回的
+                        # 旧条目会被标 missing / 删文档（评审 P1-2）。
+                        complete = False
+                        groups[scope] = False
+                        errors.append({"source": "abs", "phase": "collect",
+                                       "reason": rows_reason})
+                    if media_type == "book":
+                        for raw in rows:
+                            malformed = False
+                            try:
+                                record = _book_record(st, raw, lib)
+                            except Exception:  # noqa: BLE001 - 行形状异常不能静默丢
+                                record = None
+                                malformed = True
+                            if record:
+                                items.append(record)
+                            else:
+                                item_id = str(raw.get("id") or "")
+                                if item_id:
+                                    invalid_keys.add(("abs", item_id))
+                                if malformed:
+                                    # 行形状坏到无法解析：库级分类不可信，冻结该库。
+                                    # （单纯标题空只按 key 保护，不冻结整库。）
+                                    complete = False
+                                    groups[scope] = False
+                                    errors.append({"source": "abs", "phase": "collect",
+                                                   "reason": "invalid_record"})
+                        continue
+                    for raw in rows:
+                        try:
+                            show, _link = _podcast_record(st, raw, lib)
+                        except Exception:  # noqa: BLE001 - 行形状异常按库冻结
+                            show, _link = None, ""
+                        if show is None:
+                            item_id = str(raw.get("id") or "")
+                            if item_id:
+                                invalid_keys.add(("abs", item_id))
+                            # 父节目无法产出记录时，它下面的旧单集既没被采集、
+                            # 也无法按 key 保护；必须冻结整个库，否则同库其他
+                            # 正常节目会让组仍算完整，旧单集被标 missing 并删
+                            # 文档（评审第六轮 P1）。
+                            complete = False
+                            groups[scope] = False
+                            errors.append({"source": "abs", "phase": "episodes",
+                                           "reason": "show_unavailable"})
+                            continue
+                        items.append(show)
+                        show_id = show.source_item_id
+                        try:
+                            detail = await get_retry(
+                                client,
+                                f"{st.abs_url}/api/items/{show_id}",
+                                params={"expanded": 1},
+                                headers=headers,
+                            )
+                            if detail.status_code != 200:
+                                raise SearchError(f"HTTP {detail.status_code}")
+                            detail_data = detail.json() or {}
+                            media = detail_data.get("media")
+                            episodes = media.get("episodes") if isinstance(media, dict) else None
+                            if not isinstance(episodes, list):
+                                # 节目存在但单集清单缺失/形状不对：不能当成
+                                # “这个节目没有单集”，否则旧单集会 missing。
+                                raise SearchError("episodes_unavailable")
+                            items.extend(_podcast_episodes(
+                                st, show, detail_data, invalid_keys=invalid_keys,
+                            ))
+                        except Exception as exc:  # noqa: BLE001 - 单档失败只丢单集
+                            # 单档失败意味着该节目单集清单不完整，不能宣称
+                            # 整源 complete，否则 media_sync 会把旧单集误标
+                            # missing（评审 P1-2）。只降级当前库。
+                            complete = False
+                            groups[scope] = False
+                            reason = (
+                                "episode_unavailable"
+                                if str(exc) in ("episodes_unavailable", "episode_unavailable")
+                                else f"{type(exc).__name__}"
+                            )
+                            errors.append({"source": "abs", "phase": "episodes",
+                                           "reason": reason})
+        except Exception as exc:  # noqa: BLE001
+            return CatalogFetch(
+                source="abs", items=items, complete=False, groups=groups,
+                invalid_keys=invalid_keys,
+                errors=[*errors, {"source": "abs", "phase": "collect",
+                                  "reason": f"{type(exc).__name__}"}],
+            )
+        return CatalogFetch(
+            source="abs", items=items, complete=complete, errors=errors, groups=groups,
+            invalid_keys=invalid_keys,
+        )
+
+    async def fetch_item_detail(self, item_id: str) -> dict:
+        """读单档详情（含 media.chapters），只用于进度章节名补全。
+
+        只读、用服务端只读 key；失败抛 WriteError，由调用方降级成空章节，
+        绝不把章节名编出来。
+        """
+        st = self.st
+        if not (st.abs_url and st.abs_key and item_id):
+            raise WriteError("未配置 ABS_URL/ABS_API_KEY 或缺少条目 id")
+        headers = {"Authorization": f"Bearer {st.abs_key}"}
+        async with make_client(st) as client:
+            resp = await get_retry(
+                client,
+                f"{st.abs_url}/api/items/{item_id}",
+                params={"expanded": 1},
+                headers=headers,
+            )
+            if resp.status_code != 200:
+                raise WriteError(f"ABS 条目详情返回 HTTP {resp.status_code}")
+            data = resp.json()
+        return data if isinstance(data, dict) else {}
+
+    async def fetch_progress(self, *, remote_id: str, user_token: str = "") -> list[dict]:
+        """读本人进度。
+
+        - 有本人用户 token：先 `/api/me` 验明身份，再读 `/api/me/progress`；
+        - 没有 token：用服务端 `ABS_API_KEY` 只读 `/api/users/{remote_id}`；
+        - **绝不**回退 `ABS_USER_ID` 或 `ABS_ROOT_API_KEY`。
+        """
+        st = self.st
+        if not (st.abs_url and remote_id):
+            raise WriteError("未配置 ABS_URL 或缺少本人 ABS 用户 id")
+        async with make_client(st) as client:
+            if user_token:
+                me = await get_retry(
+                    client, f"{st.abs_url}/api/me",
+                    headers={"Authorization": f"Bearer {user_token}"},
+                )
+                if me.status_code != 200 or str((me.json() or {}).get("id") or "") != remote_id:
+                    raise WriteError("ABS 用户令牌与本人绑定不一致")
+                resp = await get_retry(
+                    client, f"{st.abs_url}/api/me/progress",
+                    headers={"Authorization": f"Bearer {user_token}"},
+                )
+                if resp.status_code != 200:
+                    raise WriteError(f"ABS 进度读取返回 HTTP {resp.status_code}")
+                data = resp.json() or {}
+                return [p for p in (data.get("mediaProgress") or data.get("progress") or [])
+                        if isinstance(p, dict)]
+            if not st.abs_key:
+                raise WriteError("缺少服务端 ABS 只读密钥")
+            resp = await get_retry(
+                client, f"{st.abs_url}/api/users/{remote_id}",
+                headers={"Authorization": f"Bearer {st.abs_key}"},
+            )
+            if resp.status_code != 200:
+                raise WriteError(f"ABS 用户进度读取返回 HTTP {resp.status_code}")
+            return [p for p in ((resp.json() or {}).get("mediaProgress") or [])
+                    if isinstance(p, dict)]
+
+    async def patch_progress(
+        self,
+        *,
+        remote_id: str,
+        user_token: str,
+        item_id: str,
+        position_sec: float,
+        duration_sec: float,
+        episode_id: str = "",
+    ) -> bool:
+        """用**本人**用户令牌写绝对值进度；身份不一致直接拒绝。"""
+        st = self.st
+        if not (st.abs_url and user_token and item_id):
+            return False
+        tail = f"/{episode_id}" if episode_id else ""
+        ratio = position_sec / duration_sec if duration_sec > 0 else 0.0
+        async with make_client(st) as client:
+            me = await client.get(
+                f"{st.abs_url}/api/me",
+                headers={"Authorization": f"Bearer {user_token}"},
+            )
+            if me.status_code != 200 or str((me.json() or {}).get("id") or "") != remote_id:
+                return False
+            resp = await client.patch(
+                f"{st.abs_url}/api/me/progress/{item_id}{tail}",
+                headers={"Authorization": f"Bearer {user_token}"},
+                json={
+                    "currentTime": round(float(position_sec), 1),
+                    "duration": round(float(duration_sec), 1),
+                    "progress": round(min(1.0, max(0.0, ratio)), 4),
+                },
+            )
+            if resp.status_code not in (200, 201):
+                return False
+            # 写完重读核对（设计 §7.5）；读不到就当失败，不假装已写。
+            check = await client.get(
+                f"{st.abs_url}/api/me/progress",
+                headers={"Authorization": f"Bearer {user_token}"},
+            )
+            if check.status_code != 200:
+                return False
+            data = check.json() or {}
+            for row in data.get("mediaProgress") or data.get("progress") or []:
+                if not isinstance(row, dict):
+                    continue
+                if str(row.get("episodeId") or row.get("libraryItemId") or "") != (
+                    episode_id or item_id
+                ):
+                    continue
+                return abs(float(row.get("currentTime") or 0) - float(position_sec)) <= 5.0
+            return False
 
     # ── 管理端：列出服务器上的账号（decisions/0011，给页面分配绑定时用） ──
 

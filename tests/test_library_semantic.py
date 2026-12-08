@@ -119,8 +119,10 @@ def test_kb_documents_paginates_to_the_end(monkeypatch):
         size = int(params.get("page_size", "20"))
         # 模拟服务端把页大小钉在 20（total=25 → 两页），验证真的会翻页
         eff = min(size, 20)
-        rows = [{"id": f"k{i}", "title": f"t{i}", "parse_status": "completed", "metadata": {"content": "c"}}
-                for i in range(min(eff, 25 - (page - 1) * eff))]
+        start = (page - 1) * eff
+        rows = [{"id": f"k{start + i}", "title": f"t{start + i}",
+                 "parse_status": "completed", "metadata": {"content": "c"}}
+                for i in range(min(eff, 25 - start))]
         return httpx.Response(200, json={"data": rows, "meta": {"total": 25, "page": page, "page_size": eff}})
 
     patch_make_client(monkeypatch, mod, handler)
@@ -156,76 +158,71 @@ def test_diff_creates_updates_deletes():
     assert [d["id"] for d in plan["deletes"]] == ["k3"]  # k4 安全无恙
 
 
-def test_sync_preview_and_apply(monkeypatch):
-    """预览不改库；apply 走 建/删 并复查；留痕。"""
+def test_sync_preview_and_apply_is_delegated(monkeypatch):
+    """旧 /mcp 入口只保留形状；diff/写入由 media_sync 唯一实现（0098）。"""
     import seven_deck.library as lib
-    from seven_deck.adapters import weknora as mod
+    from seven_deck.services import media_sync
 
-    head = {"kbs": [], "docs": {}, "deleted": []}
+    calls = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        p = request.url.path
-        if p == "/api/v1/models":
-            return httpx.Response(200, json={"data": [{"id": "emb1", "name": "m", "type": "Embedding"}]})
-        if p == "/api/v1/knowledge-bases":
-            if request.method == "GET":
-                return httpx.Response(200, json={"data": head["kbs"]})
-            if request.method == "POST":
-                kb = {"id": "dk", "name": "deck-library", "embedding_model_id": "emb1"}
-                head["kbs"].append(kb)
-                return httpx.Response(201, json={"data": kb})
-        if p == "/api/v1/knowledge-bases/dk/knowledge" and request.method == "GET":
-            return httpx.Response(200, json={"data": [{"id": v, "title": t, "parse_status": "completed",
-                                                       "metadata": {"content": c}} for t, (v, c) in head["docs"].items()]})
-        if p.startswith(f"/api/v1/knowledge-bases/dk/knowledge/manual"):
-            body = json.loads(request.read().decode())
-            kid = f"kid-{len(head['docs']) + 1}"
-            head["docs"][body["title"]] = (kid, body["content"])
-            return httpx.Response(200, json={"data": {"id": kid}})
-        if p.startswith("/api/v1/knowledge/manual/"):
-            body = json.loads(request.read().decode())
-            kid = p.rsplit("/", 1)[-1]
-            for t, (v, c) in head["docs"].items():
-                if v == kid:
-                    head["docs"][t] = (v, body["content"])
-            return httpx.Response(200, json={"data": {"id": kid}})
-        if p.startswith("/api/v1/knowledge/") and request.method == "DELETE":
-            kid = p.rsplit("/", 1)[-1]
-            head["deleted"].append(kid)
-            head["docs"] = {t: vc for t, vc in head["docs"].items() if vc[0] != kid}
-            return httpx.Response(200, json={"success": True})
-        if p.startswith("/api/v1/knowledge/batch"):
-            return httpx.Response(200, json={"data": [
-                {"id": v, "title": t, "knowledge_base_id": "dk"} for t, (v, c) in head["docs"].items()
-            ]})
-        return httpx.Response(404, text="no")
+    async def fake_run(**kwargs):
+        calls.append(kwargs)
+        idx = {
+            "creates": 1, "updates": 2, "deletes": 0, "current_docs": 10,
+            "docs_now": 13, "stale_left": 0, "verified": True, "pending": 0,
+        }
+        if not kwargs.get("apply"):
+            idx.update({"deletes": 3, "read_error": {}})
+        return {
+            "applied": bool(kwargs.get("apply")),
+            "catalog": {"created": 1, "updated": 2, "unchanged": 10},
+            "index": idx,
+            "source_errors": [],
+        }
 
-    patch_make_client(monkeypatch, mod, handler)
-    items = [
-        {"source": "emby", "id": "42", "title": "黑客帝国", "overview": "科幻", "year": 1999,
-         "genres": ["科幻"], "subtitle": "电影"},
-    ]
-
-    async def fake_collect():
-        return items, []
-
-    monkeypatch.setattr(lib, "settings", ST)
-    monkeypatch.setattr(lib, "collect_items", fake_collect)
+    monkeypatch.setattr(media_sync, "run", fake_run)
 
     preview = asyncio.run(lib.sync_index(apply=False))
     assert preview["applied"] is False
     assert preview["before"]["knowledge_base"] == "deck-library"
-    assert preview["after"]["creates"] == 1
-    assert not head["kbs"]  # 预览连库都不建
+    # before 是 WeKnora 真实文档数；after = before + creates - deletes。
+    assert preview["before"]["docs_total"] == 10
+    assert preview["after"]["creates"] == 1 and preview["after"]["deletes"] == 3
+    assert preview["after"]["docs_total"] == 8
+    assert calls[-1]["apply"] is False
+    # 旧入口必须强制全量，否则 Calibre 的删除永远对不上（评审 P2-2）。
+    assert calls[-1]["full"] is True
 
     result = asyncio.run(lib.sync_index(apply=True))
     assert result["ok"] is True and result["verified"] is True
-    assert result["counts"]["created"] == 1 and result["counts"]["docs_in_weknora_now"] == 1
-    # 幂等：再跑一遍什么都不动
-    again = asyncio.run(lib.sync_index(apply=True))
-    assert again["ok"] is True
-    assert again["counts"]["created"] == 0 and again["counts"]["updated"] == 0 and again["counts"]["deleted"] == 0
+    assert result["counts"]["created"] == 1
+    assert result["counts"]["docs_in_library"] == 13
+    assert result["counts"]["docs_expected"] == 13
+    assert result["counts"]["docs_in_weknora_now"] == 13
+    assert calls[-1]["apply"] is True and calls[-1]["full"] is True
 
+
+def test_sync_preview_surfaces_index_read_error(monkeypatch):
+    """WeKnora 读失败时预览不能报 ok=True（评审 P3-8）。"""
+    import seven_deck.library as lib
+    from seven_deck.services import media_sync
+
+    async def fake_run(**kwargs):
+        return {
+            "applied": False,
+            "catalog": {"created": 1, "updated": 0, "unchanged": 0},
+            "index": {
+                "creates": 1, "updates": 0, "deletes": 0, "current_docs": 0,
+                "read_error": {"weknora": "ReadTimeout"},
+            },
+            "source_errors": [],
+        }
+
+    monkeypatch.setattr(media_sync, "run", fake_run)
+    preview = asyncio.run(lib.sync_index(apply=False))
+    assert preview["ok"] is False
+    assert preview["degraded"]["index_read_error"] == {"weknora": "ReadTimeout"}
+    assert "索引读取失败" in preview["note"]
 
 # ── 搜索模式与回落 ─────────────────────────────────────────────────────
 

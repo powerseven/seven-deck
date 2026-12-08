@@ -24,7 +24,8 @@
 | 基础 | `core/*.py` | config、security、errors、logging、db re-export（不含 SQL 实现） | 0085、0087 |
 | 配置与模型 | `config.py`、`models.py` | 环境 / URL 分离、内部数据模型 | 0001、0003、0005 |
 | 简报与快照 | `brief.py`、`snapshot.py`、`probe.py`、`inprogress.py` | 规则简报、TTL 快照、健康探测、进行中 | 0002、0003、0045、0052 |
-| MCP / 问答 | `mcp_http.py`、`mcp_server.py`、`mcp_tools.py`、`ask.py`、`llm.py`、`family.py`、`chatlog.py` | MCP HTTP/stdio、工具层、意图路由、LLM 兜底、对话记忆 | 0006、0007、0009、0010、0020–0024、0033、0034、0036、0037、0096、0097 |
+| MCP / 问答 | `mcp_http.py`、`mcp_server.py`、`mcp_tools.py`、`mcp_family.py`、`ask.py`、`llm.py`、`family.py`、`chatlog.py` | MCP HTTP/stdio、管理员/家庭工具层、意图路由、LLM 兜底、对话记忆 | 0006、0007、0009、0010、0020–0024、0033、0034、0036、0037、0096、0097、0098 |
+| 家庭媒体目录 | `catalog_sync.py`、`family_tokens.py`、`repository/media_catalog.py`、`services/media_catalog.py`、`services/media_sync.py`、`services/family_tokens.py` | 家庭层 Catalog/同步/查询、个人层隔离、家庭 MCP 令牌 | 0098 |
 | 适配器 | `adapters/<svc>.py` | 每个外部服务一个，拉数据并统一内部格式 | 0001、0005、0007 |
 | 账号 / SSO | `users.py`、`vault.py`、`sso.py`、`handoff.py`、`registry.py`、`bindcheck.py`、`book_session.py` | 多用户、凭据、一站式登录、服务卡、绑定核对 | 0011、0012、0014、0016–0019、0030–0032、0053 |
 | 写操作 / 发布 | `writes.py`、`audit.py`、`bookmarks.py`、`summaries.py`、`pages.py`、`publish_tokens.py` | 预览 / 复查 / 留痕、收藏、发布页与令牌 | 0008、0015、0027、0047–0049、0052 |
@@ -56,7 +57,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093、0094、0095、0096、0097 = **96 个文件 / 95 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093、0094、0095、0096、0097、0098 = **97 个文件 / 96 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -98,6 +99,7 @@
 | [0046](decisions/0046-dockge-tools.md) | Dockge 工具：AI 读栈清单、只落新栈（启动永远在面板） | 已实施 | 读栈清单直接扫宿主 stacks 目录，只允许落新栈，启动仍在 Dockge 面板。 |
 | [0096](decisions/0096-ask-nl-search-keywords.md) | 首页问答：自然语言搜索先剥外壳，零命中再按关键词搜 | 已实施（待主人验收） | 规则层提取短关键词；整句零命中才二次搜索；LLM 提示要求浓缩问句。 |
 | [0097](decisions/0097-ask-search-media-type.md) | 首页问答：搜索带上媒体类型，结果按类型过滤 | 已实施（待主人验收） | 「二战的电影」同时带关键词与 media_type；按 source/kind 过滤，类型不对不凑数。 |
+| [0098](decisions/0098-family-wiki.md) | 家庭百科：家庭媒体 Catalog + 个人层 + 每账号 MCP 专家 | 已实现（待主人验收） | 五类媒体统一 Catalog；`/mcp/family` + `fmcp_` 一人一专家；个人层按 user_id 隔离；WeKnora 只放家庭层。 |
 
 ### D 写操作、任务链与发布（7 条）
 

@@ -72,6 +72,81 @@ class AdapterResult:
 
 
 @dataclass
+class CatalogRecord:
+    """家庭媒体目录的统一记录（decisions/0098）。
+
+    只允许放各源归一化后的业务字段；上游字段名（Overview/People/media.metadata）
+    只能出现在 `adapters/` 里（AGENTS.md 硬规则 2）。
+    """
+
+    source: str
+    source_item_id: str
+    kind: str
+    title: str
+    original_title: str = ""
+    sort_title: str = ""
+    subtitle: str = ""
+    year: int | None = None
+    release_date: str = ""
+    overview: str = ""
+    series_name: str = ""
+    series_sequence: str = ""
+    contributors: tuple[dict[str, str], ...] = ()
+    genres: tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
+    rating: dict[str, Any] = field(default_factory=dict)
+    runtime_sec: int | None = None
+    language: str = ""
+    region: str = ""
+    publisher: str = ""
+    identifiers: dict[str, Any] = field(default_factory=dict)
+    cover_url: str = ""
+    deep_link: str = ""
+    deep_link_level: str = "item"
+    deep_link_note: str = ""
+    parent_source_item_id: str = ""
+    library_ids: tuple[str, ...] = ()
+    source_rev: str = ""
+
+    @property
+    def catalog_id(self) -> str:
+        return f"{self.source}:{self.kind}:{self.source_item_id}"
+
+
+@dataclass
+class CatalogFetch:
+    """一个源的一次采集结果。
+
+    `complete=False` 表示这次采集有错误；`full_snapshot=False` 表示返回的是
+    增量/局部清单（例如 Calibre 按游标只取最近变更），即使采集成功也不能据此
+    把未出现的旧条目标 missing。二者都为真时才允许做全量对账。
+
+    `groups` 是**组级/库级**完整性：键是稳定的 scope（Emby `video`/
+    `music_album`/`music_track`，ABS `library:<id>`，Calibre `book`），
+    值是该组这次是否完整返回。单个媒体组返回 200 空、另一组有数据时，源级
+    `complete` 可能仍为真；media_sync 必须按组判断，绝不能把空组的历史条目
+    误标 missing / 删 WeKnora 文档（评审 P1-1）。空字典表示适配器没有提供
+    组级信息，退回源级语义（旧测试/自定义 fetcher）。
+
+    `invalid_keys` 是适配器已经看到 id、但字段不合法（最常见是标题为空）而
+    无法产出的键。它们必须传给 media_sync 的 protected_keys：旧条目保持
+    active、WeKnora 文档不删，也不能因为“没出现在 items 里”被标 missing
+    （评审 P1-1）。`warnings` 是不致命、但需要在报告里让运维看到的降级
+    （例如 Emby 详情补全达到上限），不影响组/源完整性。
+    """
+
+    source: str
+    items: list[CatalogRecord]
+    complete: bool
+    next_cursor: str = ""
+    errors: list[dict[str, str]] = field(default_factory=list)
+    full_snapshot: bool = True
+    groups: dict[str, bool] = field(default_factory=dict)
+    invalid_keys: set[tuple[str, str]] = field(default_factory=set)
+    warnings: list[dict[str, str]] = field(default_factory=list)
+
+
+@dataclass
 class ServiceCard:
     id: str
     name: str

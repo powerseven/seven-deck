@@ -93,7 +93,7 @@ def test_dry_run_writes_nothing(legacy_fixture):
 
 def test_import_counts_samples_and_ownership(legacy_fixture):
     report = db.initialize()
-    assert report["version"] == 2
+    assert report["version"] == db.SCHEMA_VERSION
     counts = report["imported"]["summary"]
     assert counts["users"] == 2
     assert counts["bookmarks"] == 2
@@ -126,7 +126,7 @@ def test_pre_migrate_and_json_backups_exist(legacy_fixture):
     db.initialize()
     backups = legacy_fixture / "backups"
     names = [p.name for p in backups.iterdir()]
-    assert any(n.startswith("pre-migrate-v0-v2-") for n in names)
+    assert any(n.startswith(f"pre-migrate-v0-v{db.SCHEMA_VERSION}-") for n in names)
     assert any(n.startswith("json-") for n in names)
     json_dir = next(p for p in backups.iterdir() if p.name.startswith("json-"))
     assert (json_dir / "SHA256SUMS").exists()

@@ -1,6 +1,6 @@
 # 0089 · 媒体知识库接入：统一 Catalog、增量同步与只读问答（提案）
 
-- 状态：**提议（待主人拍板；未实现，本记录不改功能代码）**
+- 状态：**已被 [0098](0098-family-wiki.md) 修订（本文保留历史提案正文；实现与最终口径看 0098）**
 - 日期：2026-12-06
 - 分类：数据格式 / 检索 / 行为
 - 交叉链接：[0001](0001-architecture.md)（分层与适配器隔离）、[0005](0005-internal-vs-public.md)（取数内网 / 输出公网）、[0007](0007-search-tools.md)（跨库搜索与 `SearchHit`）、[0008](0008-write-tools.md)（写操作预览确认）、[0011](0011-multi-user.md)（deck 多账号与绑定）、[0020](0020-phase3-semantic-search.md)（WeKnora 索引）、[0021](0021-semantic-hybrid-fast-path.md)（hybrid 快路）、[0037](0037-ask-agent-routing.md)（开放问题路由）、[0038](0038-moviepilot-download.md)（找片/下载）、[0045](0045-ai-first-home.md)（问答为核）、[0050](0050-player-response-shape.md)（上游令牌不出门）、[0077](0077-music-per-emby-user.md)（按人取 Emby 视角）、[0084](0084-sqlite-state.md)（SQLite 状态库）、[0085](0085-security-boundaries.md)（安全边界）、[0087](0087-api-layering.md)（API 分层）。

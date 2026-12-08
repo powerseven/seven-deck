@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
@@ -36,7 +36,7 @@ from .core.security import (
     _HSTS,  # noqa: F401 - 兼容导出
     request_id_of,
 )
-from .mcp_http import McpHttpMiddleware
+from .mcp_http import FamilyMcpHttpMiddleware, McpHttpMiddleware
 from .services import accounts, net, vault, watcher
 from .services import http as http_svc
 from .services.maintenance import daily_backup_loop, download_cleanup_loop
@@ -78,6 +78,12 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
 
         mcp_app, mcp_manager = build_mcp_app(token)
 
+    family_app, family_manager = None, None
+    if settings.family_mcp_enabled:
+        from .api.mcp import build_family_mcp_app
+
+        family_app, family_manager = build_family_mcp_app()
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         report = state_db.initialize()
@@ -102,11 +108,11 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
             else None
         )
         try:
-            if mcp_manager is None:
+            async with AsyncExitStack() as stack:
+                for manager in (mcp_manager, family_manager):
+                    if manager is not None:
+                        await stack.enter_async_context(manager.run())
                 yield
-            else:
-                async with mcp_manager.run():
-                    yield
         finally:
             await _cancel_task(backup_task, "backup")
             await _cancel_task(watch_task, "watcher")
@@ -150,6 +156,8 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
     # calibre_sso 最内；ErrorEnvelope 包住全部业务中间件，RequestId 最外。
     app.middleware("http")(calibre_sso_middleware)
     app.add_middleware(McpHttpMiddleware, mcp_app=mcp_app, token=token)
+    app.add_middleware(FamilyMcpHttpMiddleware, mcp_app=family_app,
+                       enabled=bool(settings.family_mcp_enabled))
     app.add_middleware(NoCacheHtmlMiddleware)
     app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(

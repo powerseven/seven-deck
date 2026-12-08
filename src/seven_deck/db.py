@@ -31,7 +31,7 @@ from typing import Any, Iterator
 
 from .config import ROOT
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 _MIGRATION_RE = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 
@@ -59,6 +59,15 @@ REQUIRED_TABLES = frozenset(
         "runtime_state",
         "probe_cache",
         "meta",
+        "catalog_items",
+        "catalog_contributors",
+        "catalog_tags",
+        "catalog_aliases",
+        "catalog_fts",
+        "catalog_sync_state",
+        "catalog_user_shelf",
+        "catalog_user_notes",
+        "family_mcp_tokens",
     }
 )
 

@@ -108,12 +108,38 @@ async def list_models(st: object) -> list[dict[str, str]]:
     ]
 
 
-async def pick_embedding_model(st: object) -> str:
-    """挑租户里第一个「嵌入」模型；这是建库的硬前提（实测缺了必挂）。"""
-    for m in await list_models(st):
-        if m["type"].lower() == "embedding":
-            return m["id"]
+async def pick_embedding_model_info(st: object) -> dict[str, str]:
+    """挑嵌入模型，返回 `{id, name}`；优先 bge-m3，否则第一个 Embedding。
+
+    建库必须显式带 embedding_model_id（实测缺了文档解析必挂）。同时保留
+    name 供 apply 报告记录“实际用了哪个模型”（评审 P3-1）。
+    """
+    embeddings = [m for m in await list_models(st) if m["type"].lower() == "embedding"]
+    for model in embeddings:
+        name = model["name"].casefold()
+        if "bge-m3" in name or "bge_m3" in name:
+            return {"id": model["id"], "name": model["name"]}
+    if embeddings:
+        return {"id": embeddings[0]["id"], "name": embeddings[0]["name"]}
     raise WriteError("WeKnora 里没有配置嵌入模型，先到 WeKnora 设置里加一个")
+
+
+async def pick_embedding_model(st: object) -> str:
+    """兼容旧调用：只返回嵌入模型 id。"""
+    return (await pick_embedding_model_info(st))["id"]
+
+
+async def embedding_model_name(st: object, model_id: str) -> str:
+    """按 id 反查模型名；失败只返回空串，不影响同步（报告字段是尽力而为）。"""
+    if not model_id:
+        return ""
+    try:
+        for model in await list_models(st):
+            if model["id"] == model_id:
+                return model["name"]
+    except Exception:  # noqa: BLE001 - 名称只用于报告，不阻塞写库
+        return ""
+    return ""
 
 
 async def list_knowledge_bases(st: object) -> list[dict[str, str]]:
@@ -137,7 +163,8 @@ async def ensure_deck_kb(st: object) -> dict[str, str]:
     for kb in await list_knowledge_bases(st):
         if kb["name"] == DECK_KB_NAME:
             return kb
-    model_id = await pick_embedding_model(st)
+    model = await pick_embedding_model_info(st)
+    model_id = model["id"]
     async with make_client(st) as client:
         resp = await client.post(
             f"{_base(st)}/api/v1/knowledge-bases",
@@ -151,7 +178,10 @@ async def ensure_deck_kb(st: object) -> dict[str, str]:
     kb_id = data.get("id") or ""
     if not kb_id:
         raise WriteError("WeKnora 建知识库回包里没有 id")
-    return {"id": kb_id, "name": DECK_KB_NAME, "embedding_model_id": model_id}
+    return {
+        "id": kb_id, "name": DECK_KB_NAME,
+        "embedding_model_id": model_id, "embedding_model": model["name"],
+    }
 
 
 async def kb_documents(st: object, kb_id: str) -> list[dict[str, str]]:
@@ -160,37 +190,72 @@ async def kb_documents(st: object, kb_id: str) -> list[dict[str, str]]:
     实测列表接口一页默认只回 20 条（meta.total 是全量数），必须按
     page/page_size 翻到底——同步的对账拿半截清单会把已存在的文档再建一遍。
     manual 型文档的正文在 metadata.content 里，同步 diff 靠它比对。
+
+    分页期间做 fail-closed 自检（评审 P2-3）：出现重复 id、翻页无进展、
+    或最终条数少于服务端声明的 total 都直接抛错，让上层走 read_error，
+    绝不把半截清单当成“全量”去 create/delete。
     """
     out: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+    total: int | None = None
+    pages = 1000
     async with make_client(st) as client:
         page, size = 1, 200  # 2276 条库 → 12 页；页越大来回越少
-        while True:
+        for _ in range(pages):
             resp = await client.get(
                 f"{_base(st)}/api/v1/knowledge-bases/{kb_id}/knowledge",
                 headers=_api_headers(st),
                 params={"page": page, "page_size": size},
             )
             resp.raise_for_status()
-            rows = resp.json().get("data") or []
+            payload = resp.json()
+            rows = payload.get("data") or []
+            if not isinstance(rows, list):
+                rows = []
             for d in rows:
                 if not isinstance(d, dict) or not d.get("id"):
                     continue
+                kid = str(d["id"])
+                if kid in seen_ids:
+                    raise WriteError(
+                        f"WeKnora 文档列表翻页重复 id={kid[:40]}；拒绝把半截清单当全量"
+                    )
+                seen_ids.add(kid)
                 meta = d.get("metadata") or {}
                 out.append(
                     {
-                        "id": d["id"],
+                        "id": kid,
                         "title": d.get("title") or "",
                         "parse_status": d.get("parse_status") or "",
                         "content": meta.get("content") if isinstance(meta, dict) else None,
                     }
                 )
-            meta = resp.json().get("meta") or {}
-            total, eff = meta.get("total"), (meta.get("page_size") or size)
-            # 三重终止：翻够 total / 空页 / 这页短于服务端报告的页大小。
-            # 页大小看服务端回的（它可能自设上限），不看我们请求的。
-            if not rows or (total and len(out) >= total) or len(rows) < eff:
+            meta = payload.get("meta") or {}
+            raw_total = meta.get("total")
+            if isinstance(raw_total, int) and raw_total >= 0:
+                total = raw_total
+            elif isinstance(raw_total, str) and raw_total.isdigit():
+                total = int(raw_total)
+            eff = meta.get("page_size") or size
+            try:
+                eff = max(1, int(eff))
+            except (TypeError, ValueError):
+                eff = size
+            # total 只有正数才是可靠终点；0/缺失时按空页/短页继续翻，
+            # 否则 recon 记录的 `TotalRecordCount=0` 会只读第一页就收工。
+            if total is not None and total > 0 and len(out) >= total:
+                break
+            if not rows:
+                break
+            if total is None and len(rows) < eff:
                 break
             page += 1
+        else:
+            raise WriteError(f"WEKNORA 文档列表翻页超过 {pages} 页，拒绝继续")
+    if total is not None and total > 0 and len(out) < total:
+        raise WriteError(
+            f"WeKnora 文档列表只拿到 {len(out)}/{total} 条，拒绝按半截清单对账"
+        )
     return out
 
 
@@ -314,8 +379,16 @@ async def docs_by_ids(st: object, ids: list[str]) -> list[dict[str, str]]:
         )
     if resp.status_code != 200:
         raise WriteError(f"WeKnora 文档批量读取返回 HTTP {resp.status_code}")
-    return [
-        {"id": d.get("id") or "", "title": d.get("title") or "", "knowledge_base_id": d.get("knowledge_base_id") or ""}
-        for d in (resp.json().get("data") or [])
-        if isinstance(d, dict) and d.get("id")
-    ]
+    out = []
+    for d in resp.json().get("data") or []:
+        if not (isinstance(d, dict) and d.get("id")):
+            continue
+        meta = d.get("metadata") if isinstance(d.get("metadata"), dict) else {}
+        out.append({
+            "id": d.get("id") or "",
+            "title": d.get("title") or "",
+            "knowledge_base_id": d.get("knowledge_base_id") or "",
+            # 列表接口若没回正文，同步复查可用 batch 补；batch 也不回时为 None。
+            "content": meta.get("content"),
+        })
+    return out
