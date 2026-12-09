@@ -11,6 +11,7 @@ import * as autogo from "./autogo.js";
 import * as admin from "./admin.js";
 import * as pages from "./pages.js";
 import * as bookmarks from "./bookmarks.js";
+import * as shelf from "./shelf.js";
 
 const PAPER = { light: "#f2f4f6", dark: "#0b0d11" };
 let started = false;
@@ -71,6 +72,7 @@ async function refreshAll() {
   services.scheduleSvcBlock();
   bookmarks.paintExtBlock();
   pages.paintPubBlock();
+  shelf.load();
   services.paintFeed();
 }
 
@@ -84,6 +86,7 @@ const actions = {
   ...admin.actions,
   ...pages.actions,
   ...bookmarks.actions,
+  ...shelf.actions,
   "ui:toggle-theme": () => toggleTheme(),
   "deck:refresh": () => refreshAll(),
   "ui:copy-version": () => copyVersion(),
@@ -95,6 +98,7 @@ function scheduleAfterFirstPaint() {
     bookmarks.paintExtBlock();
     services.paintFeed();
     pages.paintPubBlock();
+    shelf.load();
     playerSession.loadResume();
     playerSession.loadHist();
     admin.loadNotifs();
@@ -141,6 +145,7 @@ export async function init() {
   admin.mount();
   services.mount();
   now.mount();
+  shelf.mount();
   purgeServiceWorkers();
 
   const d = await deck.bootstrap(); // 首屏唯一一次 deck 请求

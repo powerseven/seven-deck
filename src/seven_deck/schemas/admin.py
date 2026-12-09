@@ -58,6 +58,7 @@ class BindingModel(ResponseModel):
     capability: str = "full"
     required: bool = True
     configured: bool = True
+    missing_config: list[str] = Field(default_factory=list)
     status: str = ""
     status_label: str = ""
     last_verified_at: str = ""

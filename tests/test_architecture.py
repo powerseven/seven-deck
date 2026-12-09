@@ -9,11 +9,11 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from seven_deck.api import admin, auth, deck, health, media, music, pages, sso
+from seven_deck.api import admin, auth, bookshelf, deck, health, media, music, pages, sso
 from seven_deck.main import create_app
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "seven_deck"
-ROUTERS = [health, auth, admin, deck, media, music, sso, pages]
+ROUTERS = [health, auth, admin, deck, media, bookshelf, music, sso, pages]
 LEGACY = {
     "users", "vault", "bookmarks", "annotations", "pages", "player", "plays",
     "inprogress", "watcher", "db", "audit", "netutil", "summaries", "family",

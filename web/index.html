@@ -110,6 +110,14 @@
     <div id="feedbody"></div>
   </div>
 
+  <!-- 我的书架（decisions/0099）：独立模块，首屏后加载；点书走 handoff 进 /reader/。 -->
+  <div id="mod-shelf">
+    <div class="sh"><h2>我的书架</h2><span class="note" id="shelf-note">加载中…</span>
+      <span class="acts"><button class="btn ok" style="padding:3px 10px;font-size:11.5px" data-action="shelf:pick">+ 添加书籍</button></span>
+    </div>
+    <div id="shelfbody"></div>
+  </div>
+
   <div id="svcblock" style="margin-top:26px">
     <div class="sh"><h2>服务与工具</h2><span class="note" id="svc-note">加载中…</span></div>
     <div id="svcbody"></div>
@@ -233,6 +241,61 @@
     <div class="pal-foot" style="align-items:center;gap:8px">
       <button class="btn no" style="padding:5px 12px" data-action="ui:close" data-overlay="bmov">算了</button>
       <button class="btn ok" style="padding:5px 12px;margin-left:auto" data-action="bookmarks:save">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="shelfPickOv" data-action="ui:close" data-overlay="shelfPickOv">
+  <div class="pal" style="width:min(620px,94vw)">
+    <div class="pal-h" style="padding:14px 17px 10px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px">
+      <strong style="font-weight:500;flex:none;white-space:nowrap">从家庭书库选书</strong>
+      <span class="sub" style="font-size:11.5px;color:var(--tx3)">只加入七小站个人书架，不修改 Calibre</span>
+    </div>
+    <div style="padding:10px 14px 4px">
+      <input id="shelfPickQ" type="search" autocomplete="off" placeholder="搜书名或作者…" aria-label="搜索家庭书库"
+             data-input-action="shelf:search" style="width:100%;background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
+      <div id="shelfPickMsg" style="font-size:11.5px;color:var(--tx3);margin-top:7px"></div>
+    </div>
+    <div class="pal-list" id="shelfPickBody" style="max-height:52vh"></div>
+    <div class="pal-foot" style="align-items:center;gap:8px">
+      <button class="btn no" style="padding:5px 12px" data-action="shelf:close">关</button>
+      <span id="shelfPickMore" style="margin-left:auto"></span>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="shelfEditOv" data-action="ui:close" data-overlay="shelfEditOv">
+  <div class="pal" style="width:min(560px,94vw)">
+    <div style="padding:14px 17px 10px;border-bottom:1px solid var(--line)">
+      <strong id="shelfEditTitle" style="font-weight:500;font-size:14px">阅读记录</strong>
+      <div style="font-size:11px;color:var(--tx3);margin-top:5px">只存在七小站 SQLite，不会写回 Calibre。</div>
+    </div>
+    <div style="padding:12px 16px 8px;display:grid;gap:9px;font-size:12px">
+      <label style="display:grid;gap:4px;color:var(--tx3)">状态
+        <select id="shelfEditStatus" aria-label="阅读状态" style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
+          <option value="wishlist">想读</option>
+          <option value="in_progress">在读</option>
+          <option value="finished">读完</option>
+        </select>
+      </label>
+      <label style="display:grid;gap:4px;color:var(--tx3)">进度百分比（0–100，可留空）
+        <input id="shelfEditPercent" type="number" min="0" max="100" step="1" inputmode="numeric" aria-label="阅读进度百分比"
+               style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
+      </label>
+      <label style="display:grid;gap:4px;color:var(--tx3)">进度说明（最多 120 字）
+        <input id="shelfEditText" type="text" maxlength="120" aria-label="进度说明"
+               style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit">
+      </label>
+      <label style="display:grid;gap:4px;color:var(--tx3)">备注（最多 2000 字）
+        <textarea id="shelfEditNote" rows="4" maxlength="2000" aria-label="阅读备注"
+                  style="background:var(--bg2);border:1px solid var(--line2);border-radius:9px;color:var(--tx);padding:8px 10px;font-family:inherit;resize:vertical"></textarea>
+      </label>
+      <div id="shelfEditMsg" style="color:var(--bad);font-size:11.5px"></div>
+    </div>
+    <div class="pal-foot" style="align-items:center;gap:8px">
+      <button class="btn no" id="shelfEditRemove" style="padding:5px 12px;color:var(--bad)" data-action="shelf:remove">移出书架</button>
+      <button class="btn no" style="padding:5px 12px" data-action="shelf:close-edit">取消</button>
+      <button class="btn ok" style="padding:5px 12px;margin-left:auto" data-action="shelf:save">保存</button>
     </div>
   </div>
 </div>

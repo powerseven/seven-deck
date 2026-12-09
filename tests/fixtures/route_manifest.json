@@ -2036,6 +2036,100 @@
           "reply": null
         }
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/bookshelf",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "count": null,
+          "items": null
+        },
+        "admin": {
+          "ok": null,
+          "count": null,
+          "items": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/bookshelf/candidates",
+      "status": {
+        "anon": 401,
+        "member": 200,
+        "admin": 200
+      },
+      "keys": {
+        "member": {
+          "ok": null,
+          "items": null,
+          "count": null,
+          "total": null,
+          "offset": null,
+          "limit": null,
+          "has_more": null,
+          "freshness": null,
+          "hint": null
+        },
+        "admin": {
+          "ok": null,
+          "items": null,
+          "count": null,
+          "total": null,
+          "offset": null,
+          "limit": null,
+          "has_more": null,
+          "freshness": null,
+          "hint": null
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/bookshelf/{catalog_id}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "POST",
+      "path": "/api/bookshelf",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/bookshelf/{catalog_id}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/bookshelf/{catalog_id}",
+      "status": {
+        "anon": 401,
+        "member": 400,
+        "admin": 400
+      },
+      "keys": {}
     }
   ],
   "abs": [

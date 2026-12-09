@@ -147,6 +147,7 @@ def _binding_row(uid: str, spec, row: dict | None) -> dict:
         "capability": spec.capability,
         "required": spec.required,
         "configured": is_configured,
+        "missing_config": catalog_svc.missing_config(spec),
         "status": status,
         "status_label": status_label,
         "last_verified_at": str((row or {}).get("last_verified_at") or ""),

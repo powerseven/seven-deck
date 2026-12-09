@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__ as deck_version
 from . import proxy as abs_proxy
 from .adapters.base import make_client
-from .api import admin, auth, deck, health, media, music, pages, sso
+from .api import admin, auth, bookshelf, deck, health, media, music, pages, sso
 from .api.contracts import attach_contracts
 from .api.middleware import MusicGateMiddleware
 from .core import db as state_db
@@ -142,6 +142,7 @@ def create_app(mcp_token: str | None = None) -> FastAPI:
         admin.router,
         deck.router,
         media.router,
+        bookshelf.router,
         music.router,
         sso.router,
         pages.router,

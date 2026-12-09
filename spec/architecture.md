@@ -26,19 +26,20 @@
 | 简报与快照 | `brief.py`、`snapshot.py`、`probe.py`、`inprogress.py` | 规则简报、TTL 快照、健康探测、进行中 | 0002、0003、0045、0052 |
 | MCP / 问答 | `mcp_http.py`、`mcp_server.py`、`mcp_tools.py`、`mcp_family.py`、`ask.py`、`llm.py`、`family.py`、`chatlog.py` | MCP HTTP/stdio、管理员/家庭工具层、意图路由、LLM 兜底、对话记忆 | 0006、0007、0009、0010、0020–0024、0033、0034、0036、0037、0096、0097、0098 |
 | 家庭媒体目录 | `catalog_sync.py`、`family_tokens.py`、`repository/media_catalog.py`、`services/media_catalog.py`、`services/media_sync.py`、`services/family_tokens.py` | 家庭层 Catalog/同步/查询、个人层隔离、家庭 MCP 令牌 | 0098 |
+| 个人书架 / 阅读 | `api/bookshelf.py`、`services/bookshelf.py`、`schemas/bookshelf.py`、`repository/media_catalog.py` | 6 个书架路由、阅读状态/进度/备注、按人隔离、reader handoff 视图 | 0099 |
 | 适配器 | `adapters/<svc>.py` | 每个外部服务一个，拉数据并统一内部格式 | 0001、0005、0007 |
 | 账号 / SSO | `users.py`、`vault.py`、`sso.py`、`handoff.py`、`registry.py`、`bindcheck.py`、`book_session.py` | 多用户、凭据、一站式登录、服务卡、绑定核对 | 0011、0012、0014、0016–0019、0030–0032、0053 |
 | 写操作 / 发布 | `writes.py`、`audit.py`、`bookmarks.py`、`summaries.py`、`pages.py`、`publish_tokens.py` | 预览 / 复查 / 留痕、收藏、发布页与令牌 | 0008、0015、0027、0047–0049、0052 |
 | 播放器 / 音乐 | `player.py`、`plays.py`、`resumes.py`、`music_playlists.py`、`favorites.py`、`library.py`、`search.py` | 页内播放、歌词、队列、续播、歌单、搜索 | 0020、0021、0039–0044、0050、0072–0078 |
 | 前端 | `web/` | 原生 HTML/CSS/JS、PWA、静态页 | 0022、0025、0045、0055、0057–0062、0071 |
 | 部署辅助 | `infra/`、`compose.yaml`、`services.yaml` | nginx、容器、服务清单 | 0004、0013、0014、0016、0019、0082 |
-| 测试 | `tests/` | 592 条 pytest（基线 534 + 分层/契约安全网），`conftest.py` 隔离外部服务 | 0083、0084、0087 |
+| 测试 | `tests/` | 904 条 pytest（基线 534 + 分层/契约安全网 + 本需求书架/迁移/前端），`conftest.py` 隔离外部服务 | 0083、0084、0087 |
 
 ## 3. 数据与状态
 
 | 文件 / 目录 | 写入者 | 读取者 | 说明 | 相关 ADR |
 |---|---|---|---|---|
-| `.data/deck.db`（SQLite WAL） | `db.py`、`repository/*` | 同左 | 账号、令牌哈希、收藏、批注、播放流水、审计等状态数据；迁移在 `migrations/` | 0084-sqlite |
+| `.data/deck.db`（SQLite WAL） | `db.py`、`repository/*` | 同左 | 账号、令牌哈希、收藏、批注、播放流水、审计等状态数据；`catalog_user_shelf` 含个人阅读状态/进度/备注（`added_at`/`last_read_at`），只写本站、不写 Calibre；迁移在 `migrations/` | 0084-sqlite、0099 |
 | `.data/.backup/` | `backup.py` | `db_cli.py` | 每日状态库备份，保留 14 份 | 0084-sqlite |
 | `.data/pages/<slug>/` | `pages.py` | `pages.py`、静态发布 | 发布页 HTML 与元数据 | 0048 |
 | `.data/vault.json` / `.data/vault.key` | `vault.py` | `vault.py`、`handoff.py` | 应用凭据密文与密钥；不进 git | 0012、0017 |
@@ -57,7 +58,7 @@
 
 ## 5. ADR 总索引
 
-现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093、0094、0095、0096、0097、0098 = **97 个文件 / 96 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
+现有 82 条 ADR（编号 0001–0083，缺 0035）+ 新增 0084（两条：CI 门禁与 SQLite 状态）、0085、0086、0087、0088、0089、0091、0092、0093、0094、0095、0096、0097、0098、0099 = **98 个文件 / 97 个编号**，每个文件只出现一次。编号 0084 历史上有两份记录（CI 与 SQLite），本表分别列示。状态照抄 ADR 原文的主状态；完整证据与例外以 ADR 正文为准。
 
 ### A 架构与部署边界（4 条）
 
@@ -134,11 +135,12 @@
 | [0080](decisions/0080-oidc-sso-not-adopted.md) | Emby 免登走 OIDC（Authelia + bridge）：试过，不采用 | 已放弃并完全清理 | Authelia + bridge 方案试过不采用，容器/规则/nginx 中转全部撤除。 |
 | [0085](decisions/0085-security-boundaries.md) | P0 安全边界整改：Cookie 拆分、ABS 鉴权、登录限流、TLS 默认与公开面收敛 | 已实施（待人工验收） | deck_session 改 host-only，ABS 代理要登录，登录限流，DECK_INSECURE 默认关，/dl/ 与 OpenAPI 收敛。 |
 
-### F 收藏、阅读与批注（9 条）
+### F 收藏、阅读与批注（10 条）
 
 | 编号 | 标题 | 状态 | 一句话 |
 |---|---|---|---|
 | [0015](decisions/0015-bookmarks-ai-summary.md) | 外网收藏变成真收藏夹，每条配一句 AI 摘要 | 已实施 | 外网收藏 = 内置默认 + 各人自己的，每条可生成一句 AI 摘要。 |
+| [0099](decisions/0099-bookshelf-reading-records.md) | 看书模块：免登录诊断 + 个人书架 / 阅读记录 | 已实现（待评审/人工验收） | 不放宽 configured；只补 missing_config/health hint/文案；扩展现有 catalog_user_shelf，6 个按人隔离的书架路由；个人数据只写本站 SQLite，不写 Calibre；深链默认回退 /reader/。 |
 | [0063](decisions/0063-kavita-reading-sso.md) | Kavita 网页读书入表：服务卡 + 免登录 + 8410 前置 | 已实施 | services.yaml 加 Kavita 卡，配免登录与 8410 前置。 |
 | [0064](decisions/0064-readest-web-reader.md) | Readest 自建上位：网页阅读器，无登录直达，Kavita 当日下线 | 已实施 | Readest client-only 上位，无登录直达，Kavita 当日下线。 |
 | [0065](decisions/0065-readest-full-stack-sync.md) | Readest 完整栈：自建账号与云同步（gotrue + kong + MinIO 单域名接入） | 已实施 | 接 gotrue + kong + MinIO 完整栈做自建账号与云同步。 |

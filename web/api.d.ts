@@ -65,6 +65,50 @@ export interface BookmarkUpdate {
   desc?: string;
 }
 
+export interface BookShelfItem {
+  catalog_id: string;
+  title: string;
+  author: string;
+  cover_url: string;
+  year: number | null;
+  status: "wishlist" | "in_progress" | "finished";
+  progress_percent: number | null;
+  progress_text: string;
+  note: string;
+  added_at: string;
+  updated_at: string;
+  last_read_at: string | null;
+  availability: "active" | "missing" | "deleted";
+  reader_then: string;
+  reader_deep_link: boolean;
+  reader_ready: boolean;
+  reader_hint: string;
+}
+
+export interface BookShelfAdd {
+  catalog_id: string;
+  status?: "wishlist" | "in_progress" | "finished";
+  progress_percent?: number | null;
+  progress_text?: string | null;
+  note?: string | null;
+}
+
+export interface BookShelfPatch {
+  status?: "wishlist" | "in_progress" | "finished" | null;
+  progress_percent?: number | null;
+  progress_text?: string | null;
+  note?: string | null;
+}
+
+export interface BookShelfCandidate {
+  catalog_id: string;
+  title: string;
+  author: string;
+  cover_url: string;
+  year: number | null;
+  in_shelf: boolean;
+}
+
 export interface PagePublish {
   title?: string;
   slug?: string;

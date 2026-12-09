@@ -1,4 +1,4 @@
-"""路由清单安全网：重构前后 112 deck 路由 + ABS/WS/静态不漂移。"""
+"""路由清单安全网：重构前后 118 deck 路由 + ABS/WS/静态不漂移。"""
 
 from __future__ import annotations
 
@@ -29,16 +29,16 @@ def test_deck_route_set_matches_frozen_manifest():
     _, _, deck, _ = _runtime()
     expected = {(row["path"], tuple(sorted([row["method"]]))) for row in MANIFEST["deck"]}
     assert set(deck) == expected
-    assert len(deck) == 112
-    assert len({path for path, _ in deck}) == 96
+    assert len(deck) == 118
+    assert len({path for path, _ in deck}) == 99
 
 
 def test_abs_ws_and_mount_are_preserved():
     _, apis, _, abs_routes = _runtime()
-    assert len(apis) in (112 + 2, 112 + 2 + 1)  # 基线；重构后多 /openapi.json
+    assert len(apis) in (118 + 2, 118 + 2 + 1)  # 基线；重构后多 /openapi.json
     assert len(abs_routes) == 2
     method_paths = {(r.path, m) for r in apis for m in (r.methods or set())}
-    assert len(method_paths) in (126, 126 + 1)  # 126 baseline + /openapi.json GET
+    assert len(method_paths) in (132, 132 + 1)  # 126 baseline + /openapi.json GET
     app = create_app(mcp_token="")
     assert {r.path for r in websocket_routes(app)} == set(MANIFEST["websockets"])
     assert [m.path for m in mounts(app)] == [""]
