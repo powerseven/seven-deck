@@ -158,6 +158,59 @@ def test_remove_is_idempotent_and_keeps_catalog_rows():
     assert svc.remove_book(a, "calibre:book:484")["removed"] is False
     with db.read_conn() as con:
         assert repo.get_item(con, "calibre:book:484") is not None
+    from seven_deck import audit
+
+    rows = [
+        row for row in audit.tail(50)
+        if row["tool"] == "bookshelf.remove"
+        and row["params"].get("catalog_id") == "calibre:book:484"
+    ]
+    assert [row["result"].get("removed") for row in rows] == [True, False]
+
+
+def test_detail_and_patch_hide_legacy_none_row():
+    """0098 MCP 的 status='none' 是「已移出」，不能当成正常书架条目返回。"""
+    a, _ = _seed()
+    with db.write_tx() as con:
+        repo.shelf_upsert(
+            con, a, "calibre:book:484", "none", "已移出的旧备注", NOW
+        )
+    with pytest.raises(svc.BookShelfError) as got:
+        svc.get_book(a, "calibre:book:484")
+    assert got.value.status == 404
+    with pytest.raises(svc.BookShelfError) as patched:
+        svc.patch_book(a, "calibre:book:484", note="试图改已移出的行")
+    assert patched.value.status == 404
+    assert svc.list_shelf(a)["count"] == 0
+
+
+def test_readd_none_row_merges_legacy_notes_table_note():
+    a, _ = _seed()
+    with db.write_tx() as con:
+        repo.shelf_upsert(con, a, "calibre:book:484", "none", "", NOW)
+        repo.note_upsert(con, a, "calibre:book:484", "MCP legacy 备注", NOW)
+    item = svc.add_book(a, "calibre:book:484")["item"]
+    assert item["status"] == "wishlist"
+    assert item["note"] == "MCP legacy 备注"
+
+
+def test_readd_none_row_keeps_shelf_note_without_legacy_table():
+    a, _ = _seed()
+    with db.write_tx() as con:
+        repo.shelf_upsert(
+            con, a, "calibre:book:484", "none", "旧书架行上的备注", NOW
+        )
+    item = svc.add_book(a, "calibre:book:484")["item"]
+    assert item["note"] == "旧书架行上的备注"
+
+
+def test_readd_none_row_explicit_note_wins_over_legacy():
+    a, _ = _seed()
+    with db.write_tx() as con:
+        repo.shelf_upsert(con, a, "calibre:book:484", "none", "", NOW)
+        repo.note_upsert(con, a, "calibre:book:484", "旧 MCP 备注", NOW)
+    item = svc.add_book(a, "calibre:book:484", note="本次备注")["item"]
+    assert item["note"] == "本次备注"
 
 
 def test_candidates_search_author_paging_and_in_shelf():
@@ -245,3 +298,18 @@ def test_freshness_empty_and_stale_hints():
         repo.write_sync_state(con, "calibre", now=datetime.now(timezone.utc).isoformat(), ok=False, error="boom")
     stale = svc.candidates(a, "", 0, 10)
     assert stale["freshness"] == "stale" and stale["hint"]
+
+
+def test_first_sync_failure_reports_failure_not_never_synced():
+    """首次同步就失败时 last_ok_at 为空，提示应指向失败而不是「尚未同步」。"""
+    a, _ = _seed()
+    with db.write_tx() as con:
+        con.execute("DELETE FROM catalog_sync_state WHERE source='calibre'")
+        repo.write_sync_state(
+            con, "calibre", now=datetime.now(timezone.utc).isoformat(),
+            ok=False, error="boom",
+        )
+    got = svc.candidates(a, "", 0, 10)
+    assert got["freshness"] == "stale"
+    assert "上次同步失败" in got["hint"]
+    assert "尚未同步" not in got["hint"]

@@ -107,10 +107,14 @@ def _validate_common(
 
 def _freshness(states: dict[str, dict[str, Any]], source: str) -> tuple[str, list[dict[str, str]]]:
     state = states.get(source)
-    if state is None or not state.get("last_ok_at"):
+    if state is None:
         return "stale", [{"source": source, "reason": "never_synced"}]
+    # 首次同步就失败时 last_ok_at 为空；先看 last_error，才能报出「上次失败」
+    # 而不是误导成「还没同步过」（评审 P3-3）。
     if state.get("last_error"):
         return "stale", [{"source": source, "reason": "sync_failed"}]
+    if not state.get("last_ok_at"):
+        return "stale", [{"source": source, "reason": "never_synced"}]
     try:
         ok_at = datetime.fromisoformat(str(state["last_ok_at"]))
         if ok_at.tzinfo is None:
@@ -141,10 +145,10 @@ def catalog_freshness(source: str = "calibre") -> tuple[str, str]:
     except Exception as exc:  # noqa: BLE001 - 新鲜度是提示，不是硬依赖
         log.warning("catalog freshness read failed: %s", type(exc).__name__)
         return "stale", "家庭书库快照读取失败，请稍后重试"
+    if state is not None and state.get("last_error"):
+        return "stale", "家庭书库上次同步失败，已保留旧快照；请查看 catalog_sync --status"
     if state is None or not state.get("last_ok_at"):
         return "stale", "家庭书库尚未同步，请先执行 python -m seven_deck.catalog_sync --apply --source calibre"
-    if state.get("last_error"):
-        return "stale", "家庭书库上次同步失败，已保留旧快照；请查看 catalog_sync --status"
     try:
         ok_at = datetime.fromisoformat(str(state["last_ok_at"]))
         if ok_at.tzinfo is None:

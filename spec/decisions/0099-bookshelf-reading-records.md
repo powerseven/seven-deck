@@ -1,6 +1,6 @@
 # 0099 · 看书模块：免登录诊断 + 个人书架 / 阅读记录
 
-- 状态：**已实现（待独立评审 / 测试门 / 主人人工验收；生产未实测）**
+- 状态：**已实现（返工修复完成，待复审 / 测试门 / 主人人工验收；生产未实测）**
 - 日期：2026-12-09
 - 分类：数据格式 / 接口 / 安全 / 前端
 - 交叉链接：[0014](0014-calibre-sso.md)（Calibre 免登录）、[0017](0017-one-stop-login.md)（一站式登录）、[0084](0084-sqlite-state.md)（SQLite 迁移）、[0085](0085-security-boundaries.md)（安全边界）、[0087](0087-api-layering.md)（API 分层）、[0092](0092-reader-krea-alias.md)（Krea = reader）、[0093](0093-service-endpoint-config.md)（服务地址配置）、[0098](0098-family-wiki.md)（Catalog 与个人层）。
@@ -32,6 +32,9 @@ reader 容器会话链仍需按 [runbook](../runbooks/bookshelf.md) 人工取证
 5. **扩展现有 `catalog_user_shelf`，不新建第二套书架表**：迁移 `0004` 只加
    `progress_percent`、`progress_text`、`added_at`、`last_read_at` 与一个按最近阅读
    排序的索引；旧行按 `updated_at` 回填，旧 MCP 备注只在 shelf.note 为空时合并。
+   `status='none'` 的旧行不对外（详情/列表都按「不在书架」处理）；重新加入时若本次
+   未提供 `note`，先取 legacy `catalog_user_notes` 的非空备注，否则保留该 none 行
+   自己的 `shelf.note`，显式请求的 `note` 优先。
 6. **个人数据只在 SQLite**：新书架只保存 `catalog_id` + 个人字段；书籍标题/作者/封面/
    年份从 `catalog_items` / `catalog_contributors` 投影；bookshelf 服务不 import
    Calibre/ABS 适配器，不调用上游写接口。
@@ -89,15 +92,21 @@ reader 容器会话链仍需按 [runbook](../runbooks/bookshelf.md) 人工取证
 ## 6. 验证
 
 - `tests/test_bookshelf.py`：服务层 CRUD、幂等、校验无部分写入、按人隔离、
-  下架保留、选书搜索/分页/作者命中、freshness 空态/过期、笔记收敛、深链开关。
+  下架保留、选书搜索/分页/作者命中、freshness 空态/过期/首次失败、笔记收敛、
+  深链开关、legacy `status='none'` 行详情 404 与重新加入的备注合并、删除审计。
 - `tests/test_bookshelf_api.py`：6 路由匿名 401、响应形状、CSRF、跨用户 404/403、
-  重复删除、请求里的 `user_id` 不生效、CRUD 不改 `catalog_items`。
+  重复删除、请求里的 `user_id` 不生效、CRUD 不改 `catalog_items`、legacy none 行
+  GET 404 与重新加入合并旧备注。
 - `tests/test_db_migrations.py`：fresh v4、v2/v3 旧库升级、列/索引/回填、幂等。
 - `tests/test_route_manifest.py`、`test_route_order.py`、`test_openapi_contract.py`、
   `test_response_contract.py`：118 路由 / 99 路径、candidates 顺序、新请求/响应模型。
-- `tests/test_account_hub.py`、`test_config_contract.py`：`missing_config` 组合与
-  `READER_BOOK_DEEPLINK` 默认关闭。
-- 前端 `test_web_dom.py` / `test_a11y.py` / `test_web_mobile.py` /
-  `test_frontend_modules.py` / `test_frontend_bootstrap.py`：独立模块、id 唯一、
-  转义、390px、无内联事件、首屏仍一次 `/api/deck`。
+- `tests/test_account_hub.py`：`missing_config` 组合、公网 origin 归一化、
+  `/api/health/sso` 缺 `CALIBRE_URL` / 缺 `READER_URL` 的失败注入，以及 mock 的
+  四步全 ok 链路（断言不下发内网地址或会话值）。
+- `tests/test_config_contract.py`：`READER_BOOK_DEEPLINK` 默认关闭。
+- `tests/test_shelf_frontend.py`：真跑 `web/js/shelf.js` 的 `load()` 渲染路径，
+  覆盖恶意书名/作者/进度/备注/封面只出文本、空态可加书、错误态可重试、
+  `#mod-shelf` 独立模块与 390px 两列 `repeat(2,minmax(0,1fr))`。通用
+  `test_web_dom.py` / `test_a11y.py` / `test_web_mobile.py` 仍保留，但不再被表述为
+  书架 XSS/空错态的专项证据。
 - 真实起服与生产人工步骤见 [runbooks/bookshelf.md](../runbooks/bookshelf.md)。

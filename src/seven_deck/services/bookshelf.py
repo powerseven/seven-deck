@@ -214,6 +214,7 @@ def get_book(user_id: str, catalog_id: str) -> dict[str, Any]:
         item = repo.shelf_get_any(con, uid, cid)
         if (
             item is None
+            or str(item.get("shelf_status") or "") == "none"
             or str(item.get("source") or "") != "calibre"
             or str(item.get("kind") or "") != "book"
         ):
@@ -271,11 +272,18 @@ def add_book(
                     bound=bound,
                 ),
             }
-        if note is None:
+        if note is None and (current is None or str(current["status"]) == "none"):
             legacy = repo.note_get(con, uid, cid)
-            if legacy is not None and current is None:
+            legacy_note = legacy["note"] if legacy is not None else ""
+            if legacy_note:
                 initial_note = _validate_text(
-                    legacy["note"], field="note", maximum=MAX_NOTE
+                    legacy_note, field="note", maximum=MAX_NOTE
+                )
+            elif current is not None:
+                # status='none' 行本身可能带着旧 MCP 写在 shelf.note 的备注。
+                # 重新加入且本次没给 note 时也要保留，不能被空串无声覆盖。
+                initial_note = _validate_text(
+                    current.get("note") or "", field="note", maximum=MAX_NOTE
                 )
         has_progress = (
             initial_progress is not None
@@ -411,11 +419,10 @@ def remove_book(user_id: str, catalog_id: str, *, actor: str = "") -> dict[str, 
             removed = False
             if forbidden:
                 raise BookShelfError("forbidden", "这本书不属于你", status=403)
-    if removed:
-        audit.record(
-            "bookshelf.remove", {"catalog_id": cid}, {"ok": True, "removed": True},
-            user=actor or uid,
-        )
+    audit.record(
+        "bookshelf.remove", {"catalog_id": cid}, {"ok": True, "removed": removed},
+        user=actor or uid,
+    )
     return {"ok": True, "removed": removed}
 
 

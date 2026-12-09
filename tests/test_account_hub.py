@@ -10,6 +10,7 @@ import json
 import re
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,6 +19,7 @@ from seven_deck.adapters import abs as abs_mod
 from seven_deck.adapters import calibre as calibre_mod
 from seven_deck.adapters import emby as emby_mod
 from seven_deck.adapters.base import AuthError
+from seven_deck.api import health as health_api
 from seven_deck.config import settings
 from seven_deck.main import create_app
 from seven_deck.repository import users as user_repo
@@ -202,6 +204,92 @@ def test_reader_row_opens_with_only_calibre_public(env, client, monkeypatch):
     handoff = client.post("/api/handoff/reader", json={})
     assert handoff.status_code == 200, handoff.text
     assert handoff.json()["url"].startswith("https://book-cw.example/deck-go?ticket=")
+
+
+def test_health_sso_missing_calibre_url_stops_at_cw_login(env, client, monkeypatch):
+    """失败注入：缺 Calibre 地址时 hint 指向 CW 这一跳，且只给键名不下发地址。"""
+    assert client.post(
+        "/api/me/bindings/reader", json={"username": "hub", "password": "pw"}
+    ).status_code == 200
+    monkeypatch.setattr(settings, "calibre_url", "", raising=False)
+    monkeypatch.setattr(settings, "cw_url", "", raising=False)
+    r = client.get("/api/health/sso")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False
+    assert [step["step"] for step in body["steps"]] == [
+        "deck 会话", "账号映射（calibre）", "服务端登 Calibre-Web",
+    ]
+    assert body["steps"][-1]["ok"] is False
+    assert "CALIBRE_URL/CW_URL 未配置" in body["steps"][-1]["hint"]
+    assert "http://" not in r.text and "cw.internal" not in r.text
+
+
+def test_health_sso_missing_reader_url_stops_at_reader_reachability(env, client, monkeypatch):
+    """失败注入：CW 已通过但缺 READER_URL 时停在「reader 可达」，不再假装下一步。"""
+    assert client.post(
+        "/api/me/bindings/reader", json={"username": "hub", "password": "pw"}
+    ).status_code == 200
+    monkeypatch.setattr(settings, "calibre_url", "http://cw.internal", raising=False)
+    monkeypatch.setattr(settings, "cw_url", "", raising=False)
+    monkeypatch.setattr(settings, "reader_url", "", raising=False)
+
+    async def fake_cw(uid: str) -> str:
+        return "cw-session-value"
+
+    monkeypatch.setattr(health_api, "_cw_silent_login", fake_cw)
+    r = client.get("/api/health/sso")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False
+    assert [step["step"] for step in body["steps"]] == [
+        "deck 会话", "账号映射（calibre）", "服务端登 Calibre-Web", "reader 可达",
+    ]
+    assert body["steps"][-1]["ok"] is False
+    assert "READER_URL/KREA_URL 未配置" in body["steps"][-1]["hint"]
+    assert all(step["ok"] for step in body["steps"][:3])
+    assert "reader 认这个会话" not in r.text
+    assert "http://" not in r.text and "reader.internal" not in r.text
+
+
+def test_health_sso_four_steps_ok_with_mocked_reader(env, client, monkeypatch):
+    """四步全 ok 的 mock 链路：保持响应形状且不下发内网地址/会话值。"""
+    assert client.post(
+        "/api/me/bindings/reader", json={"username": "hub", "password": "pw"}
+    ).status_code == 200
+    monkeypatch.setattr(settings, "calibre_url", "http://cw.internal", raising=False)
+    monkeypatch.setattr(settings, "cw_url", "", raising=False)
+    monkeypatch.setattr(settings, "reader_url", "http://reader.internal", raising=False)
+
+    async def fake_cw(uid: str) -> str:
+        return "cw-session-value"
+
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["cookie"] = request.headers.get("cookie", "")
+        return httpx.Response(200, json={"authenticated": True})
+
+    monkeypatch.setattr(health_api, "_cw_silent_login", fake_cw)
+    monkeypatch.setattr(
+        health_api.http_svc, "make_client",
+        lambda *args, **kwargs: httpx.AsyncClient(
+            transport=httpx.MockTransport(handler)
+        ),
+    )
+    r = client.get("/api/health/sso")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True
+    assert [step["step"] for step in body["steps"]] == [
+        "deck 会话", "账号映射（calibre）", "服务端登 Calibre-Web", "reader 认这个会话",
+    ]
+    assert all(step["ok"] for step in body["steps"])
+    assert seen["path"] == "/reader/api/home"
+    assert seen["cookie"] == "session=cw-session-value"
+    assert "cw-session-value" not in r.text
+    assert "http://" not in r.text and "internal" not in r.text
 
 
 def test_admin_binds_on_behalf_with_source_and_audit(env, client):

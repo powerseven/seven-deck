@@ -116,6 +116,29 @@ def test_crud_response_shape_and_status():
         _close(c)
 
 
+def test_legacy_none_row_is_404_and_readd_merges_legacy_note():
+    """0098 MCP 的 none 行不对外；重新加入时旧备注不能丢（P2-1/P2-2）。"""
+    _seed_users_and_books()
+    uid = users.find_user("alice")["id"]
+    with db.write_tx() as con:
+        repo.shelf_upsert(con, uid, "calibre:book:484", "none", "", NOW)
+        repo.note_upsert(con, uid, "calibre:book:484", "MCP 旧备注", NOW)
+    c = _client()
+    try:
+        assert c.get("/api/bookshelf/calibre:book:484").status_code == 404
+        assert c.get("/api/bookshelf").json()["count"] == 0
+        made = c.post("/api/bookshelf", json={"catalog_id": "calibre:book:484"})
+        assert made.status_code == 200, made.text
+        item = made.json()["item"]
+        assert item["status"] == "wishlist"
+        assert item["note"] == "MCP 旧备注"
+        # 幂等：再次 POST 不覆盖已加入的记录。
+        again = c.post("/api/bookshelf", json={"catalog_id": "calibre:book:484", "note": "新"})
+        assert again.json()["item"]["note"] == "MCP 旧备注"
+    finally:
+        _close(c)
+
+
 def test_invalid_inputs_are_400_and_do_not_partially_write():
     _seed_users_and_books()
     c = _client()
