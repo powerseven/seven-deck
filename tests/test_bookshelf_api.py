@@ -10,6 +10,7 @@ from seven_deck import db, users
 from seven_deck.main import create_app
 from seven_deck.models import CatalogRecord
 from seven_deck.repository import media_catalog as repo
+from seven_deck.services import media_catalog as catalog_svc
 
 NOW = "2026-12-09T10:00:00+08:00"
 
@@ -139,6 +140,35 @@ def test_legacy_none_row_is_404_and_readd_merges_legacy_note():
         _close(c)
 
 
+def test_mcp_remove_then_http_readd_keeps_latest_shelf_note():
+    """MCP 移出后 HTTP 重新加入，较新的 shelf.note 不能被旧 legacy 备注覆盖。"""
+    _seed_users_and_books()
+    uid = users.find_user("alice")["id"]
+    with db.write_tx() as con:
+        repo.note_upsert(con, uid, "calibre:book:484", "最初的 MCP 备注", NOW)
+    c = _client()
+    try:
+        first = c.post("/api/bookshelf", json={"catalog_id": "calibre:book:484"})
+        assert first.status_code == 200, first.text
+        assert first.json()["item"]["note"] == "最初的 MCP 备注"
+        patched = c.patch(
+            "/api/bookshelf/calibre:book:484", json={"note": "用户最新备注"}
+        )
+        assert patched.status_code == 200, patched.text
+        catalog_svc.update_my_shelf(
+            uid, "calibre:book:484", "none", "用户最新备注"
+        )
+        assert c.get("/api/bookshelf").json()["count"] == 0
+        readd = c.post("/api/bookshelf", json={"catalog_id": "calibre:book:484"})
+        assert readd.status_code == 200, readd.text
+        assert readd.json()["item"]["note"] == "用户最新备注"
+        # 再次 POST 仍是幂等，不反向覆盖。
+        again = c.post("/api/bookshelf", json={"catalog_id": "calibre:book:484"})
+        assert again.json()["item"]["note"] == "用户最新备注"
+    finally:
+        _close(c)
+
+
 def test_invalid_inputs_are_400_and_do_not_partially_write():
     _seed_users_and_books()
     c = _client()
@@ -160,6 +190,20 @@ def test_invalid_inputs_are_400_and_do_not_partially_write():
         ).status_code == 400
         item = c.get("/api/bookshelf/calibre:book:484").json()["item"]
         assert item["note"] == "原文" and item["progress_percent"] is None
+    finally:
+        _close(c)
+
+
+def test_empty_or_invalid_status_filter_is_400():
+    """显式 `?status=` 不是省略，不能静默返回全部（评审 P3-2）。"""
+    _seed_users_and_books()
+    c = _client()
+    try:
+        for query in ("status=", "status=none", "status=bogus"):
+            r = c.get(f"/api/bookshelf?{query}")
+            assert r.status_code == 400, (query, r.text)
+            assert r.json()["error"]["code"] == "bad_request"
+        assert c.get("/api/bookshelf?status=finished").status_code == 200
     finally:
         _close(c)
 

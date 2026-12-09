@@ -210,5 +210,11 @@ async def api_health_sso(request: Request) -> JSONResponse:
         out["ok"] = ok
     except Exception as exc:  # noqa: BLE001
         log.warning("reader health check failed: %s", type(exc).__name__)
-        out["steps"].append({"step": "reader 可达", "ok": False, "hint": type(exc).__name__})
+        # 步骤名与正常分支保持固定四步；异常类型只进日志，不下发内部细节
+        # （评审 P3-4）。
+        out["steps"].append({
+            "step": "reader 认这个会话",
+            "ok": False,
+            "hint": "reader 不可达或返回异常，看 deck 日志与 reader 容器",
+        })
     return JSONResponse(out)

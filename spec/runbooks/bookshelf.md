@@ -68,9 +68,10 @@ curl -sS "${H[@]}" -X DELETE "$BASE/api/bookshelf/calibre:book:484"   # removed=
 
 - `PATCH {"note":""}` 清空备注但保留书架行；`note:null` 同义；省略 note 不改。
 - 旧 MCP 留下的 `status='none'` 行：`GET /api/bookshelf/{catalog_id}` 必须 404、
-  列表不显示；重新 `POST /api/bookshelf` 且不传 `note` 时，旧
-  `catalog_user_notes` 非空备注（或该 none 行自己的 `shelf.note`）要合并回来，
-  显式传 `note` 时以本次为准。
+  列表不显示；重新 `POST /api/bookshelf` 且不传 `note` 时，先保留该 none 行自己的
+  非空 `shelf.note`；只有它为空时才合并旧 `catalog_user_notes` 的非空备注；
+  显式传 `note` 时以本次为准。两者都非空且 legacy 较旧时，新 `shelf.note` 不能回退。
+- `GET /api/bookshelf?status=`（空值）按 400 处理，不能静默返回全部。
 - 相同值重复 PATCH：`updated_at` / `last_read_at` 不变。
 - `progress_percent` 为 `-1/101/"abc"/1.5/true` 时 400，且库中旧值不变。
 - 第二个账号登录后 `GET /api/bookshelf` 看不到第一个人的条目；GET/PATCH 404，

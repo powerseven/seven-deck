@@ -273,18 +273,23 @@ def add_book(
                 ),
             }
         if note is None and (current is None or str(current["status"]) == "none"):
-            legacy = repo.note_get(con, uid, cid)
-            legacy_note = legacy["note"] if legacy is not None else ""
-            if legacy_note:
-                initial_note = _validate_text(
-                    legacy_note, field="note", maximum=MAX_NOTE
-                )
-            elif current is not None:
-                # status='none' 行本身可能带着旧 MCP 写在 shelf.note 的备注。
-                # 重新加入且本次没给 note 时也要保留，不能被空串无声覆盖。
-                initial_note = _validate_text(
+            # shelf.note 是个人备注的唯一事实源：重新加入时先保留它；只有
+            # shelf.note 为空才合并 legacy `catalog_user_notes`，避免较旧的
+            # MCP 备注覆盖用户后来在书架里写的新备注（评审 P2-1）。
+            shelf_note = ""
+            if current is not None:
+                shelf_note = _validate_text(
                     current.get("note") or "", field="note", maximum=MAX_NOTE
                 )
+            if shelf_note:
+                initial_note = shelf_note
+            else:
+                legacy = repo.note_get(con, uid, cid)
+                legacy_note = legacy["note"] if legacy is not None else ""
+                if legacy_note:
+                    initial_note = _validate_text(
+                        legacy_note, field="note", maximum=MAX_NOTE
+                    )
         has_progress = (
             initial_progress is not None
             or bool(initial_text)

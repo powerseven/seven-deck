@@ -213,6 +213,49 @@ def test_readd_none_row_explicit_note_wins_over_legacy():
     assert item["note"] == "本次备注"
 
 
+def test_readd_none_row_prefers_nonempty_shelf_note_over_legacy_table():
+    """两者都非空时，较新的 shelf.note 不能被较旧的 legacy 备注覆盖（评审 P2-1）。"""
+    a, _ = _seed()
+    with db.write_tx() as con:
+        repo.shelf_upsert(
+            con, a, "calibre:book:484", "none", "用户后来写的新备注", NOW
+        )
+        repo.note_upsert(con, a, "calibre:book:484", "较旧的 MCP 备注", NOW)
+    item = svc.add_book(a, "calibre:book:484")["item"]
+    assert item["note"] == "用户后来写的新备注"
+
+
+def test_mcp_remove_then_readd_keeps_latest_shelf_note():
+    """完整链路：HTTP 写新备注 → MCP 移出 → 首页重新加入，不能回退旧备注。"""
+    a, _ = _seed()
+    with db.write_tx() as con:
+        repo.note_upsert(con, a, "calibre:book:484", "最初的 MCP 备注", NOW)
+    svc.add_book(a, "calibre:book:484")
+    svc.patch_book(a, "calibre:book:484", note="用户最新备注")
+    catalog_svc.update_my_shelf(a, "calibre:book:484", "none", "用户最新备注")
+    assert svc.list_shelf(a)["count"] == 0
+    item = svc.add_book(a, "calibre:book:484")["item"]
+    assert item["note"] == "用户最新备注"
+
+
+def test_delete_user_cascades_shelf_and_notes_without_touching_catalog():
+    """删用户时两张个人表由 FK 级联清理，catalog_items 必须保留（评审 P3-1）。"""
+    _, b = _seed()
+    svc.add_book(b, "calibre:book:484", note="B 的书架备注")
+    with db.write_tx() as con:
+        repo.note_upsert(con, b, "calibre:book:485", "B 的旧 MCP 备注", NOW)
+    assert users.delete_user(b) is True
+    with db.read_conn() as con:
+        assert con.execute(
+            "SELECT COUNT(*) FROM catalog_user_shelf WHERE user_id=?", (b,)
+        ).fetchone()[0] == 0
+        assert con.execute(
+            "SELECT COUNT(*) FROM catalog_user_notes WHERE user_id=?", (b,)
+        ).fetchone()[0] == 0
+        assert repo.get_item(con, "calibre:book:484") is not None
+        assert repo.get_item(con, "calibre:book:485") is not None
+
+
 def test_candidates_search_author_paging_and_in_shelf():
     a, _ = _seed()
     svc.add_book(a, "calibre:book:484")

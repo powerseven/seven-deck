@@ -869,14 +869,27 @@ def shelf_upsert(
         (user_id, catalog_id, status, note, now, now,
          now if status in ("in_progress", "finished") else ""),
     )
+    # 冲突更新不重置 added_at：必须回读真实行，不能把本次 now 冒充加入时间
+    # （评审 P3-3）。
+    row = shelf_get(con, user_id, catalog_id)
+    if row is None:  # pragma: no cover - 刚 upsert 必然存在
+        return {
+            "user_id": user_id,
+            "catalog_id": catalog_id,
+            "status": status,
+            "note": note,
+            "updated_at": now,
+            "added_at": now,
+            "last_read_at": now if status in ("in_progress", "finished") else "",
+        }
     return {
         "user_id": user_id,
         "catalog_id": catalog_id,
-        "status": status,
-        "note": note,
-        "updated_at": now,
-        "added_at": now,
-        "last_read_at": now if status in ("in_progress", "finished") else "",
+        "status": row["status"],
+        "note": row["note"],
+        "updated_at": row["updated_at"],
+        "added_at": row["added_at"],
+        "last_read_at": row["last_read_at"],
     }
 
 

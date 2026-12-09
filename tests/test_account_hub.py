@@ -292,6 +292,46 @@ def test_health_sso_four_steps_ok_with_mocked_reader(env, client, monkeypatch):
     assert "http://" not in r.text and "internal" not in r.text
 
 
+def test_health_sso_reader_exception_keeps_fixed_step_name_and_safe_hint(env, client, monkeypatch):
+    """reader 返回 200 非 JSON 时仍固定第四步名，异常类型只进日志（评审 P3-4）。"""
+    assert client.post(
+        "/api/me/bindings/reader", json={"username": "hub", "password": "pw"}
+    ).status_code == 200
+    monkeypatch.setattr(settings, "calibre_url", "http://cw.internal", raising=False)
+    monkeypatch.setattr(settings, "cw_url", "", raising=False)
+    monkeypatch.setattr(settings, "reader_url", "http://reader.internal", raising=False)
+
+    async def fake_cw(uid: str) -> str:
+        return "cw-session-value"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, text="<html>reader login</html>",
+            headers={"content-type": "text/html"},
+        )
+
+    monkeypatch.setattr(health_api, "_cw_silent_login", fake_cw)
+    monkeypatch.setattr(
+        health_api.http_svc, "make_client",
+        lambda *args, **kwargs: httpx.AsyncClient(
+            transport=httpx.MockTransport(handler)
+        ),
+    )
+    r = client.get("/api/health/sso")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is False
+    assert [step["step"] for step in body["steps"]] == [
+        "deck 会话", "账号映射（calibre）", "服务端登 Calibre-Web", "reader 认这个会话",
+    ]
+    assert all(step["ok"] for step in body["steps"][:3])
+    assert body["steps"][-1]["ok"] is False
+    assert "reader 不可达或返回异常" in body["steps"][-1]["hint"]
+    assert "JSONDecodeError" not in r.text
+    assert "http://" not in r.text and "internal" not in r.text
+    assert "cw-session-value" not in r.text
+
+
 def test_admin_binds_on_behalf_with_source_and_audit(env, client):
     member = users.add_user("lily", "pass123456", role="member")
     r = client.post(

@@ -49,7 +49,9 @@ async def api_bookshelf_list(request: Request) -> JSONResponse:
     user = _current_user(request)
     if user is None:
         return _denied_user()
-    status = request.query_params.get("status") or None
+    # 显式 `?status=` 是传了非法值，不是「没传」：交给服务层按 400 处理，
+    # 不能静默当成未过滤（评审 P3-2）。
+    status = request.query_params.get("status")
     try:
         return JSONResponse(shelf_svc.list_shelf(user["id"], status))
     except shelf_svc.BookShelfError as exc:

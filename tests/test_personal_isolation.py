@@ -346,3 +346,22 @@ def test_update_my_shelf_does_not_return_internal_user_id(people):
     assert got["ok"] is True
     assert "user_id" not in got["item"]
     assert "user_id" not in json.dumps(got)
+
+
+def test_update_my_shelf_returns_actual_added_at_on_conflict(people, monkeypatch):
+    """重复写同一条不重置 added_at，响应也必须回读真实值（评审 P3-3）。"""
+    a, _ = people
+    ticks = iter([
+        "2026-12-07T00:00:01+08:00",
+        "2026-12-07T00:01:00+08:00",
+    ])
+    monkeypatch.setattr(svc, "_now", lambda: next(ticks))
+    first = svc.update_my_shelf(a, "emby:movie:m1", "wishlist")
+    added = first["item"]["added_at"]
+    assert added == "2026-12-07T00:00:01+08:00"
+    second = svc.update_my_shelf(a, "emby:movie:m1", "in_progress", "看到一半")
+    assert second["item"]["added_at"] == added
+    assert second["item"]["updated_at"] == "2026-12-07T00:01:00+08:00"
+    with db.read_conn() as con:
+        stored = repo.shelf_get(con, a, "emby:movie:m1")
+    assert stored is not None and stored["added_at"] == added
