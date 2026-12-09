@@ -45,3 +45,19 @@
   deck 只拿这个账号的凭据，改不了别的用户/专家。
 - 该专家没有配 terminal 后端（`config_json` 只有 workspace），也就没有 shell。
 - 会话键 → thread_id 只在进程内缓存；deck 重启后会开新线程（记忆连续性让位给简单）。
+
+## 家庭百科部署前预检（decisions/0098）
+
+上游源码（commit `1fad075`，2026-12-03）已确认：自定义 MCP 支持 `streamable_http`、
+每服务器自定义 `headers`，连接器按 `user_id` 归属，专家通过 `agent.user_id` 取该账号的
+连接器。但 **NAS 上的生产镜像版本未核实**，部署前必须在真实 Octop 上逐项确认：
+
+1. 自定义 MCP 表单能保存 `Authorization` header，保存后 transport 仍是 `streamable_http`；
+2. 连接器属于当前 Octop 账号（`visibility=owner`），不共享；
+3. 专家的 `mcp_servers` 只能选到自己的连接器；`GET /api/agents/{id}` 显示
+   `is_shared=false`、`is_owner=true`；
+4. Octop 容器能访问家庭 MCP 地址（网络连通）；
+5. `tools/list` 恰好 10 个工具，没有管理员写工具。
+
+任一项不成立：停止部署并请求主人决策；不得改用共享管理员 `MCP_TOKEN`、共享专家或
+全局连接器绕过。家庭 MCP 地址与令牌用占位符，真实值只进部署配置/密码管理器。

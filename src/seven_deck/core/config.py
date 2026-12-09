@@ -155,6 +155,30 @@ class Settings:
         # 空 = 不启用 MCP HTTP。绝不提供「未配置即公开」的默认值（decisions/0006）。
         self.mcp_token = os.getenv("MCP_TOKEN", "")
 
+        # 家庭百科（decisions/0098）：/mcp/family 默认关闭；只认 fmcp_ 令牌。
+        self.family_mcp_enabled = _flag("FAMILY_MCP_ENABLED", False)
+        # 媒体条目从源消失后保留多久再标 deleted（不硬删，避免个人书架外键断）。
+        self.catalog_retention_days = max(0, int(os.getenv("CATALOG_RETENTION_DAYS", "30") or 30))
+        # ABS 课程库 id，逗号分隔；未配置时按库名含「课程/course」识别。
+        self.catalog_course_library_ids = tuple(
+            x.strip()
+            for x in os.getenv("CATALOG_COURSE_LIBRARY_IDS", "").split(",")
+            if x.strip()
+        )
+        # 写文档后轮询 WeKnora 解析状态的超时秒数；超时只报 pending，不假装可搜。
+        self.catalog_index_parse_timeout = max(
+            0, int(os.getenv("CATALOG_INDEX_PARSE_TIMEOUT", "90") or 90)
+        )
+        # Calibre 增量游标只覆盖“有变化”的书；删除只能靠全量 ID 对账发现。
+        # 默认每 24h 自动做一次全量；0 = 关闭自动全量（仅手工 --full / 旧 /mcp）。
+        self.catalog_calibre_full_hours = max(
+            0, int(os.getenv("CATALOG_CALIBRE_FULL_HOURS", "24") or 0)
+        )
+        # Emby 列表缺 People 时补详情的条数上限；0 = 不补（按人物查会缺演员）。
+        self.catalog_emby_detail_limit = max(
+            0, int(os.getenv("CATALOG_EMBY_DETAIL_LIMIT", "40") or 0)
+        )
+
         # LLM（OpenAI 兼容接口）。没配 LLM_API_KEY 时，页面走规则路由（decisions/0010）。
         self.llm_base_url = os.getenv("LLM_BASE_URL", "").rstrip("/")
         self.llm_api_key = os.getenv("LLM_API_KEY", "")

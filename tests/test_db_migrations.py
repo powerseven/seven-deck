@@ -38,16 +38,19 @@ def _tables() -> set[str]:
 def test_fresh_db_has_schema_wal_and_tables():
     report = db.initialize()
     assert report["version"] == db.SCHEMA_VERSION
-    assert report["applied"] == [1, 2]
+    assert report["applied"] == [1, 2, 3]
     info = db.verify()
     assert info["journal_mode"] == "wal"
     assert info["integrity"] == "ok"
-    assert info["version"] == 2
+    assert info["version"] == 3
     expected = {
         "users", "bindings", "tokens", "bookmarks", "favorites", "annotations",
         "reminders", "pages", "notifications", "notification_reads", "plays",
         "audit", "jobs", "snapshots", "pending_confirms", "handoff_jti",
         "chat_messages", "summaries", "runtime_state", "probe_cache", "meta",
+        "catalog_items", "catalog_contributors", "catalog_tags", "catalog_aliases",
+        "catalog_fts", "catalog_sync_state", "catalog_user_shelf",
+        "catalog_user_notes", "family_mcp_tokens",
         "schema_migrations",
     }
     assert expected <= _tables()
@@ -70,7 +73,6 @@ def test_initialize_is_idempotent():
 
 
 def test_migration_failure_rolls_back(monkeypatch, tmp_path):
-    db.initialize()
     mig_dir = tmp_path / "migrations"
     mig_dir.mkdir()
     src_dir = Path(db.MIGRATIONS_DIR)
@@ -156,7 +158,7 @@ def test_two_processes_initialize_once():
     ]
     outs = [p.communicate(timeout=60) for p in procs]
     assert [p.returncode for p in procs] == [0, 0], outs
-    assert db.verify()["version"] == 2
+    assert db.verify()["version"] == 3
     assert db.verify()["integrity"] == "ok"
 
 
@@ -236,3 +238,44 @@ def test_conftest_isolates_inherited_deck_db_path(tmp_path):
     assert not outside_data.exists(), f"测试写了外部 DECK_DATA_DIR: {outside_data}"
     # 子进程自己确实建了隔离的库（不是把用例跳过）。
     assert "1 passed" in proc.stdout
+
+
+def test_existing_v2_db_upgrades_to_v3_and_keeps_rows(monkeypatch, tmp_path):
+    """真实老库升级：v2 已有数据 → 加 0003 新表，旧行不动（评审 P3-11）。"""
+    from seven_deck import users
+
+    real_dir = db.MIGRATIONS_DIR
+    v2_dir = tmp_path / "migrations-v2"
+    v2_dir.mkdir()
+    for name in ("0001_init.sql", "0002_binding_verification.sql"):
+        shutil.copyfile(Path(real_dir) / name, v2_dir / name)
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", v2_dir)
+    db.reset_cache()
+    first = db.initialize()
+    assert first["version"] == 2
+    user = users.add_user("legacy", "1234567890")
+    assert user["name"] == "legacy"
+
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", Path(real_dir))
+    db.reset_cache()
+    report = db.initialize()
+    assert report["version"] == 3
+    assert 3 in report["applied"]
+    info = db.verify()
+    assert info["version"] == 3 and info["integrity"] == "ok"
+    import sqlite3
+
+    con = sqlite3.connect(str(db.db_path()))
+    try:
+        assert con.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+        names = {
+            str(r[0])
+            for r in con.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            )
+        }
+    finally:
+        con.close()
+    assert {
+        "catalog_items", "catalog_user_shelf", "catalog_user_notes", "family_mcp_tokens",
+    } <= names

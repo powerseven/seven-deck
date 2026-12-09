@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "name": "家庭百科 · {{MEMBER_NAME}}",
+  "slug": "family-wiki-{{MEMBER_SLUG}}",
+  "description": "以家庭媒体库为依据、按当前账号隔离个人数据的家庭百科助手。",
+  "is_owner": true,
+  "is_shared": false,
+  "visibility": "owner",
+  "model": "{{MODEL}}",
+  "mbti": "INFJ",
+  "memory": {
+    "enabled": true,
+    "scope": "account",
+    "note": "记忆只存偏好/称呼/长期习惯；不存密码、令牌、他人数据。"
+  },
+  "soul": "SOUL.md",
+  "system_prompt": "system-prompt.md",
+  "skills": [],
+  "mcp_servers": [
+    {
+      "name": "{{FAMILY_MCP_SERVER_NAME}}",
+      "transport": "streamable_http",
+      "url": "{{FAMILY_MCP_URL}}",
+      "headers": {
+        "Authorization": "Bearer {{FAMILY_MCP_TOKEN}}"
+      },
+      "visibility": "owner",
+      "oauth": false,
+      "note": "每个账号一个独立连接器与独立 fmcp_ 令牌；不得共享。"
+    }
+  ],
+  "connectors": {
+    "weknora": {
+      "enabled": false,
+      "note": "v1 不挂 WeKnora 连接器；家庭 MCP 服务端已在 deck-library 做语义检索，避免重复与额外上下文。"
+    }
+  },
+  "response_rules": {
+    "mixed_question_sections": ["家里的", "你的"],
+    "require_tool_evidence": true,
+    "cross_account": "refuse",
+    "forbidden": [
+      "download",
+      "delete",
+      "media_library_write",
+      "shell",
+      "file_write",
+      "browser_automation",
+      "admin_mcp"
+    ]
+  }
+}

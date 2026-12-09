@@ -19,7 +19,7 @@ def clear_cache():
 def test_pre_migrate_baseline_and_daily_idempotent():
     db.initialize()
     backups = backup.backups_dir()
-    assert any(p.name.startswith("pre-migrate-v0-v2-") for p in backups.iterdir())
+    assert any(p.name.startswith(f"pre-migrate-v0-v{db.SCHEMA_VERSION}-") for p in backups.iterdir())
     first = backup.daily_backup()
     assert first["created"] is True
     second = backup.daily_backup()
@@ -93,14 +93,14 @@ def test_restore_pre_migrate_v0_then_reimport_legacy():
     assert first["imported"]["summary"]["bookmarks"] == 1
     baseline = next(
         p for p in backup.backups_dir().iterdir()
-        if p.name.startswith("pre-migrate-v0-v2-")
+        if p.name.startswith(f"pre-migrate-v0-v{db.SCHEMA_VERSION}-")
     )
 
     # 迁移后新增数据；恢复 v0 基线会丢掉它，这正是回滚点语义
     uid = "u1"
     bookmarks.add(uid, "新书签", "https://new.example/")
     report = backup.restore(baseline, yes=True)
-    assert report["migrated"]["version"] == 2
+    assert report["migrated"]["version"] == db.SCHEMA_VERSION
 
     db.reset_cache()
     info = db.verify()

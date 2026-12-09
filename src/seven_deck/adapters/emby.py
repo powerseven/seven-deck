@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from ..models import AdapterResult, ResumeItem, SearchHit, Signal
+from ..models import AdapterResult, CatalogFetch, CatalogRecord, ResumeItem, SearchHit, Signal
 from .base import Adapter, AuthError, SearchError, WriteError, get_retry, make_client
 
 TICKS = 10_000_000.0  # Emby 用 100ns 计时
@@ -137,6 +137,123 @@ def search_hit(item: dict, base: str) -> SearchHit | None:
             + (f"&tag={(item.get('ImageTags') or {}).get('Primary', '')}"
                if (item.get("ImageTags") or {}).get("Primary") else "")
         ),
+    )
+
+
+_CATALOG_PEOPLE_ROLE = {
+    "Actor": "actor",
+    "Director": "director",
+    "Writer": "writer",
+    "Producer": "producer",
+    "Composer": "composer",
+    "Artist": "artist",
+}
+
+_CATALOG_TYPES = {
+    "Movie": "movie",
+    "Series": "series",
+    "Episode": "episode",
+    "MusicAlbum": "music_album",
+    "Audio": "music_track",
+}
+
+
+def _catalog_link(item_id: str, server_id: str, public: str) -> str:
+    """已验证可落详情页的深链（不用旧代码里的 `#!/item` 形式）。"""
+    base = str(public or "").rstrip("/")
+    if not base:
+        return ""
+    tail = f"_{server_id}" if server_id else ""
+    return f"{base}/web/index.html?appstart=item-{item_id}{tail}"
+
+
+def _catalog_people(raw: dict) -> tuple[dict[str, str], ...]:
+    out: list[dict[str, str]] = []
+    for person in raw.get("People") or []:
+        if not isinstance(person, dict):
+            continue
+        role = _CATALOG_PEOPLE_ROLE.get(str(person.get("Type") or ""))
+        name = str(person.get("Name") or "").strip()
+        if role and name:
+            out.append({"role": role, "name": name,
+                        "source_person_id": str(person.get("Id") or "")})
+    return tuple(out)
+
+
+def catalog_from_emby(raw: dict, st: object) -> CatalogRecord | None:
+    """Emby 条目 → 统一 CatalogRecord。上游字段名只活在这里。"""
+    if not isinstance(raw, dict):
+        return None
+    item_id = str(raw.get("Id") or "")
+    title = str(raw.get("Name") or "").strip()
+    kind = _CATALOG_TYPES.get(str(raw.get("Type") or ""))
+    if not (item_id and title and kind):
+        return None
+    public = str(getattr(st, "emby_public", "") or getattr(st, "emby_url", "") or "")
+    server_id = str(raw.get("ServerId") or "")
+    series_name = str(raw.get("SeriesName") or "")
+    seq = ""
+    if kind == "episode" and raw.get("ParentIndexNumber") is not None and raw.get("IndexNumber") is not None:
+        seq = f"S{int(raw['ParentIndexNumber']):02d}E{int(raw['IndexNumber']):02d}"
+    if kind == "series":
+        series_name = title
+    artists = raw.get("Artists") or []
+    artist = str(artists[0]) if artists and not isinstance(artists[0], dict) else ""
+    people = list(_catalog_people(raw))
+    if artist:
+        people.append({"role": "artist", "name": artist, "source_person_id": ""})
+    studios = raw.get("Studios") or []
+    publisher = str((studios[0] or {}).get("Name") or "") if studios and isinstance(studios[0], dict) else ""
+    rating = {}
+    for key, out_key in (("CommunityRating", "community"), ("OfficialRating", "official"),
+                         ("CriticRating", "critic")):
+        if raw.get(key) is not None:
+            rating[out_key] = raw[key]
+    runtime = raw.get("RunTimeTicks")
+    cover = ""
+    if public:
+        cover = f"{public.rstrip('/')}/Items/{item_id}/Images/Primary?maxHeight=400"
+    tag = (raw.get("ImageTags") or {}).get("Primary")
+    if tag and cover:
+        cover += f"&tag={tag}"
+    # 只有真正有父条目的类型才建父子关系：
+    # - Episode → SeriesId
+    # - 音乐曲目 → AlbumId
+    # Movie/Series 的 ParentId 通常是库/文件夹根节点，不会出现在 Catalog 里，
+    # 拿它当父关系既没有意义，也会在回填时触发空父/跨批次问题（评审 P1-1）。
+    parent = ""
+    if kind == "episode":
+        parent = str(raw.get("SeriesId") or "")
+    elif kind == "music_track":
+        parent = str(raw.get("AlbumId") or "")
+    return CatalogRecord(
+        source="emby",
+        source_item_id=item_id,
+        kind=kind,
+        title=title,
+        original_title=str(raw.get("OriginalTitle") or ""),
+        sort_title=str(raw.get("SortName") or ""),
+        subtitle=(f"{series_name} {seq}".strip() if kind == "episode" else
+                  ("剧集" if kind == "series" else ("音乐" if kind.startswith("music") else "电影"))),
+        year=raw.get("ProductionYear") if isinstance(raw.get("ProductionYear"), int) else None,
+        release_date=str(raw.get("PremiereDate") or ""),
+        overview=str(raw.get("Overview") or ""),
+        series_name=series_name,
+        series_sequence=seq,
+        contributors=tuple(people),
+        genres=tuple(str(g) for g in (raw.get("Genres") or []) if g),
+        tags=tuple(str(t) for t in (raw.get("Tags") or []) if t),
+        rating=rating,
+        runtime_sec=int(runtime / TICKS) if isinstance(runtime, (int, float)) and runtime > 0 else None,
+        language=str(raw.get("PreferredMetadataLanguage") or ""),
+        region=str(raw.get("ProductionLocations")[0] if raw.get("ProductionLocations") else ""),
+        publisher=publisher,
+        identifiers={str(k): str(v) for k, v in (raw.get("ProviderIds") or {}).items()},
+        cover_url=cover,
+        deep_link=_catalog_link(item_id, server_id, public),
+        deep_link_level="item",
+        parent_source_item_id=parent,
+        source_rev=str(raw.get("DateLastSaved") or raw.get("DateCreated") or ""),
     )
 
 
@@ -314,6 +431,232 @@ class EmbyAdapter(Adapter):
                 }
             )
         return out
+
+    async def fetch_catalog(
+        self, *, full: bool = False, cursor: str | None = None
+    ) -> CatalogFetch:
+        """影视 + 音乐全量分页（decisions/0098）。
+
+        不共用旧 `list_items()` 的 2000 上限：音乐 6010 首必须翻到底。
+        `full` 本版只用于显式全量对账；默认也是分页全量读 + 本地 diff。
+        """
+        st = self.st
+        if not (st.emby_url and st.emby_key):
+            return CatalogFetch(
+                source="emby", items=[], complete=False,
+                errors=[{"source": "emby", "phase": "collect", "reason": "not_configured"}],
+            )
+        uid = self.user_id("emby", st.emby_user)
+        video_base = f"{st.emby_url}/Users/{uid}/Items" if uid else f"{st.emby_url}/Items"
+        # 音乐/专辑必须走 `/Items` + `UserId=`：recon 实测 `/Users/{uid}/Items`
+        # 会无视 Audio/search 条件，恒返 10 个 CollectionFolder（评审 P1-2）。
+        music_base = f"{st.emby_url}/Items"
+        music_user = {"UserId": uid} if uid else {}
+        fields = (
+            "Overview,Genres,ProductionYear,People,Studios,OfficialRating,CommunityRating,"
+            "RunTimeTicks,Tags,ProviderIds,ImageTags,DateCreated,DateLastSaved,SeriesName,"
+            "SeriesId,ParentIndexNumber,IndexNumber,ServerId,PremiereDate,OriginalTitle,SortName,"
+            "AlbumId,Artists"
+        )
+        groups = (
+            ("Movie,Series,Episode", 200, video_base, {}, "video"),
+            ("MusicAlbum", 200, music_base, music_user, "music_album"),
+            ("Audio", 200, music_base, music_user, "music_track"),
+        )
+        records: list[CatalogRecord] = []
+        video_raws: list[dict] = []
+        errors: list[dict[str, str]] = []
+        invalid_keys: set[tuple[str, str]] = set()
+        warnings: list[dict[str, str]] = []
+        complete = True
+        group_status: dict[str, bool] = {}
+        async with make_client(st) as client:
+            for include, page_size, group_base, extra_params, scope in groups:
+                group_ok = True
+                expected = (
+                    {"Movie", "Series", "Episode"}
+                    if include == "Movie,Series,Episode"
+                    else {include}
+                )
+                start = 0
+                declared_total: int | None = None
+                exhausted = False
+                failed = False
+                seen_page_ids: set[str] = set()
+                unexpected_reported = False
+                invalid_type_reported = False
+                for _page in range(200):  # 防御：源异常时不无限翻页
+                    params = {
+                        "Recursive": "true",
+                        "IncludeItemTypes": include,
+                        "Fields": fields,
+                        "SortBy": "SortName",
+                        "StartIndex": start,
+                        "Limit": page_size,
+                        "api_key": st.emby_key,
+                        **extra_params,
+                    }
+                    try:
+                        resp = await get_retry(client, group_base, params=params)
+                        resp.raise_for_status()
+                        payload = resp.json()
+                        rows = payload.get("Items") or []
+                    except Exception as exc:  # noqa: BLE001 - 单组失败不拖垮其他组
+                        complete = False
+                        group_ok = False
+                        failed = True
+                        errors.append({"source": "emby", "phase": "collect",
+                                       "reason": f"{type(exc).__name__}"})
+                        break
+                    if not isinstance(rows, list):
+                        rows = []
+                    page_ids = [
+                        str(raw.get("Id")) for raw in rows
+                        if isinstance(raw, dict) and raw.get("Id")
+                    ]
+                    # 唯一 id 才是完整性依据：页间重叠、服务端忽略 StartIndex、
+                    # 或页内重复都会让 start 追上 total 而实际少拿条目。只要出现
+                    # 任何重复，就冻结该组，绝不进入 missing 判定（评审 P1-1）。
+                    duplicate = (
+                        len(set(page_ids)) != len(page_ids)
+                        or any(item_id in seen_page_ids for item_id in page_ids)
+                    )
+                    if duplicate:
+                        complete = False
+                        group_ok = False
+                        failed = True
+                        errors.append({"source": "emby", "phase": "collect",
+                                       "reason": "pagination_duplicate"})
+                        break
+                    # 没有 id 的行无法与旧条目对账，同样按组失败处理（fail-closed）。
+                    if len(page_ids) != len(rows):
+                        complete = False
+                        group_ok = False
+                        failed = True
+                        errors.append({"source": "emby", "phase": "collect",
+                                       "reason": "malformed_page"})
+                        break
+                    seen_page_ids.update(page_ids)
+                    unexpected: list[str] = []
+                    invalid_type = False
+                    for raw in rows:
+                        if not isinstance(raw, dict):
+                            continue
+                        itype = str(raw.get("Type") or "")
+                        item_id = str(raw.get("Id") or "")
+                        if include == "Movie,Series,Episode":
+                            if itype in expected:
+                                video_raws.append(raw)
+                            elif itype:
+                                unexpected.append(itype)
+                            else:
+                                # 有 id 但 Type 缺失：按 key 保护，旧条目不得
+                                # 被标 missing；组级分类不可信，同时冻结本组。
+                                invalid_type = True
+                                if item_id:
+                                    invalid_keys.add(("emby", item_id))
+                            continue
+                        record = catalog_from_emby(raw, st)
+                        if itype in expected:
+                            if record:
+                                records.append(record)
+                            else:
+                                # 有 id 但标题等字段非法：把键交给同步层保护，
+                                # 不能静默当成“源里没有”（评审 P1-1）。
+                                if item_id:
+                                    invalid_keys.add(("emby", item_id))
+                        elif itype:
+                            unexpected.append(itype)
+                        else:
+                            invalid_type = True
+                            if item_id:
+                                invalid_keys.add(("emby", item_id))
+                    if invalid_type and not invalid_type_reported:
+                        # Type 都读不到时无法确认该组分类完整，按组失败处理；
+                        # 逐 key 保护已保证旧条目不会被标 missing（评审 P1-2）。
+                        invalid_type_reported = True
+                        complete = False
+                        group_ok = False
+                        errors.append({"source": "emby", "phase": "collect",
+                                       "reason": "invalid_type"})
+                    if unexpected and not unexpected_reported:
+                        # 端点把过滤条件吃掉（recon 的 CollectionFolder 形态）：
+                        # 映射不出目标类型就不能宣称完整，绝不能因此标旧条目 missing。
+                        unexpected_reported = True
+                        complete = False
+                        group_ok = False
+                        errors.append({"source": "emby", "phase": "collect",
+                                       "reason": "unexpected_types"})
+                    total = payload.get("TotalRecordCount")
+                    if isinstance(total, int) and not isinstance(total, bool) and total > 0:
+                        declared_total = total
+                    start += len(rows)
+                    # `TotalRecordCount=0` 在带类型过滤时是“未知”，不是“到底”；
+                    # 只有正数才可作为终止依据（recon/emby.md §9）。
+                    if not rows or (declared_total is not None and start >= declared_total):
+                        exhausted = True
+                        break
+                if (
+                    exhausted and not failed and declared_total is not None
+                    and len(seen_page_ids) < declared_total
+                ):
+                    # 有数据但不足服务端声明的总数（半截 200）：空页不是“到底”，
+                    # 未返回的旧条目绝不能被标 missing / 删文档（评审 P1-2）。
+                    complete = False
+                    group_ok = False
+                    errors.append({"source": "emby", "phase": "collect",
+                                   "reason": "partial_page"})
+                if not exhausted and not failed:
+                    # 翻到 200 页还没到底：清单被截断，不能宣称 complete，
+                    # 否则未返回的条目会被误标 missing（评审 P3-8）。
+                    complete = False
+                    group_ok = False
+                    errors.append({"source": "emby", "phase": "collect",
+                                   "reason": "page_limit"})
+                group_status[scope] = group_ok
+            # 列表没带回 People 的视频条目，按上限补详情；失败留空，不编造演员。
+            # 上限可配置（CATALOG_EMBY_DETAIL_LIMIT，0=不补）；详情失败不再静默：
+            # 标 complete=False，宁可保留旧条目也不能因为缺演员而误删（评审 P3-2）。
+            detail_limit = max(0, int(getattr(st, "catalog_emby_detail_limit", 40) or 0))
+            for index, raw in enumerate(video_raws):
+                if "People" not in raw and index < detail_limit and raw.get("Id"):
+                    try:
+                        detail = await get_retry(
+                            client,
+                            f"{video_base}/{raw['Id']}",
+                            params={"Fields": fields, "api_key": st.emby_key},
+                        )
+                        if detail.status_code == 200:
+                            raw = {**raw, **(detail.json() or {})}
+                        else:
+                            raise SearchError(f"HTTP {detail.status_code}")
+                    except Exception as exc:  # noqa: BLE001 - 详情失败不拖垮整个源
+                        complete = False
+                        group_status["video"] = False
+                        errors.append({"source": "emby", "phase": "detail",
+                                       "reason": type(exc).__name__})
+                record = catalog_from_emby(raw, st)
+                if record:
+                    records.append(record)
+                else:
+                    item_id = str(raw.get("Id") or "")
+                    if item_id:
+                        invalid_keys.add(("emby", item_id))
+            not_enriched = sum(
+                1 for index, raw in enumerate(video_raws)
+                if "People" not in raw and index >= detail_limit and raw.get("Id")
+            )
+            if not_enriched:
+                # 非致命：仍可同步，但按人物查会缺这些条目。报告里显式说明，
+                # 让运维按 CATALOG_EMBY_DETAIL_LIMIT 调整（评审 P3-3）。
+                warnings.append({
+                    "source": "emby", "phase": "detail", "reason": "detail_limit",
+                    "limit": detail_limit, "not_enriched": not_enriched,
+                })
+        return CatalogFetch(
+            source="emby", items=records, complete=complete, errors=errors,
+            groups=group_status, invalid_keys=invalid_keys, warnings=warnings,
+        )
 
     # ── 写操作（decisions/0008）────────────────────────────────────────
     # 路由来自 Emby 自带的 API 规范：/emby/openapi.json，
