@@ -399,3 +399,147 @@ def test_account_center_reader_row_exposes_hints(monkeypatch):
         assert all("http" not in hint for hint in reader["hints"])
     finally:
         c.__exit__(None, None, None)
+
+
+def test_origin_rejects_userinfo_bad_ports_and_normalizes_host():
+    """origin_of 是唯一严格入口：凭据/非法端口不放过，末尾点/IPv6 归一（P2-3）。"""
+    from seven_deck.core.config import origin_of
+
+    for bad in (
+        "https://user:pass@book.example:7777",
+        "https://user@book.example",
+        "https://book.example:abc",
+        "https://book.example:0",
+        "https://book.example:65536",
+        "https://book.example:80:90",
+        "https:///reader",
+        "ftp://book.example",
+        "book.example/reader",
+        "https://book example:7777",
+    ):
+        assert origin_of(bad) == "", bad
+
+    assert origin_of("https://BOOK.example.:7777/reader/") == "https://book.example:7777"
+    assert origin_of("https://book.example:7777/reader") == "https://book.example:7777"
+    assert origin_of("https://[2001:4860::8888]:7777/x") == "https://[2001:4860::8888]:7777"
+
+
+def test_internal_detection_covers_legacy_ipv4_dots_and_public_ipv6():
+    """`.internal.`/legacy IPv4 判内网；公网 IPv6 不误杀（P2-3）。"""
+    from seven_deck.netutil import host_only, is_lan_host
+
+    assert host_only("book.internal.:7777") == "book.internal"
+    for host in (
+        "book.internal.",
+        "book.internal.:7777",
+        "127.1",
+        "0177.0.0.1",
+        "127.0.0.1.",
+        "localhost.",
+        "[::1]",
+        "fd00::1",
+        "100.73.100.77",
+    ):
+        assert is_lan_host(host) is True, host
+    for host in ("book.tinyseven.cc", "8.8.8.8", "2001:4860::8888", "[2001:4860::8888]"):
+        assert is_lan_host(host) is False, host
+
+
+def test_public_hosts_includes_explicit_book_origin_only(monkeypatch):
+    """public_hosts 只收显式 raw；book 域纳入，内网取数地址绝不纳入（P3-4）。"""
+    from seven_deck import netutil
+
+    for name, value in {
+        "deck_public": "https://deck.example:7777",
+        "emby_public_raw": "",
+        "abs_public_raw": "",
+        "mp_public_raw": "",
+        "qb_public_raw": "https://qb.example:7777",
+        "reader_public_raw": "https://book.example:7777",
+        "calibre_public_raw": "",
+        "calibre_url": "http://calibre.internal:8083",
+        "cw_url": "http://cw.internal:8083",
+    }.items():
+        monkeypatch.setattr(settings, name, value, raising=False)
+
+    hosts = netutil.public_hosts()
+    assert {"deck.example", "qb.example", "book.example"} <= hosts
+    assert "calibre.internal" not in hosts
+    assert "cw.internal" not in hosts
+
+    # 派生属性回退内网也不能被当成公网（只认 raw）。
+    monkeypatch.setattr(settings, "reader_public_raw", "", raising=False)
+    monkeypatch.setattr(settings, "calibre_public_raw", "", raising=False)
+    monkeypatch.setattr(settings, "calibre_public", "https://derived.example", raising=False)
+    assert "derived.example" not in netutil.public_hosts()
+
+
+def test_malformed_public_origin_has_no_links_and_no_credentials(monkeypatch):
+    """userinfo/非法端口时账号中心、handoff、书架都不下发，hints 不回显值（P2-3）。"""
+    from seven_deck import vault
+    from seven_deck.services import bookshelf as bookshelf_svc
+
+    monkeypatch.setattr(settings, "reader_url", "http://reader.internal:3310", raising=False)
+    monkeypatch.setattr(settings, "calibre_url", "http://calibre.internal:8083", raising=False)
+    monkeypatch.setattr(settings, "cw_url", "", raising=False)
+    monkeypatch.setattr(settings, "reader_public_raw", "https://user:pass@book.example:7777", raising=False)
+    monkeypatch.setattr(settings, "calibre_public_raw", "", raising=False)
+
+    c, h = _admin_client()
+    try:
+        uid = users.find_user("config-admin")["id"]
+        vault.set_credential(uid, "calibre", "tinyseven", "pw", "sess")
+        reader = next(
+            row for row in c.get("/api/me/bindings", headers=h).json()["bindings"]
+            if row["key"] == "reader"
+        )
+        assert reader["public_url"] == ""
+        hints = "\n".join(reader["hints"])
+        assert "地址形状不对" in hints
+        assert "user" not in hints and "pass" not in hints
+
+        handoff = c.post("/api/handoff/reader", json={"then": "/reader/"}, headers=h)
+        assert handoff.status_code == 400, handoff.text
+        assert handoff.json()["error"]["code"] == "not_configured"
+        assert "user:pass" not in handoff.text
+
+        assert settings.book_public_origin == ""
+        assert bookshelf_svc._read_url("44") == ""
+        assert bookshelf_svc._cover_url("44") == ""
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_family_todo_uses_explicit_book_origin(monkeypatch):
+    """family 的 CW 待办链接只拼显式公网；没有公网时为空并给 hint（P3-4）。"""
+    import asyncio
+
+    from seven_deck import family as family_svc
+
+    async def fake_emby(admin_uid, username, password):
+        return {"remote_uid": "emby-1", "token": "t", "server_id": ""}
+
+    async def fake_abs(username, password):
+        return {"remote_uid": "abs-1", "token": "t", "server_id": ""}
+
+    async def fake_reader(username, password, cw_session):
+        return {"remote_uid": username}
+
+    monkeypatch.setattr(family_svc, "_emby_create", fake_emby)
+    monkeypatch.setattr(family_svc, "_abs_create", fake_abs)
+    monkeypatch.setattr(family_svc, "_reader_create", fake_reader)
+    monkeypatch.setattr(settings, "reader_url", "http://reader.internal:3310", raising=False)
+
+    monkeypatch.setattr(settings, "reader_public_raw", "https://book.example", raising=False)
+    monkeypatch.setattr(settings, "calibre_public_raw", "", raising=False)
+    out = asyncio.run(family_svc.provision("Public Todo", admin_uid="admin-uid"))
+    assert out["todo"][0]["url"] == "https://book.example/admin/user"
+    assert out["hint"] == ""
+
+    monkeypatch.setattr(settings, "reader_public_raw", "", raising=False)
+    monkeypatch.setattr(settings, "calibre_public_raw", "", raising=False)
+    monkeypatch.setattr(settings, "calibre_url", "http://calibre.internal:8083", raising=False)
+    out = asyncio.run(family_svc.provision("No Public Todo", admin_uid="admin-uid"))
+    assert out["todo"][0]["url"] == ""
+    assert "READER_PUBLIC_URL" in out["hint"]
+    assert "calibre.internal" not in out["hint"]

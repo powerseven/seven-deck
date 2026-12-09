@@ -52,3 +52,16 @@
 
 additive 迁移不删旧数据；旧代码不能打开 v3 时按
 `spec/runbooks/db-restore.md` 恢复迁移前备份，迁移文件本身不自动降级。
+
+## 2026-12-07 返工补充：列表分页边界
+
+三个列表接口（`GET /api/bookshelf`、`GET /api/reading-records`、
+`GET /api/bookshelf/candidates`）共用 `services/bookshelf.py::paging()`：
+
+- `offset` 只接受 ASCII 十进制整数，范围 `0–1,000,000`；超界/负数/非数字
+  （含 `+1`、`1.0`、全角数字）一律 400，不把 Python int 直接绑进 SQLite
+  `LIMIT/OFFSET`（否则 >2^63 会 `OverflowError` → 500）。
+- `limit` 同样只接受 ASCII 十进制整数；书架/记录 1–100、候选 1–50，默认
+  分别为 50/50/20。
+- `sort=title` 也先校验分页参数再切片；失败响应沿用现有 `{error, hint}`
+  形状，不新增错误码。

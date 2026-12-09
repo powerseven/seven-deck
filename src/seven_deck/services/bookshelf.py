@@ -23,6 +23,8 @@ from .net import looks_internal
 
 MAX_BOOK_ID_LEN = 12
 MAX_NOTE = 2000
+MAX_QUERY = 200
+MAX_OFFSET = 1_000_000
 BOOK_ID_RE = re.compile(r"^[1-9]\d{0,11}$")
 
 SHELF_DEFAULT_LIMIT = 50
@@ -64,27 +66,63 @@ def note_of(raw: Any) -> str:
         return ""
     if not isinstance(raw, str):
         raise BadRequest("备注必须是文本")
+    # SQLite/JSON 边界都不接受 NUL 或孤立代理项（U+D800–U+DFFF）；后者会在
+    # 写库时抛 UnicodeEncodeError → 500。先在服务层拒绝，失败不覆盖旧记录。
+    try:
+        raw.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise BadRequest("备注包含无法保存的字符") from exc
+    if "\x00" in raw:
+        raise BadRequest("备注不能包含空字符")
     note = raw.strip()
     if len(note) > MAX_NOTE:
         raise BadRequest(f"备注最多 {MAX_NOTE} 字")
     return note
 
 
+def query_of(raw: Any) -> str:
+    """候选搜索词：≤200 码点，拒绝 NUL/C0（常见空白除外）与孤立代理项。"""
+    query = str(raw or "").strip()
+    if len(query) > MAX_QUERY:
+        raise BadRequest(f"搜索词最多 {MAX_QUERY} 字")
+    try:
+        query.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise BadRequest("搜索词包含无法保存的字符") from exc
+    for ch in query:
+        code = ord(ch)
+        if ch == "\x00" or code == 0x7F or (code < 0x20 and ch not in "\t\n\r"):
+            raise BadRequest("搜索词不能包含控制字符")
+    return query
+
+
 def paging(offset: Any, limit: Any, *, default: int, maximum: int) -> tuple[int, int]:
-    def _int(value: Any, name: str) -> int:
+    """分页参数只接受 ASCII 十进制整数；越界一律 400，不静默夹取、不落 SQL。
+
+    `offset` 上限 1,000,000：个人书架/记录规模很小，同时避免 Python int 超出
+    SQLite INTEGER 导致 `OverflowError` → 500（评审 P2-2）。
+    """
+
+    def _int(value: Any, name: str) -> int | None:
         if value is None or value == "":
-            return 0
+            return None
         if isinstance(value, bool):
             raise BadRequest(f"{name} 不合法")
-        try:
-            return int(value)
-        except (TypeError, ValueError) as exc:
-            raise BadRequest(f"{name} 不合法") from exc
+        if isinstance(value, int):
+            return value
+        text = str(value).strip()
+        if not text.isascii() or not text.isdigit():
+            raise BadRequest(f"{name} 不合法")
+        return int(text)
 
     off = _int(offset, "offset")
-    lim = _int(limit, "limit") if limit not in (None, "") else default
-    if off < 0:
-        raise BadRequest("offset 不能为负")
+    lim = _int(limit, "limit")
+    if off is None:
+        off = 0
+    if lim is None:
+        lim = default
+    if off < 0 or off > MAX_OFFSET:
+        raise BadRequest(f"offset 必须在 0–{MAX_OFFSET} 之间")
     if lim < 1 or lim > maximum:
         raise BadRequest(f"limit 必须在 1–{maximum} 之间")
     return off, lim
@@ -223,9 +261,7 @@ def shelf_remove(uid: str, raw_book_id: Any) -> bool:
 async def candidates(
     uid: str, q: str = "", offset: Any = 0, limit: Any = None
 ) -> dict[str, Any]:
-    query = str(q or "").strip()
-    if len(query) > 100:
-        raise BadRequest("搜索词最多 100 字")
+    query = query_of(q)
     off, lim = paging(
         offset, limit, default=CANDIDATES_DEFAULT_LIMIT, maximum=CANDIDATES_MAX_LIMIT
     )

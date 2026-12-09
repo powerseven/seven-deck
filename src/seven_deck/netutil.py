@@ -7,8 +7,11 @@ ABS 代理 WebSocket 与登录限流都要用同一套口径，集中在这里�
 from __future__ import annotations
 
 import ipaddress
+import re
+import socket
+from urllib.parse import urlsplit
 
-from .config import settings
+from .core.config import origin_of, settings
 
 #: deck 自己的凭据 Cookie。转发给 reader / Calibre-Web / 其他内部服务前一律剥离：
 #: host-only 只是浏览器的边界，服务端把整串 Cookie 原样转发等于把边界送给别人。
@@ -19,6 +22,9 @@ DECK_COOKIE_NAMES = frozenset(
 #: 内网/本机常见后缀。只用于「这次登录是不是 deck 自己的运维入口」，
 #: 不放宽任何公网域名。
 _LAN_SUFFIXES = (".local", ".lan", ".internal", ".home", ".localdomain", ".localhost")
+
+#: 只由数字和点组成、但不是标准 IPv4 的 legacy 写法（`127.1`、`0177.0.0.1`）。
+_LEGACY_IPV4_RE = re.compile(r"^[0-9.]+$")
 
 
 def strip_deck_cookies(cookie_header: str) -> str:
@@ -36,49 +42,79 @@ def strip_deck_cookies(cookie_header: str) -> str:
 
 
 def host_only(value: str) -> str:
-    """Host 头 / URL 主机部分 → 小写主机名（去端口，IPv6 去方括号）。"""
+    """Host 头 / URL 主机部分 → 小写主机名（去端口、IPv6 去方括号、FQDN 去末尾点）。"""
     host = (value or "").strip().lower()
     if not host:
         return ""
     if host.startswith("["):
         end = host.find("]")
         return host[1:end] if end > 0 else host
-    return host.split(":", 1)[0]
+    # 裸 IPv6（没有方括号）里冒号属于地址本身，不能当端口切掉。
+    if host.count(":") > 1:
+        return host.rstrip(".")
+    return host.split(":", 1)[0].rstrip(".")
 
 
 def is_lan_host(host: str) -> bool:
-    """LAN / localhost / 私网 IP / 单标签主机名（如 `testserver`、容器名）。
+    """LAN / localhost / 私网 / 保留地址 / 单标签主机名（如 `testserver`、容器名）。
 
-    公网域名一律返回 False；`_is_deck_host()` 靠这个把「未知公网 host」挡在外面。
+    公网域名与公网 IP 一律返回 False；`_is_deck_host()` 靠这个把「未知公网
+    host」挡在外面。判定顺序（design v2 §4.3）：
+
+    1. `localhost` 与 `.local`/`.lan`/`.internal`/`.home`/`.localdomain` 后缀；
+    2. 先按 IP 解析：`not ip.is_global` 覆盖 RFC1918、回环、链路本地、保留段、
+       组播、未指定与 100.64/10 CGNAT；公网 IPv4/IPv6 返回 False；
+    3. 只含 `[0-9.]` 的 legacy IPv4（`127.1`、`0177.0.0.1`）用
+       `socket.inet_aton()` 解析后再按 IP 判定；
+    4. 没有点的单标签主机名按内网（Docker 服务名）。
     """
     host = host_only(host)
     if not host:
         return False
     if host == "localhost" or host.endswith(_LAN_SUFFIXES):
         return True
-    if "." not in host:
-        return True
     try:
         addr = ipaddress.ip_address(host)
     except ValueError:
-        return False
-    return bool(addr.is_private or addr.is_loopback or addr.is_link_local)
+        addr = None
+    if addr is not None:
+        return not addr.is_global
+    if _LEGACY_IPV4_RE.fullmatch(host):
+        try:
+            legacy = socket.inet_ntoa(socket.inet_aton(host))
+        except OSError:
+            legacy = ""
+        if legacy:
+            try:
+                return not ipaddress.ip_address(legacy).is_global
+            except ValueError:
+                return True
+    return "." not in host
 
 
 def public_hosts() -> set[str]:
-    """配置里写明的公网域名（小写、去端口）。每次现算，测试会改 settings。"""
+    """配置里**显式写明**的公网域名（小写、去端口）。每次现算，测试会改 settings。
+
+    只收 `*_PUBLIC_URL` raw 值：派生属性（例如 `calibre_public`）会回退内网
+    `*_URL`，不能拿来判断“这次请求是不是公网 TLS”。`effective_book_public_raw`
+    让 book 域（reader/Krea/Calibre-Web 同域）与账号中心/handoff 同一口径。
+    """
     urls = (
         settings.deck_public,
-        settings.emby_public,
-        settings.abs_public,
-        settings.mp_public,
-        settings.calibre_public,
+        settings.emby_public_raw,
+        settings.abs_public_raw,
+        settings.mp_public_raw,
+        settings.qb_public_raw,
+        settings.effective_book_public_raw,
     )
     hosts: set[str] = set()
-    for url in urls:
-        if not url.startswith("https://"):
+    for raw in urls:
+        origin = origin_of(raw)
+        if not origin.startswith("https://"):
             continue
-        hosts.add(url[len("https://"):].split("/")[0].split(":")[0].lower())
+        parsed = urlsplit(origin)
+        if parsed.hostname:
+            hosts.add(parsed.hostname.lower())
     return hosts
 
 

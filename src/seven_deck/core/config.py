@@ -1,30 +1,73 @@
 from __future__ import annotations
 
+import ipaddress
 import os
+import re
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[3]
 
+#: 域名标签：字母/数字开头结尾，中间可有连字符。IDNA 归一后再校验。
+_HOST_RE = re.compile(
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
+)
+
 
 def origin_of(raw: str) -> str:
-    """只接受带 host 的绝对 http(s) URL，返回 `scheme://host:port`。
+    """绝对 http(s) URL → 规范 origin；任何可疑输入返回空串。
 
-    配置里误带应用路径（例如 `https://book.example/reader/`）时统一在这里
-    收口，消费方再拼固定路径就不会出现 `/reader/reader/...`。不是绝对
-    http(s) 地址（空串、相对路径、别的协议）一律返回空串，交给调用方
-    决定提示还是禁用。
+    契约（decisions/0096）：只返回 `scheme://host[:port]`，路径/查询/fragment
+    一律丢弃。以下输入*不*做“修一下继续用”，直接判空：
+
+    - 相对路径、非 http(s) 协议；
+    - 带 userinfo（`https://user:pass@host`）——避免把凭据下发到账号中心/
+      handoff URL，也避免票据 Host 变成 user；
+    - host 为空、非法端口（`abc`/`0`/`>65535`/多冒号）、含空格/控制字符；
+    - 不是合法 IP 也不是合法域名标签的 host。
+
+    FQDN 末尾点与大小写按 DNS 等价处理；IPv6 重建方括号。任何异常都返回
+    空串，不向上抛。
     """
     value = (raw or "").strip()
     if not value:
         return ""
     try:
-        parsed = urlparse(value)
+        parsed = urlsplit(value)
+        if parsed.scheme not in ("http", "https"):
+            return ""
+        if not parsed.netloc:
+            return ""
+        # 拒绝 userinfo：不剥离后继续用，否则“看着能用”但票据/Host 是 user。
+        if parsed.username is not None or parsed.password is not None:
+            return ""
+        host = (parsed.hostname or "").strip().lower()
+        if not host:
+            return ""
+        port = parsed.port  # 非法端口在这里抛 ValueError
+        if port is not None and not (1 <= port <= 65535):
+            return ""
     except ValueError:
         return ""
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+
+    host = host.rstrip(".")
+    if not host:
         return ""
-    return f"{parsed.scheme}://{parsed.netloc}"
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            host = host.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            return ""
+        if len(host) > 253 or not _HOST_RE.fullmatch(host):
+            return ""
+        netloc = host
+    else:
+        netloc = f"[{addr}]" if addr.version == 6 else str(addr)
+    if port is not None:
+        netloc = f"{netloc}:{port}"
+    return f"{parsed.scheme}://{netloc}"
 
 
 def load_env(path: Path | None = None) -> None:

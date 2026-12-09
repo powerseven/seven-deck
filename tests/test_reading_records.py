@@ -227,3 +227,56 @@ def test_note_is_returned_as_text_and_escaped_by_frontend(calibre_metadata, book
     # 备注必须走 esc()/textContent，不许 innerHTML 直接吃用户文本
     assert "${esc(rec.note)}" in js
     assert "innerHTML = note" not in js
+
+
+def test_records_paging_boundaries_return_400_not_500(calibre_metadata, book_public):
+    """记录列表：超大 offset/非法 limit 一律 400，sort=title 也先校验（P2-2）。"""
+    alice = _member("rec-page")
+    c = _client(alice)
+
+    for params in (
+        {"offset": "9223372036854775808"},
+        {"offset": "-1"},
+        {"offset": "abc"},
+        {"offset": "1000001"},
+        {"limit": "0"},
+        {"limit": "101"},
+        {"limit": "abc"},
+        {"offset": "9223372036854775808", "sort": "title"},
+    ):
+        r = c.get("/api/reading-records", params=params)
+        assert r.status_code == 400, (params, r.status_code, r.text)
+        assert r.json()["error"]["code"] == "bad_request", params
+
+    assert c.get("/api/reading-records", params={"offset": "1000000"}).status_code == 200
+    assert c.get("/api/reading-records", params={"limit": "100"}).status_code == 200
+
+
+def test_note_rejects_nul_and_lone_surrogate_without_overwriting(calibre_metadata, book_public):
+    """备注非法 400，旧记录 progress/note 不变；合法中文/emoji/换行原样读回（P3-2）。"""
+    alice = _member("rec-unicode")
+    c = _client(alice)
+    c.put("/api/reading-records/44", json={"progress": 42, "note": "旧备注"})
+
+    import json
+
+    for note in ("\ud800", "\udfff", "\x00", "a\x00b"):
+        # httpx 的 json= 会按 UTF-8 直编码；孤立代理项先用 ensure_ascii 转义，
+        # 才能真实测到服务端对 JSON 转义串的处理（评审 P3-2 的复现路径）。
+        r = c.put(
+            "/api/reading-records/44",
+            content=json.dumps({"progress": 1, "note": note}, ensure_ascii=True),
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 400, (repr(note), r.status_code, r.text)
+        assert r.json()["error"]["code"] == "bad_request"
+
+    still = c.get("/api/reading-records/44").json()["record"]
+    assert still["progress"] == 42
+    assert still["note"] == "旧备注"
+
+    good = "中文 😀 第二行\n第三行"
+    saved = c.put("/api/reading-records/44", json={"progress": 55, "note": good})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["record"]["note"] == good
+    assert c.get("/api/reading-records/44").json()["record"]["note"] == good

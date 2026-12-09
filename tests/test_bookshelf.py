@@ -191,3 +191,57 @@ def test_book_deleted_from_library_keeps_row_and_disables_reading(
     assert item["available"] is False
     assert item["title"] == "三体全集"  # 用加入时快照兜底
     assert c.delete("/api/bookshelf/44").status_code == 200
+
+
+def test_shelf_paging_boundaries_return_400_not_500(calibre_metadata, book_public):
+    """书架列表：超大 offset/非法 limit 一律 400，边界值 200（P2-2）。"""
+    alice = _member("shelf-page")
+    c = _client(alice)
+
+    for params in (
+        {"offset": "9223372036854775808"},
+        {"offset": "-1"},
+        {"offset": "abc"},
+        {"offset": "1000001"},
+        {"offset": "1.0"},
+        {"offset": "+1"},
+        {"limit": "0"},
+        {"limit": "101"},
+        {"limit": "abc"},
+    ):
+        r = c.get("/api/bookshelf", params=params)
+        assert r.status_code == 400, (params, r.status_code, r.text)
+        assert r.json()["error"]["code"] == "bad_request", params
+
+    assert c.get("/api/bookshelf", params={"offset": "0"}).status_code == 200
+    assert c.get("/api/bookshelf", params={"offset": "1000000"}).status_code == 200
+    assert c.get("/api/bookshelf", params={"limit": "100"}).status_code == 200
+
+
+def test_candidates_paging_and_query_boundaries(calibre_metadata, book_public):
+    """候选列表：分页 400；NUL/C0/超长搜索词 400，不得返回整库（P2-2/P3-1）。"""
+    alice = _member("shelf-cand-bounds")
+    c = _client(alice)
+
+    for params in (
+        {"offset": "9223372036854775808"},
+        {"offset": "1000001"},
+        {"offset": "-1"},
+        {"offset": "abc"},
+        {"limit": "0"},
+        {"limit": "51"},
+        {"limit": "abc"},
+    ):
+        r = c.get("/api/bookshelf/candidates", params=params)
+        assert r.status_code == 400, (params, r.status_code, r.text)
+        assert r.json()["error"]["code"] == "bad_request", params
+
+    for q in ("\x00", "\x01", "\x7f", "a" * 201):
+        r = c.get("/api/bookshelf/candidates", params={"q": q})
+        assert r.status_code == 400, (repr(q), r.status_code, r.text)
+        assert r.json()["error"]["code"] == "bad_request", repr(q)
+
+    ok = c.get("/api/bookshelf/candidates", params={"q": "", "offset": "1000000"})
+    assert ok.status_code == 200
+    assert ok.json()["items"] == []
+    assert c.get("/api/bookshelf/candidates", params={"limit": "50"}).status_code == 200

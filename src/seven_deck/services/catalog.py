@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from .. import sso as _sso
 from ..core.config import origin_of, settings
@@ -173,9 +174,16 @@ def public_url(spec: ServiceSpec) -> str:
 
 
 def _has_path(raw: str) -> bool:
-    """地址是否带了应用路径/查询（只做形状判断，不回显值）。"""
-    origin = origin_of(raw)
-    return bool(origin) and origin != raw.strip().rstrip("/")
+    """地址是否带了应用路径/查询/fragment（只做形状判断，不回显值）。"""
+    try:
+        parts = urlsplit((raw or "").strip())
+    except ValueError:
+        return False
+    return bool(
+        (parts.path and parts.path != "/")
+        or parts.query
+        or parts.fragment
+    )
 
 
 def reader_config_hints() -> list[str]:
@@ -204,16 +212,22 @@ def reader_config_hints() -> list[str]:
             "缺 READER_PUBLIC_URL（或 KREA_PUBLIC_URL / CALIBRE_PUBLIC_URL）："
             "账号中心不会提供「打开」，handoff 会返回 not_configured。"
         )
-    elif _has_path(public_raw):
-        hints.append(
-            "READER_PUBLIC_URL / KREA_PUBLIC_URL / CALIBRE_PUBLIC_URL 带了路径："
-            "只写 scheme://host:port，路径由代码拼。"
-        )
-    origin = origin_of(public_raw)
-    if origin and looks_internal(origin):
-        hints.append(
-            "看书公网地址指向内网/CGNAT：外网打不开，handoff 会被拒绝。"
-        )
+    else:
+        if _has_path(public_raw):
+            hints.append(
+                "READER_PUBLIC_URL / KREA_PUBLIC_URL / CALIBRE_PUBLIC_URL 带了路径："
+                "只写 scheme://host:port，路径由代码拼。"
+            )
+        origin = origin_of(public_raw)
+        if not origin:
+            hints.append(
+                "READER_PUBLIC_URL / KREA_PUBLIC_URL / CALIBRE_PUBLIC_URL 地址形状不对："
+                "不要带账号密码，端口须为 1–65535，只写 scheme://host:port。"
+            )
+        elif looks_internal(origin):
+            hints.append(
+                "看书公网地址指向内网/CGNAT：外网打不开，handoff 会被拒绝。"
+            )
     return hints
 
 

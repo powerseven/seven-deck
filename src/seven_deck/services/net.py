@@ -6,13 +6,12 @@ core/security.py 只保留纯协议中间件；依赖 settings / Host / 公网�
 
 from __future__ import annotations
 
-import ipaddress
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from fastapi import Request
 
 from .. import netutil
-from ..core.config import settings
+from ..core.config import origin_of, settings
 
 DECK_COOKIE_NAMES = netutil.DECK_COOKIE_NAMES
 
@@ -72,33 +71,22 @@ def is_deck_host(request: Request) -> bool:
     return netutil.is_lan_host(host)
 
 
-#: 100.64/10 是 Tailscale/CGNAT 共享地址，不是全局可路由公网地址。
-_INTERNAL_NETWORKS = (ipaddress.ip_network("100.64.0.0/10"),)
+# 100.64/10 是 Tailscale/CGNAT 共享地址，不是全局可路由公网地址；
+# 判定已并入 `netutil.is_lan_host()`（`not is_global`）。
 
 
 def looks_internal(origin: str) -> bool:
-    """地址是否只对内网可达（账号中心、handoff 与书架链接共用，评审 P2-1）。
+    """地址是否只对内网可达（账号中心、handoff 与书架链接共用，评审 P2-3）。
 
-    主机名口径复用 `netutil.is_lan_host()`：`localhost`、`.local`/`.lan`/
-    `.internal`/`.home`/`.localdomain` 后缀与单标签主机名（Docker 服务名等）
-    都算内网，不能当成公网 origin 下发给浏览器。公网域名（如
-    `book.tinyseven.cc`）仍返回 False。
-
-    IP 口径在 `netutil` 的私网/回环/链路本地之外，再拒绝 100.64/10 CGNAT、
-    保留段与组播；没有 host 的裸路径一律按不可公网访问处理。
+    先走与配置消费方同一个 `origin_of()`：userinfo、非法端口、空 host、相对
+    路径等解析失败的输入**一律按内网**（fail-closed），不把畸形配置当公网
+    下发。解析成功后再复用 `netutil.is_lan_host()`：`localhost`、
+    `.local`/`.lan`/`.internal`/`.home`/`.localdomain` 后缀、单标签主机名、
+    legacy IPv4（`127.1`/`0177.0.0.1`）与 CGNAT 都算内网；公网域名
+    （如 `book.tinyseven.cc`）与公网 IPv6 仍返回 False。
     """
-    host = (urlparse(origin).hostname or "").lower()
-    if not host:
+    normalized = origin_of(origin)
+    if not normalized:
         return True
-    if netutil.is_lan_host(host):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    if any(ip.version == net.version and ip in net for net in _INTERNAL_NETWORKS):
-        return True
-    return bool(
-        ip.is_private or ip.is_loopback or ip.is_link_local
-        or ip.is_unspecified or ip.is_reserved or ip.is_multicast
-    )
+    host = urlsplit(normalized).hostname or ""
+    return netutil.is_lan_host(host)

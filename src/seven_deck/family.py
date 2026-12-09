@@ -286,7 +286,15 @@ async def provision(
             "hint": "已逆序删除本次建出来的账号；deck 账号若已建也已删。",
         }
 
-    # CW 是手点待办：口令只有这一次，给管理员，不进 vault（账号还不存在）
+    # CW 是手点待办：口令只有这一次，给管理员，不进 vault（账号还不存在）。
+    # URL 只认显式公网 book origin；没有就留空 + hint，绝不回退内网
+    # CALIBRE_URL/CW_URL（decisions/0096、评审 P3-4）。
+    book_origin = settings.book_public_origin
+    cw_todo_url = f"{book_origin}/admin/user" if book_origin else ""
+    cw_hint = "" if book_origin else (
+        "未配置看书公网 origin（READER_PUBLIC_URL / KREA_PUBLIC_URL / "
+        "CALIBRE_PUBLIC_URL），Calibre-Web 待办链接暂不提供；请用内网管理地址手动打开。"
+    )
     return {
         "ok": True,
         "username": username,
@@ -294,11 +302,12 @@ async def provision(
         "role": deck_user.get("role"),
         "steps": steps,
         "secrets_once": secrets_out,
+        "hint": cw_hint,
         "todo": [{
             "svc": "calibre",
             "label": "Calibre-Web",
             "why": "CW 没有官方 API，需要管理员在管理页点一次",
-            "url": (settings.calibre_public or "").rstrip("/") + "/admin/user",
+            "url": cw_todo_url,
             "username": username,
             "password": secrets_out.get("calibre") or _mk_pwd(),
         }],

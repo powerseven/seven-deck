@@ -264,8 +264,12 @@ export async function openBook(el, ev) {
     toast("管理员还没配置看书公网地址", { tone: "warn" });
     return;
   }
-  // 先同步开窗，避免异步请求后被浏览器拦截。
+  // 先同步开窗，避免异步请求后被浏览器拦截。新窗口必须是独立的安全上下文，
+  // 不能通过 window.opener 反向导航 deck（reverse tabnabbing）。
   const win = window.open("about:blank", "_blank");
+  if (win) {
+    try { win.opener = null; } catch (e) { /* 极旧浏览器：静默降级，不阻断跳转 */ }
+  }
   try {
     const d = await api("/api/handoff/reader", {
       method: "POST",

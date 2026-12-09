@@ -68,3 +68,27 @@
   相同书库凭据；不采用。
 - **重写认证链路**：现有 `bind()`/`bindcheck`/`handoff` 已按 0091/0092 工作；
   问题在配置而非协议，重写只会扩大风险面。
+
+## 2026-12-07 返工补充：严格 origin 与内网判定
+
+评审 P2-3 复现出四类绕过/误判，本补充把口径写死，实现与测试同步：
+
+1. **`origin_of()` 拒绝而不是“修一下继续用”**：userinfo（`https://user:pass@host`）、
+   非法端口（`abc`/`0`/`>65535`/多冒号）、空 host、含空格/控制字符、非 http(s)
+   一律返回空串。FQDN 末尾点与大小写按 DNS 等价归一；IPv6 重建方括号；
+   非 IP 的 host 先 IDNA 再按域名标签校验。
+2. **userinfo 绝不下发**：账号中心/handoff/书架拿到空 origin，按“未配置”处理，
+   不把用户名/密码带进响应或票据 Host。
+3. **内网判定先 IP 后域名**：`netutil.is_lan_host()` 先 `ipaddress.ip_address()`，
+   用 `not is_global` 覆盖 RFC1918、回环、链路本地、保留段、组播、未指定与
+    `100.64/10` CGNAT；只含数字和点的 legacy IPv4（`127.1`、`0177.0.0.1`）
+   再用 `socket.inet_aton()` 解析。公网 IPv6 不再被单标签规则误杀。
+4. **`looks_internal()` fail-closed**：先 `origin_of()`，解析失败一律按内网；
+   消费方不再各自 `urlparse().hostname`。
+5. **`public_hosts()` 只收显式 `*_PUBLIC_URL` raw**：不再使用会回退内网
+   `*_URL` 的派生属性；book 域（reader/Krea/CW 同域）纳入，供 TLS/Cookie
+   判定使用。
+6. **提示不泄露值**：公网 raw 非空但 `origin_of()` 为空时，hints 只提示
+   “地址形状不对（不要带账号密码；端口须为 1–65535）”，不出现原值。
+7. **family 待办的 CW 管理链接**只拼显式 `book_public_origin`；没有公网时
+   `url=""` 并在响应 `hint` 说明需配置公网，不回退内网 `CALIBRE_URL`/`CW_URL`。

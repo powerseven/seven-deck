@@ -192,3 +192,41 @@ process.exit(0);
     assert out.returncode == 0, out.stderr or out.stdout
     data = json.loads(out.stdout.strip().splitlines()[-1])
     assert "mod-shelf" in data["removed"], data
+
+
+def test_shelf_all_cards_use_public_card_styles():
+    """「查看全部」弹层不在 .nowbar 里，卡片必须由 .shelf-card 公共选择器命中（P2-1）。"""
+    css = (WEB / "css" / "index.css").read_text(encoding="utf-8")
+    for selector in (
+        ".shelf-card{display:flex",
+        ".shelf-card .nc-a{",
+        ".shelf-card .nc-a img{",
+        ".shelf-card .nc-b{",
+        ".shelf-card .nc-b .t{",
+        ".shelf-card:hover .nc-b .t{",
+    ):
+        assert selector in css, selector
+    assert ".nowbar .nc," in css and ".nowbar .nc-a," in css
+    # 标题链接是独立类，主模块与弹层都命中。
+    assert ".shelf-t{display:block" in css
+    assert ".nowbar .shelf-t{" not in css
+    # 375px 弹层单列规则保留。
+    assert "#shelfAllBody{grid-template-columns:minmax(0,1fr)}" in css
+
+
+def test_external_reader_window_severs_opener_before_navigation():
+    """同步占窗后立即断 opener，再跳 handoff URL（P3-5）。"""
+    js = _js()
+    open_at = js.index('window.open("about:blank"')
+    opener_at = js.index("win.opener = null")
+    navigate_at = js.index("win.location.replace")
+    assert open_at < opener_at < navigate_at
+    assert "try { win.opener = null; } catch" in js
+
+
+def test_admin_hints_use_palette_variable():
+    """账号中心 hints/状态/删除按钮统一 var(--bad)，不硬编码旧红（P3-3）。"""
+    admin = (WEB / "admin.html").read_text(encoding="utf-8")
+    assert "#c4342f" not in admin
+    assert "color:var(--bad)" in admin
+    assert "var(--bad)" in admin
