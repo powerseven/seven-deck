@@ -217,8 +217,16 @@ async def read_model(request: Request, model: type):
     """
     try:
         data = await request.json()
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        raise errors.ApiError(400, errors.ErrorCode.BAD_REQUEST, "JSON 解析失败")
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise errors.ApiError(
+            400, errors.ErrorCode.BAD_REQUEST, "JSON 解析失败"
+        ) from exc
+    except ValueError as exc:
+        # Python 3.11+ 在 json.loads 内把超长整数字面量转 int 时会抛 ValueError
+        # （不是 JSONDecodeError）。这是解析层输入错误，必须是 400，不能 500。
+        raise errors.ApiError(
+            400, errors.ErrorCode.BAD_REQUEST, "JSON 解析失败"
+        ) from exc
     if not isinstance(data, dict):
         raise errors.ApiError(400, errors.ErrorCode.BAD_REQUEST, "请求体必须是 JSON 对象")
     try:

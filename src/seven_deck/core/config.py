@@ -32,6 +32,10 @@ def origin_of(raw: str) -> str:
     value = (raw or "").strip()
     if not value:
         return ""
+    # urlsplit() 会静默删除 URL 内的 \t/\r/\n；这会把一个不可见字符后的
+    # 另一段 host 拼进来（`book.example\t.evil.com`），所以先显式拒绝 C0/DEL。
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return ""
     try:
         parsed = urlsplit(value)
         if parsed.scheme not in ("http", "https"):

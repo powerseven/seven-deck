@@ -416,6 +416,12 @@ def test_origin_rejects_userinfo_bad_ports_and_normalizes_host():
         "ftp://book.example",
         "book.example/reader",
         "https://book example:7777",
+        # urlsplit 会静默删除 \t/\r/\n；必须在解析前拒绝，不能拼成另一个域名。
+        "https://book.example\t.evil.com",
+        "https://book.example\n.evil.com",
+        "https://book.example\r.evil.com",
+        "https://book.example\x00.evil.com",
+        "https://book.example\x7f.evil.com",
     ):
         assert origin_of(bad) == "", bad
 
@@ -434,11 +440,18 @@ def test_internal_detection_covers_legacy_ipv4_dots_and_public_ipv6():
         "book.internal.:7777",
         "127.1",
         "0177.0.0.1",
+        # Chromium 会把这些 legacy 写法按 inet_aton 解释成 127.0.0.1。
+        "0x7f.1",
+        "0x7f.0.0.1",
+        "0x7f000001",
+        "2130706433",
         "127.0.0.1.",
         "localhost.",
         "[::1]",
         "fd00::1",
         "100.73.100.77",
+        # 数字形状但连 inet_aton 都不接受：fail-closed，不当作公网。
+        "999.999.999.999",
     ):
         assert is_lan_host(host) is True, host
     for host in ("book.tinyseven.cc", "8.8.8.8", "2001:4860::8888", "[2001:4860::8888]"):
@@ -543,3 +556,17 @@ def test_family_todo_uses_explicit_book_origin(monkeypatch):
     assert out["todo"][0]["url"] == ""
     assert "READER_PUBLIC_URL" in out["hint"]
     assert "calibre.internal" not in out["hint"]
+
+    # 显式但指向内网/CGNAT 的 origin 同样不下发（评审 P3-1 残余）。
+    monkeypatch.setattr(
+        settings, "reader_public_raw", "http://192.168.9.9:7777", raising=False
+    )
+    monkeypatch.setattr(settings, "calibre_public_raw", "", raising=False)
+    out = asyncio.run(family_svc.provision("Internal Book", admin_uid="admin-uid"))
+    assert out.get("todo"), out
+    assert out["todo"][0]["url"] == ""
+    assert "内网" in out["hint"] or "CGNAT" in out["hint"]
+    import json
+
+    dumped = json.dumps(out, ensure_ascii=False)
+    assert "192.168.9.9" not in dumped

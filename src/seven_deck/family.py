@@ -30,6 +30,7 @@ from . import users, vault
 from .adapters import abs as abs_adapter, emby as emby_adapter
 from .adapters.base import WriteError, make_client
 from .config import settings
+from .services.net import looks_internal
 
 log = logging.getLogger(__name__)
 
@@ -290,10 +291,15 @@ async def provision(
     # URL 只认显式公网 book origin；没有就留空 + hint，绝不回退内网
     # CALIBRE_URL/CW_URL（decisions/0096、评审 P3-4）。
     book_origin = settings.book_public_origin
+    # 显式但指向内网/CGNAT 的值同样不能下发：URL 是给管理员浏览器点的，
+    # 外网打不开；与账号中心/handoff 的 looks_internal 口径保持一致。
+    if book_origin and looks_internal(book_origin):
+        book_origin = ""
     cw_todo_url = f"{book_origin}/admin/user" if book_origin else ""
     cw_hint = "" if book_origin else (
-        "未配置看书公网 origin（READER_PUBLIC_URL / KREA_PUBLIC_URL / "
-        "CALIBRE_PUBLIC_URL），Calibre-Web 待办链接暂不提供；请用内网管理地址手动打开。"
+        "未配置可用的看书公网 origin（READER_PUBLIC_URL / KREA_PUBLIC_URL / "
+        "CALIBRE_PUBLIC_URL）：未配置或指向内网/CGNAT，Calibre-Web 待办链接"
+        "暂不提供；请用内网管理地址手动打开。"
     )
     return {
         "ok": True,

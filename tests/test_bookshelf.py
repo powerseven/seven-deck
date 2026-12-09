@@ -198,13 +198,18 @@ def test_shelf_paging_boundaries_return_400_not_500(calibre_metadata, book_publi
     alice = _member("shelf-page")
     c = _client(alice)
 
+    huge = "9" * 5000
     for params in (
         {"offset": "9223372036854775808"},
+        {"offset": huge},
+        {"offset": "9" * 4301},
         {"offset": "-1"},
         {"offset": "abc"},
         {"offset": "1000001"},
         {"offset": "1.0"},
         {"offset": "+1"},
+        {"limit": huge},
+        {"limit": "9" * 4301},
         {"limit": "0"},
         {"limit": "101"},
         {"limit": "abc"},
@@ -223,11 +228,16 @@ def test_candidates_paging_and_query_boundaries(calibre_metadata, book_public):
     alice = _member("shelf-cand-bounds")
     c = _client(alice)
 
+    huge = "9" * 5000
     for params in (
         {"offset": "9223372036854775808"},
+        {"offset": huge},
+        {"offset": "9" * 4301},
         {"offset": "1000001"},
         {"offset": "-1"},
         {"offset": "abc"},
+        {"limit": huge},
+        {"limit": "9" * 4301},
         {"limit": "0"},
         {"limit": "51"},
         {"limit": "abc"},
@@ -245,3 +255,25 @@ def test_candidates_paging_and_query_boundaries(calibre_metadata, book_public):
     assert ok.status_code == 200
     assert ok.json()["items"] == []
     assert c.get("/api/bookshelf/candidates", params={"limit": "50"}).status_code == 200
+
+
+def test_huge_json_integer_returns_400_not_500(calibre_metadata, book_public):
+    """超大 JSON 整数字面量在解析层就 400，不落库、不 500（评审 P2-1）。"""
+    alice = _member("shelf-huge-json")
+    c = _client(alice)
+    huge = "9" * 5000
+
+    for raw in (
+        f'{{"book_id": {huge}}}',
+        f'{{"book_id": "44", "extra": {huge}}}',
+    ):
+        r = c.post(
+            "/api/bookshelf",
+            content=raw,
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 400, (r.status_code, r.text)
+        assert r.json()["error"]["code"] == "bad_request"
+        assert "internal_error" not in r.text and "Traceback" not in r.text
+
+    assert _rows(alice["id"]) == 0

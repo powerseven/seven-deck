@@ -100,10 +100,12 @@ def paging(offset: Any, limit: Any, *, default: int, maximum: int) -> tuple[int,
     """分页参数只接受 ASCII 十进制整数；越界一律 400，不静默夹取、不落 SQL。
 
     `offset` 上限 1,000,000：个人书架/记录规模很小，同时避免 Python int 超出
-    SQLite INTEGER 导致 `OverflowError` → 500（评审 P2-2）。
+    SQLite INTEGER 导致 `OverflowError` → 500（评审 P2-2）。在 `int()` 之前先按
+    有效数字位数拒绝超长串，避免 Python 3.11+ 的 4300 位整数转换上限抛
+    `ValueError` → 500（评审 P2-2 残余）。
     """
 
-    def _int(value: Any, name: str) -> int | None:
+    def _int(value: Any, name: str, max_digits: int) -> int | None:
         if value is None or value == "":
             return None
         if isinstance(value, bool):
@@ -113,10 +115,15 @@ def paging(offset: Any, limit: Any, *, default: int, maximum: int) -> tuple[int,
         text = str(value).strip()
         if not text.isascii() or not text.isdigit():
             raise BadRequest(f"{name} 不合法")
-        return int(text)
+        # 允许前导零（`0000001`），但有效位数必须先受控，不能把 4301+ 位
+        # 数字交给 int()。
+        significant = text.lstrip("0") or "0"
+        if len(significant) > max_digits:
+            raise BadRequest(f"{name} 超出允许范围")
+        return int(significant)
 
-    off = _int(offset, "offset")
-    lim = _int(limit, "limit")
+    off = _int(offset, "offset", len(str(MAX_OFFSET)))
+    lim = _int(limit, "limit", len(str(maximum)))
     if off is None:
         off = 0
     if lim is None:

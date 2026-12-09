@@ -23,8 +23,12 @@ DECK_COOKIE_NAMES = frozenset(
 #: 不放宽任何公网域名。
 _LAN_SUFFIXES = (".local", ".lan", ".internal", ".home", ".localdomain", ".localhost")
 
-#: 只由数字和点组成、但不是标准 IPv4 的 legacy 写法（`127.1`、`0177.0.0.1`）。
-_LEGACY_IPV4_RE = re.compile(r"^[0-9.]+$")
+#: 数字/十六进制数字标签组成的 host（`127.1`、`0177.0.0.1`、`0x7f.1`、
+#: `2130706433`）。浏览器会把它们按 inet_aton 的 legacy IPv4 解释，判定时
+#: 必须与 Chromium 同口径，不能只看 `[0-9.]`。
+_NUMERIC_HOST_RE = re.compile(
+    r"^(?:0[xX][0-9a-fA-F]+|[0-9]+)(?:\.(?:0[xX][0-9a-fA-F]+|[0-9]+))*$"
+)
 
 
 def strip_deck_cookies(cookie_header: str) -> str:
@@ -64,8 +68,9 @@ def is_lan_host(host: str) -> bool:
     1. `localhost` 与 `.local`/`.lan`/`.internal`/`.home`/`.localdomain` 后缀；
     2. 先按 IP 解析：`not ip.is_global` 覆盖 RFC1918、回环、链路本地、保留段、
        组播、未指定与 100.64/10 CGNAT；公网 IPv4/IPv6 返回 False；
-    3. 只含 `[0-9.]` 的 legacy IPv4（`127.1`、`0177.0.0.1`）用
-       `socket.inet_aton()` 解析后再按 IP 判定；
+    3. 数字/十六进制标签组成的 legacy IPv4（`127.1`、`0177.0.0.1`、`0x7f.1`、
+       `2130706433`）用 `socket.inet_aton()` 解析后再按 IP 判定；解析失败一律
+       按内网（fail-closed），不把畸形数字 host 当公网；
     4. 没有点的单标签主机名按内网（Docker 服务名）。
     """
     host = host_only(host)
@@ -79,16 +84,17 @@ def is_lan_host(host: str) -> bool:
         addr = None
     if addr is not None:
         return not addr.is_global
-    if _LEGACY_IPV4_RE.fullmatch(host):
+    if _NUMERIC_HOST_RE.fullmatch(host):
         try:
             legacy = socket.inet_ntoa(socket.inet_aton(host))
         except OSError:
-            legacy = ""
-        if legacy:
-            try:
-                return not ipaddress.ip_address(legacy).is_global
-            except ValueError:
-                return True
+            # 数字形状但不是合法 legacy IPv4（如 999.999.999.999）：按内网处理，
+            # 不把一个浏览器也解析不了的 host 当成公网下发。
+            return True
+        try:
+            return not ipaddress.ip_address(legacy).is_global
+        except ValueError:
+            return True
     return "." not in host
 
 

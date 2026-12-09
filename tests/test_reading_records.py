@@ -234,11 +234,16 @@ def test_records_paging_boundaries_return_400_not_500(calibre_metadata, book_pub
     alice = _member("rec-page")
     c = _client(alice)
 
+    huge = "9" * 5000
     for params in (
         {"offset": "9223372036854775808"},
+        {"offset": huge},
+        {"offset": "9" * 4301},
         {"offset": "-1"},
         {"offset": "abc"},
         {"offset": "1000001"},
+        {"limit": huge},
+        {"limit": "9" * 4301},
         {"limit": "0"},
         {"limit": "101"},
         {"limit": "abc"},
@@ -280,3 +285,28 @@ def test_note_rejects_nul_and_lone_surrogate_without_overwriting(calibre_metadat
     assert saved.status_code == 200, saved.text
     assert saved.json()["record"]["note"] == good
     assert c.get("/api/reading-records/44").json()["record"]["note"] == good
+
+
+def test_huge_json_integer_progress_returns_400_not_500(calibre_metadata, book_public):
+    """超大 JSON 整数进度在解析层就 400，旧记录不变、不 500（评审 P2-1）。"""
+    alice = _member("rec-huge-json")
+    c = _client(alice)
+    c.put("/api/reading-records/44", json={"progress": 42, "note": "keep"})
+    huge = "9" * 5000
+
+    for raw in (
+        f'{{"progress": {huge}}}',
+        f'{{"progress": 1, "extra": {huge}}}',
+    ):
+        r = c.put(
+            "/api/reading-records/44",
+            content=raw,
+            headers={"Content-Type": "application/json"},
+        )
+        assert r.status_code == 400, (r.status_code, r.text)
+        assert r.json()["error"]["code"] == "bad_request"
+        assert "internal_error" not in r.text and "Traceback" not in r.text
+
+    still = c.get("/api/reading-records/44").json()["record"]
+    assert still["progress"] == 42
+    assert still["note"] == "keep"

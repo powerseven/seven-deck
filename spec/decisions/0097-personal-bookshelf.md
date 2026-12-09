@@ -65,3 +65,18 @@ additive 迁移不删旧数据；旧代码不能打开 v3 时按
   分别为 50/50/20。
 - `sort=title` 也先校验分页参数再切片；失败响应沿用现有 `{error, hint}`
   形状，不新增错误码。
+
+## 2026-12-07 返工补充 2：解析层超长数字
+
+独立评审在 commit `4010e0a` 上复现出两类“合法 JSON/query 但 500”的解析层
+输入，本补充把它们挡在业务层之前：
+
+1. **超大 JSON 整数字面量**：Python 3.11+ 的 `json.loads()` 对超过 4300 位的
+   整数字面量抛 `ValueError`（不是 `JSONDecodeError`）。`api/deps.py::read_model()`
+   现在同时捕获这个 `ValueError`，统一返回 `400 bad_request`；至少覆盖
+   `POST /api/bookshelf` 与 `PUT /api/reading-records/{book_id}`，失败发生在
+   写库前，不覆盖旧记录。
+2. **超长分页数字**：`services/bookshelf.py::paging()` 在 `int()` 前先去掉
+   前导零、按有效数字位数拒绝超长串（offset 最多 7 位、limit 按各自最大值），
+   因此 4301/5000 位的 `offset`/`limit` 不再触发整数转换上限的 500；三个列表
+   接口仍统一 400，业务上限 `offset ≤ 1,000,000` 不变。

@@ -92,3 +92,21 @@
    “地址形状不对（不要带账号密码；端口须为 1–65535）”，不出现原值。
 7. **family 待办的 CW 管理链接**只拼显式 `book_public_origin`；没有公网时
    `url=""` 并在响应 `hint` 说明需配置公网，不回退内网 `CALIBRE_URL`/`CW_URL`。
+
+## 2026-12-07 返工补充 2：控制字符与 hex legacy IPv4
+
+独立评审在 commit `4010e0a` 上复现出两处残余，本补充把边界收紧到与
+Chromium/`inet_aton` 同口径：
+
+1. **`origin_of()` 解析前拒绝 C0/DEL**：`urlsplit()` 会静默删除 URL 内的
+   `\t`/`\r`/`\n`，`https://book.example\t.evil.com` 会被拼成另一个合法域名。
+   现在只要 raw 值里出现 `<0x20` 或 `0x7F` 的字符（外层首尾空白仍可 strip）
+   就直接返回空串，配置诊断按“地址形状不对”处理。
+2. **legacy IPv4 覆盖 hex/octal/整数写法**：`netutil.is_lan_host()` 不再只认
+   `[0-9.]`，而是先匹配「数字或 `0x` 十六进制标签」组成的 host，再交给
+   `socket.inet_aton()`；`0x7f.1`、`0x7f.0.0.1`、`0x7f000001`、`2130706433`、
+   `0177.0.0.1` 都按 `127.0.0.1` 判内网。数字形状但 `inet_aton()` 也拒绝的
+   host（如 `999.999.999.999`）fail-closed 判内网，不当公网下发。
+3. **family 待办链接二次校验**：`family.py` 在拼 `admin/user` 前对
+   `book_public_origin` 再走一次 `looks_internal()`；显式填了内网/CGNAT
+   origin 时 `url=""` 并给 hint，与账号中心/handoff/书架同一口径。
