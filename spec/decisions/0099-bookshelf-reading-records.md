@@ -52,6 +52,11 @@ reader 容器会话链仍需按 [runbook](../runbooks/bookshelf.md) 人工取证
     `visibility.modules` 不需要持久迁移。未登录时 API 401，前端跳登录。
 11. **审计只记动作/字段/长度**：`bookshelf.add/update/remove` 的 params 只含
     `catalog_id`、状态、进度、`note_len`，不记备注正文、密码、token 或内网地址。
+12. **Calibre-Web 绑定不跟随登录重定向**：真实 CW 的 `POST /login` 成功是
+    `302 + Set-Cookie`，失败是 `302 → /login`（[recon/calibre.md](../recon/calibre.md)）。
+    自动跟随后成功响应会丢掉 `Set-Cookie`，失败也会被跟成 200 登录页；绑定与
+    登录后复查都必须 `follow_redirects=False`，否则 R1 的「重新绑定并验证」
+    在真实 CW 上会误报 `upstream_failed`。回归测试用 302 桩锁住两条分支。
 
 ## 3. 接口与数据
 
@@ -109,6 +114,9 @@ reader 容器会话链仍需按 [runbook](../runbooks/bookshelf.md) 人工取证
   注入（异常分支也保持固定第四步名），以及 mock 的四步全 ok 链路（断言不下发
   内网地址或会话值）。
 - `tests/test_config_contract.py`：`READER_BOOK_DEEPLINK` 默认关闭。
+- `tests/test_catalog_adapters.py`：Calibre 绑定的真实 302 行为——成功 302 的
+  `Set-Cookie` 不丢；登录后复查回 302 → `/login` 必须判失败，不被跟随成 200 登录页；
+  `check_session` 对过期会话返回 False，避免 `/api/me/bindings/check` 误报 bound。
 - `tests/test_shelf_frontend.py`：真跑 `web/js/shelf.js` 的 `load()` 渲染路径，
   覆盖恶意书名/作者/进度/备注/封面只出文本、空态可加书、错误态可重试、
   `#mod-shelf` 独立模块与 390px 两列 `repeat(2,minmax(0,1fr))`。通用

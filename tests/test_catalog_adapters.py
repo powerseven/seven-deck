@@ -7,6 +7,7 @@ import sqlite3
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 from seven_deck.adapters.abs import AbsAdapter
 from seven_deck.adapters.calibre import CalibreAdapter
@@ -989,3 +990,77 @@ def test_calibre_empty_title_is_reported_as_invalid_key(tmp_path, monkeypatch):
     assert got.groups == {"book": True}
     assert got.invalid_keys == {("calibre", "7")}
     assert [c.source_item_id for c in got.items] == ["8"]
+
+
+# ── Calibre-Web 绑定：真实 CW 的登录成功/失败都是 302 ───────────────────
+# recon/calibre.md 与设计 §12.2 都写明：POST /login 成功 = 302 + Set-Cookie，
+# 失败 = 302 → /login。客户端若自动跟随，会把成功响应跟成不带 Set-Cookie 的
+# 200，或把失败跟成 200 登录页，导致绑定误报「没拿到会话」/「登录成功」。
+
+
+def test_calibre_authenticate_keeps_cookie_from_302_login(monkeypatch):
+    from seven_deck.adapters import calibre as mod
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/login" and request.method == "GET":
+            return httpx.Response(200, text='<input name="csrf_token" value="tok">')
+        if request.url.path == "/login" and request.method == "POST":
+            return httpx.Response(
+                302,
+                headers={
+                    "Location": "/",
+                    "Set-Cookie": "session=signed-token; Path=/; HttpOnly",
+                },
+            )
+        if request.url.path == "/":
+            return httpx.Response(200, text="logged in")
+        return httpx.Response(404)
+
+    _patch(monkeypatch, mod, handler)
+    st = SimpleNamespace(calibre_url="http://cw.test", verify_tls=False)
+    out = asyncio.run(mod.authenticate(st, "tinyseven", "pw"))
+    assert out["token"] == "signed-token"
+    assert out["user_id"] == "tinyseven"
+
+
+def test_calibre_authenticate_rejects_302_back_to_login(monkeypatch):
+    from seven_deck.adapters import calibre as mod
+    from seven_deck.adapters.base import AuthError
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/login" and request.method == "GET":
+            return httpx.Response(200, text='<input name="csrf_token" value="tok">')
+        if request.url.path == "/login" and request.method == "POST":
+            return httpx.Response(
+                302,
+                headers={
+                    "Location": "/",
+                    "Set-Cookie": "session=stale-token; Path=/; HttpOnly",
+                },
+            )
+        if request.url.path == "/":
+            # 会话不认：真实 CW 会 302 回 /login
+            return httpx.Response(302, headers={"Location": "/login"})
+        return httpx.Response(404)
+
+    _patch(monkeypatch, mod, handler)
+    st = SimpleNamespace(calibre_url="http://cw.test", verify_tls=False)
+    with pytest.raises(AuthError):
+        asyncio.run(mod.authenticate(st, "tinyseven", "pw"))
+
+
+def test_calibre_check_session_treats_login_redirect_as_expired(monkeypatch):
+    from seven_deck.adapters import calibre as mod
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/":
+            if "session=good" in (request.headers.get("cookie") or ""):
+                return httpx.Response(200, text="tinyseven home")
+            return httpx.Response(302, headers={"Location": "/login"})
+        return httpx.Response(404)
+
+    _patch(monkeypatch, mod, handler)
+    st = SimpleNamespace(calibre_url="http://cw.test", verify_tls=False)
+    assert asyncio.run(mod.check_session(st, "good")) is True
+    # 过期会话：真实 CW 302 → /login；跟随成 200 登录页会误报「仍有效」。
+    assert asyncio.run(mod.check_session(st, "stale")) is False

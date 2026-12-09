@@ -98,7 +98,10 @@ async def authenticate(st: object, username: str, password: str) -> dict:
     if not url:
         raise WriteError("未配置 CW_URL / CALIBRE_URL")
     try:
-        async with make_client(st) as client:
+        # 必须关掉自动跟随：CW 的 POST /login 成功是 302 + Set-Cookie，跟随后
+        # 最终响应不再带 Set-Cookie，会误报「登录后没有拿到会话 cookie」；
+        # 失败时的 302 → /login 也会被跟随成 200 登录页，误导复查。
+        async with make_client(st, follow_redirects=False) as client:
             page = await client.get(f"{url}/login")
             csrf = _csrf(page.text)
             if not csrf:
@@ -126,7 +129,7 @@ async def authenticate(st: object, username: str, password: str) -> dict:
         raise WriteError("Calibre-Web 登录后没有拿到会话 cookie")
     # 拿到 cookie 还不算数：带上它访问一次首页，弹回 /login 就是没登成
     try:
-        async with make_client(st) as client:
+        async with make_client(st, follow_redirects=False) as client:
             check = await client.get(f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={cookie}"})
         if check.status_code in (301, 302) or "/login" in (check.headers.get("location") or ""):
             raise AuthError("Calibre-Web 用户名或密码不对")
@@ -143,7 +146,7 @@ async def session_username(st: object, token: str) -> str:
     if not (url and token):
         return ""
     try:
-        async with make_client(st) as client:
+        async with make_client(st, follow_redirects=False) as client:
             resp = await client.get(
                 f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={token}"}
             )
@@ -166,7 +169,8 @@ async def check_session(st: object, token: str) -> bool:
     url = _base(st)
     if not (url and token):
         return False
-    async with make_client(st) as client:
+    # 不能跟随：过期会话会 302 → /login，跟随后变成 200 登录页，会被误判成有效。
+    async with make_client(st, follow_redirects=False) as client:
         resp = await client.get(f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={token}"})
     return resp.status_code == 200
 

@@ -33,7 +33,7 @@
 | 播放器 / 音乐 | `player.py`、`plays.py`、`resumes.py`、`music_playlists.py`、`favorites.py`、`library.py`、`search.py` | 页内播放、歌词、队列、续播、歌单、搜索 | 0020、0021、0039–0044、0050、0072–0078 |
 | 前端 | `web/` | 原生 HTML/CSS/JS、PWA、静态页 | 0022、0025、0045、0055、0057–0062、0071 |
 | 部署辅助 | `infra/`、`compose.yaml`、`services.yaml` | nginx、容器、服务清单 | 0004、0013、0014、0016、0019、0082 |
-| 测试 | `tests/` | 880 条 pytest（基线 534 + 分层/契约安全网 + 本需求书架/迁移/前端），`conftest.py` 隔离外部服务 | 0083、0084、0087 |
+| 测试 | `tests/` | 904 条 pytest（基线 534 + 分层/契约安全网 + 本需求书架/迁移/前端），`conftest.py` 隔离外部服务 | 0083、0084、0087 |
 
 ## 3. 数据与状态
 

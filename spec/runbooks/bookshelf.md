@@ -19,6 +19,10 @@ export READER_BOOK_DEEPLINK=0
 uv run python -m seven_deck
 ```
 
+验证绑定时，CW 桩要按真实行为实现：`GET /login` 给 `csrf_token`，
+`POST /login` 成功返回 `302 + Set-Cookie: session=...`、失败返回 `302 → /login`。
+绑定代码必须关闭自动跟随（见 ADR 0099 §2.12），否则成功响应会丢掉 cookie。
+
 另一终端：
 
 ```bash
