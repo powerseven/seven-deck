@@ -580,7 +580,15 @@ async def get_my_listening_progress(user_id: str, catalog_id: str | None = None,
                 degraded.append({"source": "abs", "reason": "chapter_unavailable",
                                  "detail": type(exc).__name__})
                 return
-        chapters = (detail.get("media") or {}).get("chapters") or []
+        media = detail.get("media")
+        if not isinstance(media, dict):
+            # 上游偶发把 media 给成字符串/列表；这是局部章节补全失败，
+            # 留空 + chapter_unavailable 即可，绝不能升级成 upstream_failed。
+            log.warning("abs chapter lookup: media is not a dict")
+            degraded.append({"source": "abs", "reason": "chapter_unavailable",
+                             "detail": "invalid_media"})
+            return
+        chapters = media.get("chapters") or []
         chapter = pick_chapter(chapters, float(view.get("position_sec") or 0))
         if chapter:
             view["chapter"] = str(chapter)

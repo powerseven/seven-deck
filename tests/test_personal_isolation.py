@@ -340,6 +340,29 @@ def test_progress_chapter_failure_degrades_without_failing(monkeypatch, people):
     assert any(d.get("reason") == "chapter_unavailable" for d in got.get("degraded", []))
 
 
+def test_progress_chapter_bad_media_shape_degrades_without_failing(monkeypatch, people):
+    """上游把 media 给成非 dict 时只留空章节，不升级成 upstream_failed（P3-4）。"""
+    a, _ = people
+
+    def fake_identity(uid: str):
+        return ("remote-a", "token-a")
+
+    async def fake_fetch(self, *, remote_id: str, user_token: str = ""):
+        return [{"libraryItemId": "book1", "currentTime": 120.0, "duration": 3600.0,
+                 "progress": 0.033, "isFinished": False, "lastUpdate": 1}]
+
+    async def bad_detail(self, item_id: str):
+        return {"media": "not-a-dict"}
+
+    monkeypatch.setattr(svc, "_abs_identity", fake_identity)
+    monkeypatch.setattr(AbsAdapter, "fetch_progress", fake_fetch)
+    monkeypatch.setattr(AbsAdapter, "fetch_item_detail", bad_detail)
+    got = asyncio.run(svc.get_my_listening_progress(a))
+    assert got["ok"] is True and got["count"] == 1
+    assert got["items"][0]["chapter"] == ""
+    assert any(d.get("reason") == "chapter_unavailable" for d in got.get("degraded", []))
+
+
 def test_update_my_shelf_does_not_return_internal_user_id(people):
     a, _ = people
     got = svc.update_my_shelf(a, "emby:movie:m1", "in_progress", "看到一半")

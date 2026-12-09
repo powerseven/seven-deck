@@ -704,6 +704,28 @@ def search_items(
             str(x.get("catalog_id") or ""),
         )
     )
+    # 每源默认配额（decisions/0089 §5.4）：避免 Emby 的海量命中把
+    # ABS/Calibre 挤出结果。精确命中不受限；只有多源竞争时限流——单源
+    # 场景没有"挤掉谁"的问题，也不能因此破坏 result_cap 的 500 条契约。
+    # 只做裁剪，不动 matched_by / _score，服务的 mode / degraded 语义不变。
+    cap = max(3, int(limit) // 2)
+    competing = {
+        str(i.get("source") or "")
+        for i in items if i.get("matched_by") != "exact"
+    }
+    if len(competing) > 1:
+        kept: list[dict[str, Any]] = []
+        used: dict[str, int] = {}
+        for item in items:
+            if item.get("matched_by") == "exact":
+                kept.append(item)
+                continue
+            src = str(item.get("source") or "")
+            if used.get(src, 0) >= cap:
+                continue
+            used[src] = used.get(src, 0) + 1
+            kept.append(item)
+        items = kept
     return items
 
 
@@ -728,7 +750,10 @@ def _matches_filters(
         return False
     if year_from is not None and (item.get("year") or 0) < year_from:
         return False
-    if year_to is not None and (item.get("year") or 0) > year_to:
+    # 语义候选路径也要跟 SQL 的 `year<=?` 同口径：SQL 里 NULL 不会被 year_to
+    # 放行，这里不能把 year=None 当 0 偷偷放进结果（评审 P3-2）。
+    year = item.get("year")
+    if year_to is not None and (year is None or year > year_to):
         return False
     if series and normalize_text(series) not in normalize_text(item.get("series_name")):
         return False
