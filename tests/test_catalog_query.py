@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -150,6 +151,98 @@ def test_semantic_candidate_must_exist_in_catalog(monkeypatch):
     got = asyncio.run(svc.search_family_media(query="科幻史诗"))
     assert any(i["catalog_id"] == "calibre:book:7" for i in got["items"])
     assert got["degraded"] == []
+
+
+def test_semantic_candidate_year_none_excluded_by_year_to(monkeypatch):
+    """语义候选的 year=None 不能被 year_to 当 0 放行（P3-2）。"""
+    seed()
+    with db.write_tx() as con:
+        repo.upsert_record(
+            con,
+            CatalogRecord(
+                source="calibre", source_item_id="undated", kind="book",
+                title="无年份古籍",
+            ),
+            NOW,
+        )
+    from seven_deck.services import media_catalog as mod
+
+    async def fake(query: str, limit: int = 20):
+        with db.read_conn() as con:
+            dated = repo.get_active_item(con, "emby:movie:m1")
+            undated = repo.get_active_item(con, "calibre:book:undated")
+        return [{"item": dated, "score": 0.9}, {"item": undated, "score": 0.8}], []
+
+    monkeypatch.setattr(mod, "semantic_candidates", fake)
+
+    # 控制组：没有 year_to 时两条语义候选都在。
+    plain = asyncio.run(svc.search_family_media(query="遥远语义星云"))
+    plain_ids = [i["catalog_id"] for i in plain["items"]]
+    assert "emby:movie:m1" in plain_ids
+    assert "calibre:book:undated" in plain_ids
+
+    # year_to 非空时，year=None 必须和 SQL 的 `year<=?` 同口径被排除。
+    bounded = asyncio.run(svc.search_family_media(query="遥远语义星云", year_to=2000))
+    bounded_ids = [i["catalog_id"] for i in bounded["items"]]
+    assert "emby:movie:m1" in bounded_ids
+    assert "calibre:book:undated" not in bounded_ids
+
+
+def test_search_per_source_quota_exempts_exact_hits():
+    """合并后每源默认限 max(3, limit//2)，精确命中不受限（P3-3）。"""
+    with db.write_tx() as con:
+        for i in range(8):
+            repo.upsert_record(
+                con,
+                CatalogRecord(source="emby", source_item_id=f"ex{i}", kind="movie",
+                              title="精确标题", year=2000 + i),
+                NOW,
+            )
+        for i in range(10):
+            repo.upsert_record(
+                con,
+                CatalogRecord(source="calibre", source_item_id=f"cq{i}", kind="book",
+                              title="其他书", year=2010 + i),
+                NOW,
+            )
+            repo.upsert_record(
+                con,
+                CatalogRecord(source="abs", source_item_id=f"aq{i}", kind="audiobook",
+                              title="其他书", year=2010 + i),
+                NOW,
+            )
+    with db.read_conn() as con:
+        hits = [
+            {"item": repo.get_active_item(con, f"calibre:book:cq{i}"), "score": 0.7}
+            for i in range(10)
+        ] + [
+            {"item": repo.get_active_item(con, f"abs:audiobook:aq{i}"), "score": 0.6}
+            for i in range(10)
+        ]
+        got = repo.search_items(con, query="精确标题", limit=10, semantic=hits)
+    cap = max(3, 10 // 2)
+    assert sum(i["matched_by"] == "exact" for i in got) == 8
+    counts = Counter(i["source"] for i in got if i["matched_by"] == "semantic")
+    assert counts["calibre"] == cap
+    assert counts["abs"] == cap
+
+
+def test_service_search_quota_keeps_mode_and_degraded():
+    """服务层的 mode / degraded 语义不因每源配额而失效（P3-3）。"""
+    with db.write_tx() as con:
+        for source, kind in (("emby", "movie"), ("calibre", "book")):
+            for i in range(30):
+                repo.upsert_record(
+                    con,
+                    CatalogRecord(source=source, source_item_id=f"q{i}", kind=kind,
+                                  title="配额查询词", year=2000 + i),
+                    NOW,
+                )
+    got = asyncio.run(svc.search_family_media(query="配额查询词", limit=50))
+    counts = Counter(i["source"] for i in got["items"])
+    assert counts["emby"] == 25 and counts["calibre"] == 25
+    assert got["mode"] in {"structured", "keyword", "semantic", "mixed"}
+    assert isinstance(got["degraded"], list)
 
 
 def test_stale_sync_state_is_degraded():
