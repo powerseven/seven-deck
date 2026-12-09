@@ -854,11 +854,20 @@ def shelf_upsert(
     note: str,
     now: str,
 ) -> dict[str, Any]:
+    """家庭 MCP 的旧入口：只写 status/note，不改变已有阅读进度。
+
+    新行补 `added_at`；状态进入 in_progress/finished 时，`last_read_at` 跟着
+    本次更新时间走。HTTP 书架走 `shelf_upsert_reading`，不依赖这个兼容函数。
+    """
     con.execute(
-        "INSERT INTO catalog_user_shelf(user_id, catalog_id, status, note, updated_at) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(user_id, catalog_id) DO UPDATE SET "
-        "status=excluded.status, note=excluded.note, updated_at=excluded.updated_at",
-        (user_id, catalog_id, status, note, now),
+        "INSERT INTO catalog_user_shelf(user_id, catalog_id, status, note, updated_at, "
+        "added_at, last_read_at) VALUES(?,?,?,?,?,?,?) "
+        "ON CONFLICT(user_id, catalog_id) DO UPDATE SET "
+        "status=excluded.status, note=excluded.note, updated_at=excluded.updated_at, "
+        "last_read_at=CASE WHEN excluded.status IN ('in_progress','finished') "
+        "THEN excluded.updated_at ELSE catalog_user_shelf.last_read_at END",
+        (user_id, catalog_id, status, note, now, now,
+         now if status in ("in_progress", "finished") else ""),
     )
     return {
         "user_id": user_id,
@@ -866,6 +875,8 @@ def shelf_upsert(
         "status": status,
         "note": note,
         "updated_at": now,
+        "added_at": now,
+        "last_read_at": now if status in ("in_progress", "finished") else "",
     }
 
 
@@ -881,6 +892,10 @@ def shelf_get(con: sqlite3.Connection, user_id: str, catalog_id: str) -> dict[st
         "status": str(row["status"]),
         "note": str(row["note"]),
         "updated_at": str(row["updated_at"]),
+        "progress_percent": row["progress_percent"] if isinstance(row["progress_percent"], int) else None,
+        "progress_text": str(row["progress_text"] or ""),
+        "added_at": str(row["added_at"] or ""),
+        "last_read_at": str(row["last_read_at"] or ""),
     }
 
 
@@ -921,3 +936,241 @@ def note_upsert(
         (user_id, catalog_id, note, now),
     )
     return {"catalog_id": catalog_id, "note": note, "updated_at": now}
+
+
+# ── 个人书架 / 阅读记录（decisions/0099） ──────────────────────────────
+
+
+def _shelf_fields(row: sqlite3.Row) -> dict[str, Any]:
+    """个人行的阅读字段；只给服务层用，不直接下发。"""
+    return {
+        "shelf_status": str(row["shelf_status"]),
+        "shelf_note": str(row["shelf_note"] or ""),
+        "shelf_updated": str(row["shelf_updated"] or ""),
+        "progress_percent": (
+            int(row["progress_percent"])
+            if isinstance(row["progress_percent"], int)
+            else None
+        ),
+        "progress_text": str(row["progress_text"] or ""),
+        "added_at": str(row["added_at"] or ""),
+        "last_read_at": str(row["last_read_at"] or ""),
+    }
+
+
+_SHELF_SELECT = (
+    "s.status AS shelf_status, s.note AS shelf_note, s.updated_at AS shelf_updated, "
+    "s.progress_percent, s.progress_text, s.added_at, s.last_read_at, i.*"
+)
+
+
+def shelf_list_books(
+    con: sqlite3.Connection, user_id: str, status: str | None = None
+) -> list[dict[str, Any]]:
+    """当前用户的 Calibre 书清单；包含已下架条目，供首页保留记录。"""
+    where = ["s.user_id=?", "s.status<>'none'", "i.source='calibre'", "i.kind='book'"]
+    params: list[Any] = [user_id]
+    if status:
+        where.append("s.status=?")
+        params.append(status)
+    rows = con.execute(
+        f"SELECT {_SHELF_SELECT} FROM catalog_user_shelf s "
+        "JOIN catalog_items i ON i.catalog_id=s.catalog_id WHERE "
+        + " AND ".join(where)
+        + " ORDER BY COALESCE(NULLIF(s.last_read_at,''), s.updated_at) DESC, i.title_norm",
+        params,
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = row_to_item(row)
+        item.update(_shelf_fields(row))
+        out.append(item)
+    return out
+
+
+def shelf_get_any(
+    con: sqlite3.Connection, user_id: str, catalog_id: str
+) -> dict[str, Any] | None:
+    """本人某条书架记录 + 书籍快照；不按 active 过滤，用于详情/下架展示。"""
+    row = con.execute(
+        f"SELECT {_SHELF_SELECT} FROM catalog_user_shelf s "
+        "JOIN catalog_items i ON i.catalog_id=s.catalog_id "
+        "WHERE s.user_id=? AND s.catalog_id=?",
+        (user_id, catalog_id),
+    ).fetchone()
+    if row is None:
+        return None
+    item = row_to_item(row)
+    item.update(_shelf_fields(row))
+    return item
+
+
+def shelf_upsert_reading(
+    con: sqlite3.Connection,
+    user_id: str,
+    catalog_id: str,
+    *,
+    status: str,
+    progress_percent: int | None,
+    progress_text: str,
+    note: str,
+    added_at: str,
+    updated_at: str,
+    last_read_at: str,
+) -> None:
+    """创建/重新加入：写入完整阅读记录（调用方已校验并算好时间）。"""
+    con.execute(
+        "INSERT INTO catalog_user_shelf(user_id, catalog_id, status, note, progress_percent, "
+        "progress_text, added_at, updated_at, last_read_at) "
+        "VALUES(?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(user_id, catalog_id) DO UPDATE SET "
+        "status=excluded.status, note=excluded.note, "
+        "progress_percent=excluded.progress_percent, progress_text=excluded.progress_text, "
+        "added_at=excluded.added_at, updated_at=excluded.updated_at, "
+        "last_read_at=excluded.last_read_at",
+        (
+            user_id, catalog_id, status, note, progress_percent, progress_text,
+            added_at, updated_at, last_read_at,
+        ),
+    )
+
+
+_PATCH_COLUMNS = ("status", "progress_percent", "progress_text", "note")
+
+
+def shelf_patch_reading(
+    con: sqlite3.Connection,
+    user_id: str,
+    catalog_id: str,
+    changes: dict[str, Any],
+    now: str,
+    last_read_at: str,
+) -> bool:
+    """按白名单列做绝对值更新；列名不来自请求，值全部参数化。"""
+    cols = [c for c in _PATCH_COLUMNS if c in changes]
+    if not cols:
+        return False
+    sets = ", ".join(f"{c}=?" for c in cols)
+    cur = con.execute(
+        f"UPDATE catalog_user_shelf SET {sets}, updated_at=?, last_read_at=? "
+        "WHERE user_id=? AND catalog_id=?",
+        (
+            *(changes[c] for c in cols),
+            now,
+            last_read_at,
+            user_id,
+            catalog_id,
+        ),
+    )
+    return bool(cur.rowcount)
+
+
+def shelf_set_note(
+    con: sqlite3.Connection, user_id: str, catalog_id: str, note: str, now: str
+) -> bool:
+    """只改备注，不刷新 last_read_at（阅读时间只跟状态/进度走）。"""
+    cur = con.execute(
+        "UPDATE catalog_user_shelf SET note=?, updated_at=? "
+        "WHERE user_id=? AND catalog_id=?",
+        (note, now, user_id, catalog_id),
+    )
+    return bool(cur.rowcount)
+
+
+def shelf_delete_reading(
+    con: sqlite3.Connection, user_id: str, catalog_id: str
+) -> bool:
+    """删除本人书架行，并在同一事务清掉 legacy 备注行。"""
+    cur = con.execute(
+        "DELETE FROM catalog_user_shelf WHERE user_id=? AND catalog_id=?",
+        (user_id, catalog_id),
+    )
+    con.execute(
+        "DELETE FROM catalog_user_notes WHERE user_id=? AND catalog_id=?",
+        (user_id, catalog_id),
+    )
+    return bool(cur.rowcount)
+
+
+def shelf_other_active_exists(
+    con: sqlite3.Connection, user_id: str, catalog_id: str
+) -> bool:
+    """DELETE 越权分支的存在性判断：只返回 bool，不读他人字段。"""
+    row = con.execute(
+        "SELECT 1 FROM catalog_user_shelf WHERE catalog_id=? AND user_id<>? "
+        "AND status<>'none' LIMIT 1",
+        (catalog_id, user_id),
+    ).fetchone()
+    return row is not None
+
+
+def shelf_candidates(
+    con: sqlite3.Connection, user_id: str, q: str, offset: int, limit: int
+) -> tuple[list[dict[str, Any]], int]:
+    """只查 active 的 Calibre 书；LEFT JOIN 本人书架得到 in_shelf。"""
+    match = ""
+    params: list[Any] = [user_id]
+    if q:
+        needle = f"%{_escape_like(normalize_text(q))}%"
+        match = (
+            " AND (i.title_norm LIKE ? ESCAPE '\\' OR i.subtitle LIKE ? ESCAPE '\\' "
+            "OR EXISTS(SELECT 1 FROM catalog_contributors c WHERE c.catalog_id=i.catalog_id "
+            "AND c.role='author' AND c.name_norm LIKE ? ESCAPE '\\'))"
+        )
+        params.extend([needle, needle, needle])
+    base = (
+        "FROM catalog_items i LEFT JOIN catalog_user_shelf s "
+        "ON s.catalog_id=i.catalog_id AND s.user_id=? AND s.status<>'none' "
+        "WHERE i.source='calibre' AND i.kind='book' AND i.status='active'"
+        + match
+    )
+    total = int(con.execute("SELECT COUNT(*) " + base, params).fetchone()[0])
+    rows = con.execute(
+        "SELECT i.*, CASE WHEN s.user_id IS NULL THEN 0 ELSE 1 END AS in_shelf "
+        + base
+        + " ORDER BY i.title_norm, i.catalog_id LIMIT ? OFFSET ?",
+        (*params, int(limit), int(offset)),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = row_to_item(row)
+        item["in_shelf"] = bool(row["in_shelf"])
+        out.append(item)
+    return out, total
+
+
+def authors_for(
+    con: sqlite3.Connection, catalog_ids: list[str]
+) -> dict[str, str]:
+    """按 id 批量取作者，避免个人书架逐条查询造成 N+1。"""
+    ids = [str(c) for c in catalog_ids if c]
+    if not ids:
+        return {}
+    grouped: dict[str, list[str]] = {}
+    for start in range(0, len(ids), 400):
+        chunk = ids[start:start + 400]
+        marks = ",".join("?" * len(chunk))
+        for row in con.execute(
+            "SELECT catalog_id, name FROM catalog_contributors "
+            f"WHERE role='author' AND catalog_id IN ({marks}) ORDER BY name",
+            chunk,
+        ):
+            grouped.setdefault(str(row["catalog_id"]), []).append(str(row["name"]))
+    return {cid: " / ".join(names) for cid, names in grouped.items()}
+
+
+def note_get(
+    con: sqlite3.Connection, user_id: str, catalog_id: str
+) -> dict[str, Any] | None:
+    row = con.execute(
+        "SELECT catalog_id, note, updated_at FROM catalog_user_notes "
+        "WHERE user_id=? AND catalog_id=?",
+        (user_id, catalog_id),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "catalog_id": str(row["catalog_id"]),
+        "note": str(row["note"]),
+        "updated_at": str(row["updated_at"]),
+    }

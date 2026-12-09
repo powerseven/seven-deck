@@ -182,14 +182,24 @@ async def api_health_sso(request: Request) -> JSONResponse:
     if not has_cred:
         return JSONResponse(out)
 
+    if not settings.effective_calibre_url:
+        out["steps"].append({"step": "服务端登 Calibre-Web", "ok": False,
+                             "hint": "CALIBRE_URL/CW_URL 未配置"})
+        return JSONResponse(out)
+
     cw = await _cw_silent_login(user["id"])
     out["steps"].append({"step": "服务端登 Calibre-Web", "ok": bool(cw),
                          "hint": "" if cw else "CW 拒绝凭据或连不上，看 deck 日志"})
     if not cw:
         return JSONResponse(out)
 
+    if not settings.reader_url:
+        out["steps"].append({"step": "reader 可达", "ok": False,
+                             "hint": "READER_URL/KREA_URL 未配置"})
+        return JSONResponse(out)
+
     import httpx
-    url = (settings.reader_url or "").rstrip("/") + "/reader/api/home"
+    url = settings.reader_url.rstrip("/") + "/reader/api/home"
     try:
         async with http_svc.make_client(settings, timeout=httpx.Timeout(2.0, connect=1.0),
                                follow_redirects=False) as client:

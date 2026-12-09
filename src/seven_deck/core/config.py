@@ -94,6 +94,10 @@ class Settings:
         # 同一个系统的别名处理。KREA_* 优先，READER_* 兜底；两套地址不会同时生效。
         self.reader_url = _url("KREA_URL") or _url("READER_URL")
         self.reader_public_raw = _url("KREA_PUBLIC_URL") or _url("READER_PUBLIC_URL")
+        # 个人书架的「点书」是否使用 /reader/read/<Calibre book id> 深链。
+        # 默认关闭：本仓库无法证明 reader 的书籍 id 与 Calibre books.id 同一空间；
+        # 生产确认能打开对应书后再设 1，失败可直接退回 /reader/。
+        self.reader_book_deeplink = _flag("READER_BOOK_DEEPLINK", False)
         # 局域网可用：未配置公网时回退内网（0005/0082）。账号中心只用 raw 值。
         self.reader_public = self.reader_public_raw or self.reader_url
         # ting / pod 与 ABS 同域：公网地址可由 ABS_PUBLIC_URL 派生，避免再配一遍。

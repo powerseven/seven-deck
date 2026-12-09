@@ -330,6 +330,44 @@ button.acc-item{width:100%}
 .rbar input[type=range]{width:100%;margin:4px 0 2px;height:3px;accent-color:var(--acc)}
 .rbar .rb-times{display:flex;justify-content:space-between;font-size:10.5px;color:var(--tx3);font-family:var(--mono)}
 
+/* ── 我的书架（decisions/0099）────────────────────────────────────── */
+#mod-shelf .shelf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.shelf-card{position:relative;min-width:0;background:var(--panel);border:1px solid var(--line);
+  border-radius:10px;overflow:hidden;transition:.15s}
+.shelf-card:hover{border-color:var(--acc)}
+.shelf-card.off{opacity:.72}
+.shelf-open{display:flex;flex-direction:column;gap:4px;min-width:0;padding:9px 9px 10px;
+  text-decoration:none;color:inherit}
+.shelf-cover{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:2/3;
+  border-radius:5px;overflow:hidden;background:var(--panel2);margin-bottom:5px}
+.shelf-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.shelf-cover .fb{position:relative;font-family:var(--serif);font-size:30px;color:var(--tx3)}
+.shelf-title{font-size:13px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.shelf-sub{font-size:11px;color:var(--tx3);font-family:var(--mono);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.shelf-line{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;font-size:11px;color:var(--tx2);
+  font-family:var(--mono);min-width:0}
+.shelf-st{border:1px solid var(--line2);border-radius:4px;padding:0 5px;color:var(--acc2)}
+.shelf-pct{color:var(--acc2)}
+.shelf-pt{color:var(--tx3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.shelf-note{font-size:11px;color:var(--tx2);line-height:1.45;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.shelf-off{font-size:10.5px;color:var(--bad);font-family:var(--mono)}
+.shelf-edit{position:absolute;top:6px;right:6px;padding:2px 7px;font-size:10.5px;
+  background:var(--panel);opacity:.92}
+.shelf-empty,.shelf-loading{font-size:12.5px;color:var(--tx3);padding:8px 2px}
+.shelf-pi{min-width:0}
+.shelf-pi-cover{position:relative;display:grid;place-items:center;width:30px;height:42px;flex:none;
+  border-radius:3px;overflow:hidden;background:var(--panel2)}
+.shelf-pi-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.shelf-pi-cover .fb{font-family:var(--serif);font-size:15px;color:var(--tx3)}
+.shelf-pi-t{min-width:0;flex:1;display:flex;flex-direction:column;line-height:1.35}
+.shelf-pi-t b{font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.shelf-pi-t span{font-size:10.5px;color:var(--tx3);font-family:var(--mono);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shelf-in{font-size:10.5px;color:var(--tx3);font-family:var(--mono);white-space:nowrap}
+
 /* ── 断点 ─────────────────────────────────────────────────────────── */
 @media(max-width:980px){
   /* 1fr = minmax(auto,1fr)：轨道的下限是内容的 min-content。长标题/长路径
@@ -389,6 +427,9 @@ button.acc-item{width:100%}
   .pal-h .sub{flex:1 1 100%}
   /* 成员卡的三列（Emby / 有声书 / 重置密码）在手机上挤成一团，改成竖排 */
   .u-grid{grid-template-columns:minmax(0,1fr)}
+  /* 书架两列：长标题会撑破一列，轨道必须允许缩到内容以下 */
+  .shelf-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .shelf-title{font-size:12px}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;

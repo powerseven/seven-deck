@@ -164,8 +164,20 @@ function statusTone(st){
   return 'var(--tx3)';
 }
 function shortTime(v){
-  if (!v) return '未验证';
+  if (!v) return '从未验证';
   return String(v).replace('T',' ').replace('+00:00',' UTC').slice(0,16);
+}
+const MISSING_LABELS = {
+  reader_url: '看书取数地址',
+  calibre_url: '书库取数地址',
+  public_url: '公网地址',
+  emby_url: 'Emby 取数地址',
+  abs_url: 'ABS 取数地址',
+  qb_url: 'qB 取数地址',
+  mp_url: 'MoviePilot 取数地址',
+};
+function missingLabel(key){
+  return MISSING_LABELS[key] || '服务地址';
 }
 async function bindingsUrl(uid, check){
   const self = uid === window.ME_ID;
@@ -209,8 +221,10 @@ function bindRow(uid, x){
   const canOpen = !!(x.configured !== false && x.public_url && self);
   const buttons = [];
   if (x.configured === false){
-    buttons.push('<span style="font-size:11px;color:var(--tx3)">管理员配置</span>');
+    const miss = (x.missing_config || []).map(missingLabel);
+    buttons.push('<span style="font-size:11px;color:var(--tx3)">管理员配置：缺 ' + esc(miss.join('、') || '服务地址') + '</span>');
   } else {
+    if (!x.public_url) buttons.push('<span style="font-size:11px;color:var(--tx3)">公网地址未配置</span>');
     if (canOpen) buttons.push('<button style="padding:3px 9px;font-size:11px" onclick="openAppFor(\'' + jsq(uid) + '\',\'' + jsq(x.binding_key) + '\')">打开</button>');
     if (x.bound) {
       buttons.push('<button style="padding:3px 9px;font-size:11px" onclick="adminUnbind(\'' + jsq(uid) + '\',\'' + jsq(x.binding_key) + '\')">解绑</button>');

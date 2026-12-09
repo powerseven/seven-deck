@@ -122,6 +122,42 @@ def _freshness(states: dict[str, dict[str, Any]], source: str) -> tuple[str, lis
     return "cached", []
 
 
+def catalog_freshness(source: str = "calibre") -> tuple[str, str]:
+    """家庭书库快照的新鲜度与可操作提示（不访问网络、不回显地址）。
+
+    返回 `(freshness, hint)`：`cached` / `stale` / `empty`。
+    `empty` 只表示「快照新鲜且整个 active 库确实为 0 条」，不是同步失败。
+    """
+    try:
+        with db.read_conn() as con:
+            state = repo.sync_state(con, source)
+            total = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM catalog_items "
+                    "WHERE source=? AND status='active'",
+                    (source,),
+                ).fetchone()[0]
+            )
+    except Exception as exc:  # noqa: BLE001 - 新鲜度是提示，不是硬依赖
+        log.warning("catalog freshness read failed: %s", type(exc).__name__)
+        return "stale", "家庭书库快照读取失败，请稍后重试"
+    if state is None or not state.get("last_ok_at"):
+        return "stale", "家庭书库尚未同步，请先执行 python -m seven_deck.catalog_sync --apply --source calibre"
+    if state.get("last_error"):
+        return "stale", "家庭书库上次同步失败，已保留旧快照；请查看 catalog_sync --status"
+    try:
+        ok_at = datetime.fromisoformat(str(state["last_ok_at"]))
+        if ok_at.tzinfo is None:
+            ok_at = ok_at.replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        return "stale", "家庭书库同步时间不可解析；请查看 catalog_sync --status"
+    if datetime.now(timezone.utc) - ok_at > FRESHNESS_TTL:
+        return "stale", "家庭书库快照超过 24 小时，可能不是最新；可重新执行 catalog_sync"
+    if total == 0:
+        return "empty", ""
+    return "cached", ""
+
+
 def _family_view(
     con: sqlite3.Connection,
     item: dict[str, Any],
@@ -408,11 +444,42 @@ def update_my_shelf(user_id: str, catalog_id: str, status: str, note: str | None
 
 
 def get_my_notes(user_id: str, catalog_id: str | None = None) -> dict[str, Any]:
+    """家庭 MCP 备注视图（decisions/0098/0099）。
+
+    已上架 Calibre 书的备注以 `catalog_user_shelf.note` 为准；其余条目仍读
+    legacy `catalog_user_notes`。HTTP 书架只读写 shelf.note，两套状态不打架。
+    """
     if not user_id:
         raise CatalogError("unauthorized", "缺少当前身份", status=401)
+    wanted = str(catalog_id) if catalog_id else None
     with db.read_conn() as con:
-        rows = repo.notes_list(con, user_id, str(catalog_id) if catalog_id else None)
-    return {"ok": True, "scope": "mine", "count": len(rows), "items": rows}
+        rows = repo.notes_list(con, user_id, wanted)
+        shelves = repo.shelf_list(con, user_id)
+    merged = {str(row["catalog_id"]): row for row in rows}
+    for item in shelves:
+        if (
+            str(item.get("source") or "") != "calibre"
+            or str(item.get("kind") or "") != "book"
+            or str(item.get("shelf_status") or "") in ("", "none")
+        ):
+            continue
+        cid = str(item["catalog_id"])
+        if wanted and cid != wanted:
+            continue
+        merged[cid] = {
+            "catalog_id": cid,
+            "title": str(item.get("title") or ""),
+            "source": "calibre",
+            "kind": "book",
+            "note": str(item.get("note") or ""),
+            "updated_at": str(item.get("updated_at") or ""),
+        }
+    out = sorted(
+        merged.values(),
+        key=lambda row: (str(row.get("updated_at") or ""), str(row.get("catalog_id") or "")),
+        reverse=True,
+    )
+    return {"ok": True, "scope": "mine", "count": len(out), "items": out}
 
 
 def set_my_note(user_id: str, catalog_id: str, note: str) -> dict[str, Any]:
@@ -422,7 +489,22 @@ def set_my_note(user_id: str, catalog_id: str, note: str) -> dict[str, Any]:
         item = repo.get_active_item(con, str(catalog_id or ""))
         if item is None:
             raise CatalogError("not_found", "没有这个条目，或它已下架", status=404)
-        row = repo.note_upsert(con, user_id, item["catalog_id"], text, now)
+        shelf = repo.shelf_get(con, user_id, item["catalog_id"])
+        on_shelf = bool(
+            shelf
+            and str(shelf.get("status") or "") != "none"
+            and item.get("source") == "calibre"
+            and item.get("kind") == "book"
+        )
+        if on_shelf:
+            repo.shelf_set_note(con, user_id, item["catalog_id"], text, now)
+            row = {
+                "catalog_id": item["catalog_id"],
+                "note": text,
+                "updated_at": now,
+            }
+        else:
+            row = repo.note_upsert(con, user_id, item["catalog_id"], text, now)
     from .. import audit
 
     audit.record("family.set_my_note", {"catalog_id": item["catalog_id"], "note_len": len(text)},

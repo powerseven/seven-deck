@@ -38,11 +38,11 @@ def _tables() -> set[str]:
 def test_fresh_db_has_schema_wal_and_tables():
     report = db.initialize()
     assert report["version"] == db.SCHEMA_VERSION
-    assert report["applied"] == [1, 2, 3]
+    assert report["applied"] == [1, 2, 3, 4]
     info = db.verify()
     assert info["journal_mode"] == "wal"
     assert info["integrity"] == "ok"
-    assert info["version"] == 3
+    assert info["version"] == 4
     expected = {
         "users", "bindings", "tokens", "bookmarks", "favorites", "annotations",
         "reminders", "pages", "notifications", "notification_reads", "plays",
@@ -158,7 +158,7 @@ def test_two_processes_initialize_once():
     ]
     outs = [p.communicate(timeout=60) for p in procs]
     assert [p.returncode for p in procs] == [0, 0], outs
-    assert db.verify()["version"] == 3
+    assert db.verify()["version"] == 4
     assert db.verify()["integrity"] == "ok"
 
 
@@ -259,10 +259,10 @@ def test_existing_v2_db_upgrades_to_v3_and_keeps_rows(monkeypatch, tmp_path):
     monkeypatch.setattr(db, "MIGRATIONS_DIR", Path(real_dir))
     db.reset_cache()
     report = db.initialize()
-    assert report["version"] == 3
-    assert 3 in report["applied"]
+    assert report["version"] == 4
+    assert 3 in report["applied"] and 4 in report["applied"]
     info = db.verify()
-    assert info["version"] == 3 and info["integrity"] == "ok"
+    assert info["version"] == 4 and info["integrity"] == "ok"
     import sqlite3
 
     con = sqlite3.connect(str(db.db_path()))
@@ -279,3 +279,58 @@ def test_existing_v2_db_upgrades_to_v3_and_keeps_rows(monkeypatch, tmp_path):
     assert {
         "catalog_items", "catalog_user_shelf", "catalog_user_notes", "family_mcp_tokens",
     } <= names
+
+
+def test_v3_shelf_rows_backfill_reading_fields(monkeypatch, tmp_path):
+    """v3 旧书架行升级到 v4：加列、回填时间、合并 legacy note，不丢数据。"""
+    from seven_deck import users
+    from seven_deck.models import CatalogRecord
+    from seven_deck.repository import media_catalog as repo
+
+    real_dir = db.MIGRATIONS_DIR
+    v3_dir = tmp_path / "migrations-v3"
+    v3_dir.mkdir()
+    for name in (
+        "0001_init.sql",
+        "0002_binding_verification.sql",
+        "0003_media_catalog.sql",
+    ):
+        shutil.copyfile(Path(real_dir) / name, v3_dir / name)
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", v3_dir)
+    db.reset_cache()
+    assert db.initialize()["version"] == 3
+    user = users.add_user("shelf-v3", "1234567890")
+    with db.write_tx() as con:
+        repo.upsert_record(
+            con,
+            CatalogRecord(
+                source="calibre", source_item_id="77", kind="book", title="旧书",
+            ),
+            "2026-12-08T10:00:00+08:00",
+        )
+        con.execute(
+            "INSERT INTO catalog_user_shelf(user_id, catalog_id, status, note, updated_at) "
+            "VALUES(?,?,?,?,?)",
+            (user["id"], "calibre:book:77", "in_progress", "", "2026-12-08T10:00:00+08:00"),
+        )
+        con.execute(
+            "INSERT INTO catalog_user_notes(user_id, catalog_id, note, updated_at) "
+            "VALUES(?,?,?,?)",
+            (user["id"], "calibre:book:77", "旧 MCP 备注", "2026-12-08T10:00:00+08:00"),
+        )
+
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", Path(real_dir))
+    db.reset_cache()
+    report = db.initialize()
+    assert report["version"] == 4 and 4 in report["applied"]
+    with db.read_conn() as con:
+        row = con.execute(
+            "SELECT added_at, last_read_at, note, progress_percent, progress_text "
+            "FROM catalog_user_shelf WHERE user_id=? AND catalog_id=?",
+            (user["id"], "calibre:book:77"),
+        ).fetchone()
+    assert row["added_at"] == "2026-12-08T10:00:00+08:00"
+    assert row["last_read_at"] == "2026-12-08T10:00:00+08:00"
+    assert row["note"] == "旧 MCP 备注"
+    assert row["progress_percent"] is None
+    assert row["progress_text"] == ""

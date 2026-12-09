@@ -263,3 +263,16 @@ def test_env_example_documents_new_keys():
     assert lines["READER_PUBLIC_URL"].strip().startswith("https://")
     # qB 账号中心「打开」必须指向公网域，不能回退 services.yaml 的 100.64/10（P2-1）。
     assert lines["QB_PUBLIC_URL"].strip().startswith("https://")
+
+
+def test_reader_book_deeplink_is_opt_in(monkeypatch):
+    """深链默认关闭；只能由显式配置打开，未验证不改变默认落点。"""
+    from seven_deck import config
+
+    assert hasattr(config.settings, "reader_book_deeplink")
+    assert config.settings.reader_book_deeplink is False
+    monkeypatch.setenv("READER_BOOK_DEEPLINK", "1")
+    fresh = config.Settings()
+    assert fresh.reader_book_deeplink is True
+    monkeypatch.setenv("READER_BOOK_DEEPLINK", "0")
+    assert config.Settings().reader_book_deeplink is False

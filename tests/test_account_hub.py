@@ -422,3 +422,28 @@ def test_restoring_admin_mapping_clears_mismatch(env, client, monkeypatch):
     monkeypatch.setattr(emby_mod, "music_albums", fake_albums)
     assert client.get("/api/music/albums").status_code == 200
     assert seen["music_uid"] == "e111"
+
+
+def test_missing_config_is_key_names_only_and_reader_specific(env, client, monkeypatch):
+    """未配置只下发键名，可区分 reader/calibre/公网；绝不下发地址（P1）。"""
+    monkeypatch.setattr(settings, "reader_url", "", raising=False)
+    monkeypatch.setattr(settings, "calibre_url", "", raising=False)
+    monkeypatch.setattr(settings, "cw_url", "", raising=False)
+    monkeypatch.setattr(settings, "reader_public_raw", "", raising=False)
+    monkeypatch.setattr(settings, "calibre_public_raw", "", raising=False)
+    row = next(x for x in client.get("/api/me/bindings").json()["bindings"] if x["key"] == "reader")
+    assert row["configured"] is False
+    assert set(row["missing_config"]) >= {"reader_url", "calibre_url"}
+    encoded = json.dumps(row)
+    assert "internal" not in encoded
+    assert "book.example" not in encoded
+    assert "http://" not in encoded
+
+    monkeypatch.setattr(settings, "reader_url", "http://reader.internal", raising=False)
+    monkeypatch.setattr(settings, "calibre_url", "http://cw.internal", raising=False)
+    monkeypatch.setattr(settings, "reader_public_raw", "https://book.example", raising=False)
+    row = next(x for x in client.get("/api/me/bindings").json()["bindings"] if x["key"] == "reader")
+    assert row["configured"] is True
+    assert row["missing_config"] == []
+    assert row["public_url"] == "https://book.example"
+    assert "http://" not in row["public_url"]

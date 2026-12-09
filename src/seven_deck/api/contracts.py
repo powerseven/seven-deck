@@ -19,6 +19,7 @@ from starlette.routing import Mount
 
 from ..schemas import admin as admin_schemas
 from ..schemas import auth as auth_schemas
+from ..schemas import bookshelf as bookshelf_schemas
 from ..schemas import common as common_schemas
 from ..schemas import deck as deck_schemas
 from ..schemas import health as health_schemas
@@ -43,6 +44,7 @@ from ..schemas.auth import (
     VisibilityUpdate,
 )
 from ..schemas.deck import AgentChatRequest, AskConfirmRequest, AskRequest, SummaryRequest
+from ..schemas.bookshelf import BookShelfAddRequest, BookShelfPatchRequest
 from ..schemas.media import (
     AnnotationsReplace,
     BookmarkCreate,
@@ -78,6 +80,8 @@ REQUEST_MODELS: list[tuple[str, re.Pattern[str], type]] = [
     ("POST", re.compile(r"/api/bind/[^/]+"), BindingCreate),
     ("POST", re.compile(r"/api/bookmarks"), BookmarkCreate),
     ("PATCH", re.compile(r"/api/bookmarks/[^/]+"), BookmarkUpdate),
+    ("POST", re.compile(r"/api/bookshelf"), BookShelfAddRequest),
+    ("PATCH", re.compile(r"/api/bookshelf/[^/]+"), BookShelfPatchRequest),
     ("PUT", re.compile(r"/api/annotations/[^/]+"), AnnotationsReplace),
     ("POST", re.compile(r"/api/summary"), SummaryRequest),
     ("POST", re.compile(r"/api/ask"), AskRequest),
@@ -156,6 +160,7 @@ def _all_models() -> list[type[BaseModel]]:
     for module in (
         admin_schemas, auth_schemas, common_schemas, deck_schemas,
         health_schemas, media_schemas, music_schemas, pages_schemas, sso_schemas,
+        bookshelf_schemas,
     ):
         for value in vars(module).values():
             if isinstance(value, type) and issubclass(value, BaseModel) and value.__module__ == module.__name__:

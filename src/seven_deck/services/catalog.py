@@ -142,6 +142,38 @@ def configured(spec: ServiceSpec) -> bool:
     )
 
 
+def missing_config(spec: ServiceSpec) -> list[str]:
+    """返回缺失配置的稳定键名（只给键名，不给值/地址/凭据）。
+
+    reader 的内部依赖有两项：reader 取数 origin 与底层 Calibre-Web origin；
+    公网 origin 单独一项。页面把 token 映射成「缺 看书取数地址」之类的文案，
+    绝不能把内网 IP 或密码下发到浏览器。
+    """
+    missing: list[str] = []
+    if spec.key == "reader":
+        if not settings.reader_url:
+            missing.append("reader_url")
+        if not settings.effective_calibre_url:
+            missing.append("calibre_url")
+    elif spec.key == "emby":
+        if not settings.emby_url:
+            missing.append("emby_url")
+    elif spec.key == "abs":
+        if not settings.abs_url:
+            missing.append("abs_url")
+    elif spec.key == "qbittorrent":
+        if not settings.qb_url:
+            missing.append("qb_url")
+    elif spec.key == "moviepilot":
+        if not settings.mp_url:
+            missing.append("mp_url")
+    elif not (sso_svc.public_url(_sso.get(spec.binding_key)) or sso_svc.internal_url(_sso.get(spec.binding_key))):
+        missing.append("internal_url")
+    if not public_url(spec):
+        missing.append("public_url")
+    return missing
+
+
 def public_url(spec: ServiceSpec) -> str:
     """账号中心下发的公网 origin，按「显式 → 卡片 → 空」解析。
 
