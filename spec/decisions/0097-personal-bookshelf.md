@@ -80,3 +80,12 @@ additive 迁移不删旧数据；旧代码不能打开 v3 时按
    前导零、按有效数字位数拒绝超长串（offset 最多 7 位、limit 按各自最大值），
    因此 4301/5000 位的 `offset`/`limit` 不再触发整数转换上限的 500；三个列表
    接口仍统一 400，业务上限 `offset ≤ 1,000,000` 不变。
+
+## 2026-12-12 返工补充 3：深层嵌套 JSON
+
+`json.loads()` 对约 2 万层嵌套数组抛 `RecursionError`（既不是
+`JSONDecodeError`，也不是 `ValueError`）。`api/deps.py::read_model()` 与
+`publish_body()` 都把它归入解析层 `400 bad_request`，避免未登录的
+`POST /api/login`、`POST /api/bookshelf`、`PUT /api/reading-records/{id}`
+出现 500。失败发生在写库前，旧记录不变；
+`tests/test_json_depth_boundary.py` 覆盖上述三个端点。

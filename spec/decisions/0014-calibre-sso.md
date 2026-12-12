@@ -84,3 +84,29 @@ Calibre-Web 的会话与前两家都不一样，得先摸清（实测）：
   已把表单形状写进 recon 与本记录，不是猜的。
 - 边界：Lucky 依然只能按域名分流——每加一个要免登录的应用，就多一段前置配置与
   一条 Lucky 规则改动。
+
+## 2026-12-12 返工补充：302 上的会话 cookie 与失效会话判定
+
+独立评审在 commit `d48a599` 上复现出：真实 Calibre-Web 的 `POST /login`
+返回 **302 + `Set-Cookie`**，而旧实现用默认跟随重定向的客户端，跟到最终
+200 后已经看不到 302 上的 cookie，导致重绑返回 502；失效会话 `GET /` 被
+302 到 `/login` 后，旧 `check_session()` 又只看到最终 200，把失效会话判成
+有效。本补充把配方里的 HTTP 细节写死（实现与测试同步）：
+
+1. **不跟随重定向**：`authenticate()` 的 `GET /login` 与 `POST /login` 都用
+   `follow_redirects=False`。POST 前把登录页下发的匿名 cookie（含 `session`）
+   手动带回 `Cookie` 头，避免 `SESSION_COOKIE_DOMAIN` 在 IP 直连时被
+   cookiejar 丢弃（与 `book_session._cw_login()` 同一做法）。
+2. **结果分类**：401/403 → `AuthError`；302 且 `Location` 含 `/login` →
+   `AuthError`；200 但仍是登录页 → `AuthError`；请求成功却没有 session
+   cookie → `WriteError`。拿到 cookie 后再用不跟随重定向的客户端访问 `/`，
+   只有 200 且不是登录页才算登录成功。
+3. **`check_session()` 只认已登录首页**：同样不跟随重定向；只有 200 且
+   不是重定向、页面不含密码输入框才返回 `True`。失效会话
+   `GET /` → 302 `/login` → `False`；`bindcheck` 因此标 `stale`，不会再把
+   失效 token 写成 `bound`。
+4. **测试**：`tests/test_calibre_auth_http.py` 用标准库 `http.server` 起本地
+   Calibre-Web 替身，覆盖 302 + `Set-Cookie`、错误口令 401、失效会话
+   302 → `/login`，并通过真实 `/api/me/bindings/reader`、
+   `/api/me/bindings/check`、`/api/handoff/reader` 走一遍；不再只靠
+   monkeypatch `authenticate`/`check_session`。

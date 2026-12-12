@@ -227,6 +227,12 @@ async def read_model(request: Request, model: type):
         raise errors.ApiError(
             400, errors.ErrorCode.BAD_REQUEST, "JSON 解析失败"
         ) from exc
+    except RecursionError as exc:
+        # 深层嵌套 JSON（如 2 万层数组）在 json.loads 里抛 RecursionError；
+        # 它既不是 JSONDecodeError 也不是 ValueError。解析层输入错误统一 400。
+        raise errors.ApiError(
+            400, errors.ErrorCode.BAD_REQUEST, "JSON 解析失败"
+        ) from exc
     if not isinstance(data, dict):
         raise errors.ApiError(400, errors.ErrorCode.BAD_REQUEST, "请求体必须是 JSON 对象")
     try:
@@ -399,7 +405,7 @@ async def publish_body(request: Request) -> tuple[dict | None, JSONResponse | No
     if "application/json" in ctype:
         try:
             raw = await request.json()
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
             return None, JSONResponse(
                 {"error": "bad_request", "hint": "JSON 解析失败"}, status_code=400)
         if not isinstance(raw, dict):

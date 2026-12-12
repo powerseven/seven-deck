@@ -59,11 +59,37 @@ def _csrf(html: str) -> str:
 
 
 def _session_cookie(resp) -> str:
-    """从 Set-Cookie 里取出 session 的值（Flask 签名 cookie，整段带走）。"""
+    """从 Set-Cookie 里取出 session 的值（Flask 签名 cookie，整段带走）。
+
+    登录成功时 Calibre-Web 在 **302 响应**上下发 `Set-Cookie: session=...`；
+    客户端必须 `follow_redirects=False`，否则 httpx 跟到 `/` 后这里只看得到
+    最终 200 的响应头，cookie 已丢失（评审 P1-1）。
+    """
     for raw in resp.headers.get_list("set-cookie"):
         if raw.startswith(SESSION_COOKIE + "="):
             return raw.split(";", 1)[0].split("=", 1)[1]
-    return ""
+    # 兜底：某些 httpx 版本/中间层已经把 Set-Cookie 收进 cookie jar。
+    return str(resp.cookies.get(SESSION_COOKIE) or "")
+
+
+def _cookie_header(resp) -> str:
+    """把登录页下发的匿名 cookie 原样拼回 Cookie 头。
+
+    Calibre-Web 的 `SESSION_COOKIE_DOMAIN` 常是 `.tinyseven.cc`，服务端用
+    内网 IP 访问时 httpx/cookiejar 会因域不匹配把它丢掉，导致 POST 的 CSRF
+    会话对不上。`book_session._cw_login()` 已验证过手动带回的做法，这里复用。
+    """
+    pairs = []
+    for raw in resp.headers.get_list("set-cookie"):
+        pair = raw.split(";", 1)[0].strip()
+        if pair:
+            pairs.append(pair)
+    return "; ".join(pairs)
+
+
+def _is_login_page(html: str) -> bool:
+    """登录页的标志：密码输入框。已登录首页没有这个。"""
+    return 'name="password"' in (html or "")
 
 
 async def authenticate(st: object, username: str, password: str) -> dict:
@@ -81,20 +107,29 @@ async def authenticate(st: object, username: str, password: str) -> dict:
     if not url:
         raise WriteError("未配置 CW_URL / CALIBRE_URL")
     try:
-        async with make_client(st) as client:
+        # 绝不跟随重定向：成功登录的 `session` 在 302 的 Set-Cookie 上，
+        # 跟随到 `/` 后就取不到了（评审 P1-1）。
+        async with make_client(st, follow_redirects=False) as client:
             page = await client.get(f"{url}/login")
+            if page.status_code != 200:
+                raise WriteError(f"Calibre-Web 登录页返回 HTTP {page.status_code}")
             csrf = _csrf(page.text)
             if not csrf:
                 raise WriteError("Calibre-Web 登录页没拿到 csrf_token")
+            headers = {"Referer": f"{url}/login"}
+            anon = _cookie_header(page)
+            if anon:
+                headers["Cookie"] = anon
             resp = await client.post(
                 f"{url}/login",
                 data={
                     "username": username,
                     "password": password,
                     "csrf_token": csrf,
-                    "next": "/",
+                    "submit": "",
+                    "next": "",
                 },
-                headers={"Referer": f"{url}/login"},
+                headers=headers,
             )
     except (AuthError, WriteError):
         raise
@@ -102,20 +137,35 @@ async def authenticate(st: object, username: str, password: str) -> dict:
         raise WriteError(f"连不上 Calibre-Web：{type(exc).__name__}: {exc}") from exc
     if resp.status_code in (401, 403):
         raise AuthError("Calibre-Web 用户名或密码不对")
-    if resp.status_code not in (200, 302):
+    if resp.status_code not in (200, 301, 302, 303):
         raise WriteError(f"Calibre-Web 登录返回 HTTP {resp.status_code}")
+    location = (resp.headers.get("location") or "").lower()
+    if resp.status_code in (301, 302, 303) and "login" in location:
+        # 口令不对时有的版本/反代会 302 回登录页，而不是 401。
+        raise AuthError("Calibre-Web 用户名或密码不对")
     cookie = _session_cookie(resp)
     if not cookie:
+        if _is_login_page(resp.text):
+            raise AuthError("Calibre-Web 用户名或密码不对")
         raise WriteError("Calibre-Web 登录后没有拿到会话 cookie")
-    # 拿到 cookie 还不算数：带上它访问一次首页，弹回 /login 就是没登成
+    # 拿到 cookie 还不算数：带上它访问一次首页，弹回 /login 就是没登成。
+    # 这次同样不能跟随重定向，否则失效会话会被最终 200 的登录页骗过（P1-2）。
     try:
-        async with make_client(st) as client:
-            check = await client.get(f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={cookie}"})
-        if check.status_code in (301, 302) or "/login" in (check.headers.get("location") or ""):
+        async with make_client(st, follow_redirects=False) as client:
+            check = await client.get(
+                f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={cookie}"}
+            )
+        bad = (
+            check.status_code in (301, 302, 303, 307, 308)
+            or "login" in (check.headers.get("location") or "").lower()
+            or (check.status_code == 200 and _is_login_page(check.text))
+            or check.status_code != 200
+        )
+        if bad:
             raise AuthError("Calibre-Web 用户名或密码不对")
     except (AuthError, WriteError):
         raise
-    except Exception:  # noqa: BLE001 - 复查失败不拦着（先让浏览器试）
+    except Exception:  # noqa: BLE001 - 复查网络失败不拦着（先让浏览器试）
         pass
     return {"token": cookie, "user_id": username, "server_id": ""}
 
@@ -126,11 +176,11 @@ async def session_username(st: object, token: str) -> str:
     if not (url and token):
         return ""
     try:
-        async with make_client(st) as client:
+        async with make_client(st, follow_redirects=False) as client:
             resp = await client.get(
                 f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={token}"}
             )
-            html = resp.text if resp.status_code == 200 else ""
+            html = resp.text if resp.status_code == 200 and not _is_login_page(resp.text) else ""
     except Exception:  # noqa: BLE001 - 解析不了就当没身份
         return ""
     for pat in (
@@ -145,13 +195,21 @@ async def session_username(st: object, token: str) -> str:
 
 
 async def check_session(st: object, token: str) -> bool:
-    """这份会话 cookie 还认不认：带它 GET /，200 就是登录态（重定向到 /login 就是过期）。"""
+    """这份会话 cookie 还认不认：带它 GET /，只有真拿到已登录首页才算数。
+
+    失效会话会被 302 到 `/login`；必须 `follow_redirects=False`，否则 httpx
+    跟随后拿到登录页的 200，会把失效会话判成有效（评审 P1-2）。
+    """
     url = _base(st)
     if not (url and token):
         return False
-    async with make_client(st) as client:
+    async with make_client(st, follow_redirects=False) as client:
         resp = await client.get(f"{url}/", headers={"Cookie": f"{SESSION_COOKIE}={token}"})
-    return resp.status_code == 200
+    if resp.status_code != 200:
+        return False
+    if "login" in (resp.headers.get("location") or "").lower():
+        return False
+    return not _is_login_page(resp.text)
 
 
 @dataclass(frozen=True)
